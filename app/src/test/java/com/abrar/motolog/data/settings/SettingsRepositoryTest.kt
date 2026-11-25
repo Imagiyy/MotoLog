@@ -123,4 +123,36 @@ class SettingsRepositoryTest {
         repository.setRoutingAvoidUnpaved(true)
         assertTrue(repository.routingAvoidUnpaved.first())
     }
+
+    @Test
+    fun dashboardThemeConfigAndCheckboxDefaults_persistCorrectly() = runTest(testDispatcher) {
+        assertFalse(repository.resetMileageContinueOdoDefault.first())
+        assertFalse(repository.resetMileageClearLogsDefault.first())
+        assertFalse(repository.fuelFullTankDefault.first())
+        assertTrue(repository.fuelSyncOdometerDefault.first())
+        assertFalse(repository.gpxImportAddToOdoDefault.first())
+
+        repository.setResetMileageDefaults(continueWithOdometer = true, clearLogs = true)
+        assertTrue(repository.resetMileageContinueOdoDefault.first())
+        assertTrue(repository.resetMileageClearLogsDefault.first())
+
+        repository.setFuelDialogDefaults(isFullTank = true, syncOdometer = false)
+        assertTrue(repository.fuelFullTankDefault.first())
+        assertFalse(repository.fuelSyncOdometerDefault.first())
+
+        repository.setGpxImportAddToOdoDefault(true)
+        assertTrue(repository.gpxImportAddToOdoDefault.first())
+
+        repository.setDashboardColors(
+            textColor = 0xFFFFEE00L,
+            backgroundColor = 0xFF000000L,
+            accentColor = 0xFFFF1744L,
+            componentColor = 0xFF141414L
+        )
+        val cfg = repository.dashboardThemeConfig.first()
+        assertEquals(0xFFFFEE00L, cfg.textColor)
+        assertEquals(0xFF000000L, cfg.backgroundColor)
+        assertEquals(0xFFFF1744L, cfg.accentColor)
+        assertEquals(0xFF141414L, cfg.componentColor)
+    }
 }

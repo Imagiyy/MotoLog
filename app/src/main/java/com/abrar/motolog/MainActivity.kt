@@ -5,22 +5,34 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.abrar.motolog.data.settings.DashboardThemeConfig
 import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.ui.navigation.MotoLogNavGraph
 import com.abrar.motolog.ui.navigation.NavIntentEvent
+import com.abrar.motolog.ui.startup.StartupLoadingScreen
 import com.abrar.motolog.ui.theme.MotoLogTheme
-import com.abrar.motolog.ui.theme.ThemeMode
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 
 /**
  * Single activity for MotoLog.
- * All UI is built with Jetpack Compose; this activity sets up
- * the theme and navigation graph, dynamically reacting to theme changes
- * and handling notification action/navigation intents (Fix #33).
+ * Hydrates persisted DataStore theme preferences behind a branded loading screen
+ * so cold start transitions smoothly without unstyled flashes or duplicate recompositions.
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -35,34 +47,47 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
-            val themeMode by settingsRepository.themeMode.collectAsStateWithLifecycle(
-                initialValue = ThemeMode.RACING_TFT
-            )
-            val dashboardTextColor by settingsRepository.dashboardTextColor.collectAsStateWithLifecycle(
-                initialValue = SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR
-            )
-            val dashboardBgColor by settingsRepository.dashboardBgColor.collectAsStateWithLifecycle(
-                initialValue = SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR
-            )
-            val dashboardAccentColor by settingsRepository.dashboardAccentColor.collectAsStateWithLifecycle(
-                initialValue = SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR
-            )
-            val dashboardComponentColor by settingsRepository.dashboardComponentColor.collectAsStateWithLifecycle(
-                initialValue = SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR
-            )
+            val themeConfigOrNull by settingsRepository.dashboardThemeConfig
+                .collectAsStateWithLifecycle(initialValue = null)
             val navEvent by navEventFlow.collectAsStateWithLifecycle()
 
+            var minSplashElapsed by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!minSplashElapsed) {
+                    delay(450L)
+                    minSplashElapsed = true
+                }
+            }
+
+            val resolvedTheme = themeConfigOrNull ?: DashboardThemeConfig()
+            val showLoadingOverlay = themeConfigOrNull == null || !minSplashElapsed
+
             MotoLogTheme(
-                themeMode = themeMode,
-                textColor = androidx.compose.ui.graphics.Color(dashboardTextColor),
-                backgroundColor = androidx.compose.ui.graphics.Color(dashboardBgColor),
-                accentColor = androidx.compose.ui.graphics.Color(dashboardAccentColor),
-                componentColor = androidx.compose.ui.graphics.Color(dashboardComponentColor)
+                themeMode = resolvedTheme.themeMode,
+                textColor = Color(resolvedTheme.textColor),
+                backgroundColor = Color(resolvedTheme.backgroundColor),
+                accentColor = Color(resolvedTheme.accentColor),
+                componentColor = Color(resolvedTheme.componentColor)
             ) {
-                MotoLogNavGraph(
-                    navEvent = navEvent,
-                    onNavEventConsumed = { navEventFlow.value = null }
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (themeConfigOrNull != null) {
+                        MotoLogNavGraph(
+                            navEvent = navEvent,
+                            onNavEventConsumed = { navEventFlow.value = null }
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showLoadingOverlay,
+                        exit = fadeOut(animationSpec = tween(durationMillis = 240))
+                    ) {
+                        StartupLoadingScreen(
+                            accentColor = Color(resolvedTheme.accentColor),
+                            backgroundColor = Color(resolvedTheme.backgroundColor),
+                            textColor = Color(resolvedTheme.textColor)
+                        )
+                    }
+                }
             }
         }
     }

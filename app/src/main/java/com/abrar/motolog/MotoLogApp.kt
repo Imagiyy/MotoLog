@@ -21,8 +21,12 @@ class MotoLogApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        com.abrar.motolog.service.MaintenanceCheckWorker.schedule(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                com.abrar.motolog.service.MaintenanceCheckWorker.schedule(this@MotoLogApp)
+            } catch (e: Exception) {
+                Log.e("MotoLogApp", "Could not schedule maintenance worker", e)
+            }
             try {
                 backupManager.recoverPendingRestore()
             } catch (e: Exception) {

@@ -36,10 +36,13 @@ class GarageViewModel @Inject constructor(
     private val settingsRepository: com.abrar.motolog.data.settings.SettingsRepository
 ) : ViewModel() {
 
-    private data class FuelSummary(
-        val stats: com.abrar.motolog.shared.domain.model.FuelMileageStats,
-        val count: Int,
-        val latestOdometerKm: Double?
+    private data class BikeComputedRow(
+        val bike: BikeEntity,
+        val currentOdometerKm: Double,
+        val maintenanceItems: List<com.abrar.motolog.data.local.entity.MaintenanceItemEntity>,
+        val fuelStats: com.abrar.motolog.shared.domain.model.FuelMileageStats,
+        val fuelLogsCount: Int,
+        val latestFuelLogOdometerKm: Double?
     )
 
     private val _dialogState = MutableStateFlow(DialogState())
@@ -62,28 +65,34 @@ class GarageViewModel @Inject constructor(
                 bikes to currentBikeId
             }.flatMapLatest { (bikes, currentBikeId) ->
                 if (bikes.isEmpty()) {
-                    flowOf(Triple(bikes, currentBikeId, emptyMap<Long, FuelSummary>()))
+                    flowOf(currentBikeId to emptyList())
                 } else {
                     combine(
                         bikes.map { bike ->
                             combine(
+                                rideDao.getTotalDistanceMetersForBike(bike.id),
+                                maintenanceDao.getItemsForBike(bike.id),
                                 garageRepository.observeFuelStats(bike.id),
                                 garageRepository.observeFuelLogCount(bike.id),
                                 garageRepository.observeLatestFuelLog(bike.id)
-                            ) { stats, count, latestLog ->
-                                bike.id to FuelSummary(
-                                    stats = stats,
-                                    count = count,
-                                    latestOdometerKm = latestLog?.odometerKm
+                            ) { totalDistMeters, maintItems, stats, count, latestLog ->
+                                val currentOdo = OdometerCalculator.calculateCurrentOdometerKm(
+                                    initialOdometerKm = bike.initialOdometerKm,
+                                    recordedDistanceMeters = totalDistMeters ?: 0.0,
+                                    odometerOffsetKm = bike.odometerOffsetKm
+                                )
+                                BikeComputedRow(
+                                    bike = bike,
+                                    currentOdometerKm = currentOdo,
+                                    maintenanceItems = maintItems,
+                                    fuelStats = stats,
+                                    fuelLogsCount = count,
+                                    latestFuelLogOdometerKm = latestLog?.odometerKm
                                 )
                             }
                         }
-                    ) { summaries ->
-                        Triple(
-                            bikes,
-                            currentBikeId,
-                            summaries.toMap()
-                        )
+                    ) { rows ->
+                        currentBikeId to rows.toList()
                     }
                 }
             }
@@ -100,33 +109,20 @@ class GarageViewModel @Inject constructor(
                 garageDataFlow,
                 settingsFlow,
                 _dialogState
-            ) { (bikes, currentBikeId, fuelSummaries), (useMetricUnits, fuelUnit, currencySymbol), dialogState ->
+            ) { (currentBikeId, rows), (useMetricUnits, fuelUnit, currencySymbol), dialogState ->
                 val now = System.currentTimeMillis()
-                val bikeItems = bikes.map { bike ->
-                    val totalDistanceMeters = rideDao.getTotalDistanceMetersForBikeOnce(bike.id) ?: 0.0
-                    val currentOdo = OdometerCalculator.calculateCurrentOdometerKm(
-                        initialOdometerKm = bike.initialOdometerKm,
-                        recordedDistanceMeters = totalDistanceMeters,
-                        odometerOffsetKm = bike.odometerOffsetKm
-                    )
-                    val items = maintenanceDao.getItemsForBikeOnce(bike.id)
-                    val evaluations = items.map { item ->
-                        MaintenanceCalculator.evaluate(item, currentOdo, now)
+                val bikeItems = rows.map { row ->
+                    val evaluations = row.maintenanceItems.map { item ->
+                        MaintenanceCalculator.evaluate(item, row.currentOdometerKm, now)
                     }
-                    val fuelSummary = fuelSummaries[bike.id] ?: FuelSummary(
-                        stats = com.abrar.motolog.shared.domain.model.FuelMileageStats(),
-                        count = 0,
-                        latestOdometerKm = null
-                    )
-
                     BikeListItem(
-                        bike = bike,
-                        currentOdometerKm = currentOdo,
-                        isCurrentBike = bike.id == currentBikeId,
+                        bike = row.bike,
+                        currentOdometerKm = row.currentOdometerKm,
+                        isCurrentBike = row.bike.id == currentBikeId,
                         maintenanceEvaluations = evaluations,
-                        fuelStats = fuelSummary.stats,
-                        fuelLogsCount = fuelSummary.count,
-                        latestFuelLogOdometerKm = fuelSummary.latestOdometerKm
+                        fuelStats = row.fuelStats,
+                        fuelLogsCount = row.fuelLogsCount,
+                        latestFuelLogOdometerKm = row.latestFuelLogOdometerKm
                     )
                 }
 

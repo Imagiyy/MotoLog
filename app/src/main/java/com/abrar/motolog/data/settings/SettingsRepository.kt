@@ -16,9 +16,22 @@ import com.abrar.motolog.shared.domain.model.TrackingMode
 import java.net.URI
 import com.abrar.motolog.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * Atomic snapshot of theme and custom dashboard colors to avoid multi-emission
+ * startup flashes and extra root recompositions.
+ */
+data class DashboardThemeConfig(
+    val themeMode: ThemeMode = ThemeMode.RACING_TFT,
+    val textColor: Long = SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR,
+    val backgroundColor: Long = SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR,
+    val accentColor: Long = SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR,
+    val componentColor: Long = SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR
+)
 
 /**
  * Repository wrapping DataStore Preferences for app-wide settings.
@@ -67,6 +80,11 @@ class SettingsRepository @Inject constructor(
         val ROUTING_AVOID_FERRIES = booleanPreferencesKey("routing_avoid_ferries")
         val ROUTING_AVOID_HIGHWAYS = booleanPreferencesKey("routing_avoid_highways")
         val ROUTING_AVOID_UNPAVED = booleanPreferencesKey("routing_avoid_unpaved")
+        val RESET_MILEAGE_CONTINUE_ODO = booleanPreferencesKey("reset_mileage_continue_odo")
+        val RESET_MILEAGE_CLEAR_LOGS = booleanPreferencesKey("reset_mileage_clear_logs")
+        val FUEL_FULL_TANK_DEFAULT = booleanPreferencesKey("fuel_full_tank_default")
+        val FUEL_SYNC_ODOMETER_DEFAULT = booleanPreferencesKey("fuel_sync_odometer_default")
+        val GPX_IMPORT_ADD_TO_ODO_DEFAULT = booleanPreferencesKey("gpx_import_add_to_odo_default")
     }
 
     // ============================================================
@@ -150,6 +168,36 @@ class SettingsRepository @Inject constructor(
     suspend fun setDashboardComponentColor(color: Long) {
         dataStore.edit { prefs ->
             prefs[Keys.DASHBOARD_COMPONENT_COLOR] = color
+        }
+    }
+
+    val dashboardThemeConfig: Flow<DashboardThemeConfig> = dataStore.data.map { prefs ->
+        val modeRaw = prefs[Keys.THEME_MODE]
+        val mode = try {
+            if (modeRaw != null) ThemeMode.valueOf(modeRaw) else ThemeMode.RACING_TFT
+        } catch (_: Exception) {
+            ThemeMode.RACING_TFT
+        }
+        DashboardThemeConfig(
+            themeMode = mode,
+            textColor = prefs[Keys.DASHBOARD_TEXT_COLOR] ?: DEFAULT_DASHBOARD_TEXT_COLOR,
+            backgroundColor = prefs[Keys.DASHBOARD_BG_COLOR] ?: DEFAULT_DASHBOARD_BG_COLOR,
+            accentColor = prefs[Keys.DASHBOARD_ACCENT_COLOR] ?: DEFAULT_DASHBOARD_ACCENT_COLOR,
+            componentColor = prefs[Keys.DASHBOARD_COMPONENT_COLOR] ?: DEFAULT_DASHBOARD_COMPONENT_COLOR
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setDashboardColors(
+        textColor: Long,
+        backgroundColor: Long,
+        accentColor: Long,
+        componentColor: Long
+    ) {
+        dataStore.edit { prefs ->
+            prefs[Keys.DASHBOARD_TEXT_COLOR] = textColor
+            prefs[Keys.DASHBOARD_BG_COLOR] = backgroundColor
+            prefs[Keys.DASHBOARD_ACCENT_COLOR] = accentColor
+            prefs[Keys.DASHBOARD_COMPONENT_COLOR] = componentColor
         }
     }
 
@@ -509,6 +557,64 @@ class SettingsRepository @Inject constructor(
     suspend fun setRoutingAvoidUnpaved(avoid: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.ROUTING_AVOID_UNPAVED] = avoid
+        }
+    }
+
+    // ============================================================
+    // Persistent Checkbox Defaults
+    // ============================================================
+
+    val resetMileageContinueOdoDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.RESET_MILEAGE_CONTINUE_ODO] ?: false
+    }.distinctUntilChanged()
+
+    val resetMileageClearLogsDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.RESET_MILEAGE_CLEAR_LOGS] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setResetMileageDefaults(continueWithOdometer: Boolean, clearLogs: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.RESET_MILEAGE_CONTINUE_ODO] = continueWithOdometer
+            prefs[Keys.RESET_MILEAGE_CLEAR_LOGS] = clearLogs
+        }
+    }
+
+    suspend fun setResetMileageContinueOdoDefault(continueWithOdometer: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.RESET_MILEAGE_CONTINUE_ODO] = continueWithOdometer
+        }
+    }
+
+    suspend fun setResetMileageClearLogsDefault(clearLogs: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.RESET_MILEAGE_CLEAR_LOGS] = clearLogs
+        }
+    }
+
+    val fuelFullTankDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.FUEL_FULL_TANK_DEFAULT] ?: false
+    }.distinctUntilChanged()
+
+    val fuelSyncOdometerDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.FUEL_SYNC_ODOMETER_DEFAULT] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setFuelDialogDefaults(isFullTank: Boolean, syncOdometer: Boolean?) {
+        dataStore.edit { prefs ->
+            prefs[Keys.FUEL_FULL_TANK_DEFAULT] = isFullTank
+            if (syncOdometer != null) {
+                prefs[Keys.FUEL_SYNC_ODOMETER_DEFAULT] = syncOdometer
+            }
+        }
+    }
+
+    val gpxImportAddToOdoDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.GPX_IMPORT_ADD_TO_ODO_DEFAULT] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setGpxImportAddToOdoDefault(countsTowardOdometer: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.GPX_IMPORT_ADD_TO_ODO_DEFAULT] = countsTowardOdometer
         }
     }
 
