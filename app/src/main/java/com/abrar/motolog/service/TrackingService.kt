@@ -652,7 +652,6 @@ class TrackingService : Service() {
         // 4. Checkpoint final stats & mark COMPLETED
         val finalStats = calculatorMutex.withLock { rideCalculator.stats }
         if (finalStats.isZeroRide()) {
-            Log.i("TrackingService", "Stopping empty/zero ride (distance=${finalStats.totalDistanceMeters}m, movingTime=${finalStats.movingTimeMs}ms, maxSpeed=${finalStats.maxSpeedKmh}km/h). Discarding without saving to history.")
             // Delete draft ride and any residual points from Room database
             ridePointDao.deletePointsForRide(activeRideId)
             val existingRide = rideDao.getRideById(activeRideId)

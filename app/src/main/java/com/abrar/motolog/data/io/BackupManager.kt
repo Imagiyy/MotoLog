@@ -101,7 +101,7 @@ class BackupManager @Inject constructor(
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION: Int = 2
-        const val APP_VERSION: String = "1.0.0"
+        const val APP_VERSION: String = "2.0.0"
 
         /** Maximum size of a single entry in the backup ZIP (256 MB) */
         private const val MAX_ENTRY_SIZE_BYTES: Long = 256L * 1024 * 1024

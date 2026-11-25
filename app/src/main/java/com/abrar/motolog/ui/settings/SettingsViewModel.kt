@@ -61,8 +61,7 @@ class SettingsViewModel @Inject constructor(
     private val ridePointDao: RidePointDao,
     private val backupManager: BackupManager,
     @ApplicationContext private val context: Context? = null,
-    private val database: MotoLogDatabase? = null,
-    private val navigationDiagnostics: com.abrar.motolog.shared.domain.diagnostics.NavigationDiagnostics = com.abrar.motolog.shared.domain.diagnostics.NavigationDiagnostics()
+    private val database: MotoLogDatabase? = null
 ) : ViewModel() {
 
     // ============================================================
@@ -160,6 +159,9 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
     val routingAvoidUnpaved: StateFlow<Boolean> = settingsRepository.routingAvoidUnpaved
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    val gpxImportAddToOdoDefault: StateFlow<Boolean> = settingsRepository.gpxImportAddToOdoDefault
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
     // UI Dialog & Snack State
@@ -275,16 +277,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setRoutingAvoidUnpaved(avoid) }
     }
 
-    fun getDiagnosticsSnapshot(): com.abrar.motolog.shared.domain.diagnostics.NavigationDiagnosticsSnapshot =
-        navigationDiagnostics.getSnapshot(System.currentTimeMillis())
-
-    fun getDiagnosticsJson(): String =
-        navigationDiagnostics.exportDiagnosticsJson(System.currentTimeMillis())
-
-    fun resetDiagnostics() {
-        navigationDiagnostics.reset()
-    }
-
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settingsRepository.setThemeMode(mode) }
     }
@@ -307,6 +299,17 @@ class SettingsViewModel @Inject constructor(
 
     fun setDashboardComponentColor(color: Long) {
         viewModelScope.launch { settingsRepository.setDashboardComponentColor(color) }
+    }
+
+    fun applyDashboardColorPreset(preset: DashboardThemePreset) {
+        viewModelScope.launch {
+            settingsRepository.setDashboardColors(
+                textColor = preset.textColor,
+                backgroundColor = preset.backgroundColor,
+                accentColor = preset.accentColor,
+                componentColor = preset.componentColor
+            )
+        }
     }
 
     fun resetDashboardColors() {
@@ -468,6 +471,7 @@ class SettingsViewModel @Inject constructor(
         _pendingImport.value = null
 
         viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.setGpxImportAddToOdoDefault(countsTowardOdometer)
             try {
                 val importBlock: suspend () -> Int = {
                     var importedCount = 0

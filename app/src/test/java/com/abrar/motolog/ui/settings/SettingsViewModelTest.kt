@@ -242,6 +242,35 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun applyDashboardColorPreset_updatesAllThemeColorsAtomically() = runTest(testDispatcher) {
+        viewModel.dashboardTextColor.launchIn(backgroundScope)
+        viewModel.dashboardBgColor.launchIn(backgroundScope)
+        viewModel.dashboardAccentColor.launchIn(backgroundScope)
+        viewModel.dashboardComponentColor.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        val preset = DashboardThemePresets.all.first { it.id == "ducati_corsa" }
+        viewModel.applyDashboardColorPreset(preset)
+        advanceUntilIdle()
+
+        assertEquals(preset.textColor, viewModel.dashboardTextColor.value)
+        assertEquals(preset.backgroundColor, viewModel.dashboardBgColor.value)
+        assertEquals(preset.accentColor, viewModel.dashboardAccentColor.value)
+        assertEquals(preset.componentColor, viewModel.dashboardComponentColor.value)
+    }
+
+    @Test
+    fun gpxImportCheckboxDefault_persistsAcrossExecuteImport() = runTest(testDispatcher) {
+        viewModel.gpxImportAddToOdoDefault.launchIn(backgroundScope)
+        advanceUntilIdle()
+        assertFalse(viewModel.gpxImportAddToOdoDefault.value)
+
+        settingsRepository.setGpxImportAddToOdoDefault(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.gpxImportAddToOdoDefault.value)
+    }
+
+    @Test
     fun activeBikes_emitsFromDao() = runTest(testDispatcher) {
         val bike1 = BikeEntity(id = 1L, name = "Honda Rebel 500")
         fakeBikeDao.insert(bike1)

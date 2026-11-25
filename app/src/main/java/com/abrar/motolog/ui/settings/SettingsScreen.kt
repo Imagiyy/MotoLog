@@ -2,12 +2,9 @@ package com.abrar.motolog.ui.settings
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,16 +15,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -37,7 +30,6 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Brightness4
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileDownload
@@ -47,9 +39,7 @@ import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PauseCircleOutline
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
@@ -58,8 +48,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.font.FontStyle
 import com.abrar.motolog.shared.domain.model.MapThemePreference
 import com.abrar.motolog.shared.domain.model.RoutingMode
 import androidx.compose.material3.AlertDialog
@@ -140,6 +128,7 @@ fun SettingsScreen(
     val voiceAnnouncementsEnabled by viewModel.voiceAnnouncementsEnabled.collectAsStateWithLifecycle()
     val thermalEcoMode by viewModel.thermalEcoMode.collectAsStateWithLifecycle()
     val activeBikes by viewModel.activeBikes.collectAsStateWithLifecycle()
+    val gpxImportAddToOdoDefault by viewModel.gpxImportAddToOdoDefault.collectAsStateWithLifecycle()
 
     val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
     val pendingRestore by viewModel.pendingRestoreManifest.collectAsStateWithLifecycle()
@@ -147,7 +136,6 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var showLicensesScreen by remember { mutableStateOf(false) }
-    var hexDialogTarget by remember { mutableStateOf<String?>(null) }
 
     if (showLicensesScreen) {
         LicensesScreen(onNavigateBack = { showLicensesScreen = false })
@@ -719,208 +707,18 @@ fun SettingsScreen(
             }
 
             // Dashboard Color Customization Card
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Palette,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "App Theme & Colors",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Customize text, background, accent, and surface colors across the entire app",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Live Mini Preview of Theme Colors
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(dashboardBgColor))
-                            .border(1.5.dp, Color(dashboardAccentColor), RoundedCornerShape(12.dp))
-                            .padding(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            // Sample speedometer readout
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = "0",
-                                    color = Color(dashboardTextColor),
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = FontFamily.Monospace,
-                                    lineHeight = 28.sp
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "KM/H",
-                                    color = Color(dashboardTextColor).copy(alpha = 0.85f),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.padding(bottom = 2.dp)
-                                )
-                            }
-
-                            // Sample component container
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(dashboardComponentColor))
-                                    .border(0.8.dp, Color(dashboardAccentColor).copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                                    .padding(vertical = 4.dp, horizontal = 8.dp)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "0.0 KM",
-                                        color = Color(dashboardTextColor),
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Text(
-                                        text = "DISTANCE",
-                                        color = Color(dashboardTextColor).copy(alpha = 0.65f),
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        letterSpacing = 1.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceAround
-                                    ) {
-                                        Text(text = "TOP 0.0", color = Color(dashboardTextColor), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                        Text(text = "TIME 00:00", color = Color(dashboardTextColor), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                        Text(text = "AVG 0.0", color = Color(dashboardTextColor), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    // 1. Text Color Selector
-                    ColorSelectorRow(
-                        title = "Text Color",
-                        description = "Applies to speed digits, text labels, telemetry stats, and headings across the app",
-                        selectedColor = dashboardTextColor,
-                        palette = listOf(
-                            0xFFFFFFFFL, // Pure White
-                            0xFF00E5FFL, // Electric Cyan
-                            0xFF00E676L, // Neon Lime
-                            0xFFFFB300L, // Sunlight Amber
-                            0xFFFFEA00L, // Bright Yellow
-                            0xFFFF9100L, // Blaze Orange
-                            0xFFFF1744L, // Hot Red
-                            0xFF40C4FFL  // Sky Blue
-                        ),
-                        onColorSelected = { viewModel.setDashboardTextColor(it) },
-                        onCustomClick = { hexDialogTarget = "text" }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                    // 2. Background Color Selector
-                    ColorSelectorRow(
-                        title = "Background Color",
-                        description = "Background color for the dashboard, navigation, and screens",
-                        selectedColor = dashboardBgColor,
-                        palette = listOf(
-                            0xFF000000L, // AMOLED Pure Black
-                            0xFF030508L, // Deep Racing TFT
-                            0xFF080C14L, // Midnight Navy
-                            0xFF121316L, // Carbon Charcoal
-                            0xFF1A1E24L, // Dark Slate
-                            0xFF0A140FL  // Racing Deep Green
-                        ),
-                        onColorSelected = { viewModel.setDashboardBgColor(it) },
-                        onCustomClick = { hexDialogTarget = "bg" }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                    // 3. Gauge & Accent Color Selector
-                    ColorSelectorRow(
-                        title = "Accent & Highlight Color",
-                        description = "Speed arc sweep, active tabs, buttons, borders, and highlights across the app",
-                        selectedColor = dashboardAccentColor,
-                        palette = listOf(
-                            0xFF00D4E5L, // Electric Cyan
-                            0xFF00E676L, // Racing Green
-                            0xFFFF9100L, // Moto Orange
-                            0xFFFF1744L, // Sport Red
-                            0xFFFFFF00L, // Superbike Yellow
-                            0xFFD500F9L, // Neon Violet
-                            0xFFFFFFFFL  // Monochrome White
-                        ),
-                        onColorSelected = { viewModel.setDashboardAccentColor(it) },
-                        onCustomClick = { hexDialogTarget = "accent" }
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                    // 4. Component Surface Color Selector
-                    ColorSelectorRow(
-                        title = "Component Surface Color",
-                        description = "Cards, telemetry boxes, top bars, and containers across the app",
-                        selectedColor = dashboardComponentColor,
-                        palette = listOf(
-                            0xFF000000L, // Deep AMOLED
-                            0xFF0D0F14L, // Bezel Charcoal
-                            0xFF141720L, // Surface Slate
-                            0xFF1C2028L, // Carbon Gray
-                            0xFF242933L  // Dark Metallic
-                        ),
-                        onColorSelected = { viewModel.setDashboardComponentColor(it) },
-                        onCustomClick = { hexDialogTarget = "component" }
-                    )
-
-                    // Reset button
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = { viewModel.resetDashboardColors() }) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Reset to Defaults")
-                        }
-                    }
-                }
-            }
+            ColorCustomizerCard(
+                textColor = dashboardTextColor,
+                bgColor = dashboardBgColor,
+                accentColor = dashboardAccentColor,
+                componentColor = dashboardComponentColor,
+                onSelectTextColor = { viewModel.setDashboardTextColor(it) },
+                onSelectBgColor = { viewModel.setDashboardBgColor(it) },
+                onSelectAccentColor = { viewModel.setDashboardAccentColor(it) },
+                onSelectComponentColor = { viewModel.setDashboardComponentColor(it) },
+                onApplyPreset = { viewModel.applyDashboardColorPreset(it) },
+                onResetDefaults = { viewModel.resetDashboardColors() }
+            )
 
             // ============================================================
             // 5. NAVIGATION & ROUTING
@@ -1210,67 +1008,6 @@ fun SettingsScreen(
                                 onCheckedChange = { viewModel.setRoutingAutoRerouteEnabled(it) }
                             )
                         }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Pilot Diagnostics & Telemetry",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "100% anonymized metrics. Contains zero GPS coordinates, search queries, or API keys.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            var diagSnapshot by remember { mutableStateOf(viewModel.getDiagnosticsSnapshot()) }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                PilotCounterCard("Requests", "${diagSnapshot.totalRouteRequests}")
-                                PilotCounterCard("Reroutes", "${diagSnapshot.totalReroutesTriggered}")
-                                PilotCounterCard("Arrivals", "${diagSnapshot.arrivalsConfirmed}")
-                                PilotCounterCard("GPS Loss", "${diagSnapshot.gpsSignalLossEvents}")
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                @Suppress("DEPRECATION")
-                                val clipboardManager = LocalClipboardManager.current
-                                val context = LocalContext.current
-                                OutlinedButton(
-                                    onClick = {
-                                        val json = viewModel.getDiagnosticsJson()
-                                        clipboardManager.setText(AnnotatedString(json))
-                                        Toast.makeText(context, "Anonymized JSON copied to clipboard", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy JSON", fontSize = 12.sp)
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.resetDiagnostics()
-                                        diagSnapshot = viewModel.getDiagnosticsSnapshot()
-                                        Toast.makeText(context, "Counters reset", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Reset", fontSize = 12.sp)
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -1410,6 +1147,18 @@ fun SettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val appVersionLabel = remember(context) {
+                        runCatching {
+                            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                            val vCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                                pInfo.longVersionCode
+                            } else {
+                                @Suppress("DEPRECATION")
+                                pInfo.versionCode.toLong()
+                            }
+                            "Version ${pInfo.versionName ?: "2.0.0"} (Build $vCode)"
+                        }.getOrDefault("Version 2.0.0 (Build 2)")
+                    }
                     Column {
                         Text(
                             text = "MotoLog",
@@ -1417,7 +1166,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Version 1.0.0 (Build 1)",
+                            text = appVersionLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1489,91 +1238,6 @@ fun SettingsScreen(
     // ============================================================
     // DIALOGS
     // ============================================================
-
-    // Custom HEX Color Dialog
-    hexDialogTarget?.let { target ->
-        val targetName = when (target) {
-            "text" -> "Text Color"
-            "bg" -> "Background Color"
-            "accent" -> "Gauge & Accent Color"
-            else -> "Component Surface Color"
-        }
-        val currentTargetColor = when (target) {
-            "text" -> dashboardTextColor
-            "bg" -> dashboardBgColor
-            "accent" -> dashboardAccentColor
-            else -> dashboardComponentColor
-        }
-        val currentHex = String.format("%06X", currentTargetColor and 0xFFFFFFL)
-        var inputHex by remember(target) { mutableStateOf(currentHex) }
-        val parsedColor: Long? = remember(inputHex) {
-            val clean = inputHex.removePrefix("#").trim()
-            if (clean.length == 6) {
-                clean.toLongOrNull(16)?.let { 0xFF000000L or it }
-            } else null
-        }
-
-        AlertDialog(
-            onDismissRequest = { hexDialogTarget = null },
-            title = { Text("Custom $targetName") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Enter a 6-digit hex code (e.g. 00E5FF or #FFFFFF):",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = inputHex,
-                        onValueChange = { inputHex = it.uppercase() },
-                        singleLine = true,
-                        label = { Text("HEX Color") },
-                        prefix = { Text("#") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(parsedColor ?: currentTargetColor))
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                        )
-                        Text(
-                            text = if (parsedColor != null) "Preview ready" else "Enter 6 valid hex characters",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (parsedColor != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        parsedColor?.let { color ->
-                            when (target) {
-                                "text" -> viewModel.setDashboardTextColor(color)
-                                "bg" -> viewModel.setDashboardBgColor(color)
-                                "accent" -> viewModel.setDashboardAccentColor(color)
-                                "component" -> viewModel.setDashboardComponentColor(color)
-                            }
-                        }
-                        hexDialogTarget = null
-                    },
-                    enabled = parsedColor != null
-                ) {
-                    Text("Apply")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { hexDialogTarget = null }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
 
     // Currency Dialog
     if (showCurrencyDialog) {
@@ -1699,7 +1363,9 @@ fun SettingsScreen(
     // GPX Import Options Dialog
     pendingImport?.let { pending ->
         var selectedBikeId by remember { mutableStateOf<Long?>(activeBikes.firstOrNull()?.id) }
-        var countsTowardOdo by remember { mutableStateOf(false) }
+        var countsTowardOdo by remember(pending, gpxImportAddToOdoDefault) {
+            mutableStateOf(gpxImportAddToOdoDefault)
+        }
 
         AlertDialog(
             onDismissRequest = { viewModel.dismissImportDialog() },
@@ -1741,7 +1407,9 @@ fun SettingsScreen(
 
                     // Odometer counting checkbox
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { countsTowardOdo = !countsTowardOdo },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(
@@ -1749,10 +1417,18 @@ fun SettingsScreen(
                             onCheckedChange = { countsTowardOdo = it }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Add distance to bike odometer (Defaults to No)",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Column {
+                            Text(
+                                text = "Add distance to bike odometer",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Your selection is remembered for next import",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             },
@@ -1934,102 +1610,6 @@ private fun BikeAssignmentDropdown(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ColorSelectorRow(
-    title: String,
-    description: String,
-    selectedColor: Long,
-    palette: List<Long>,
-    onColorSelected: (Long) -> Unit,
-    onCustomClick: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            palette.forEach { colorValue ->
-                val isSelected = (selectedColor and 0xFFFFFFL) == (colorValue and 0xFFFFFFL)
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(colorValue))
-                        .border(
-                            width = if (isSelected) 2.5.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.5f),
-                            shape = CircleShape
-                        )
-                        .clickable { onColorSelected(colorValue) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSelected) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
-                            tint = if (Color(colorValue).luminance() > 0.5f) Color.Black else Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = onCustomClick,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.height(34.dp)
-            ) {
-                Text(
-                    text = "+ HEX",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PilotCounterCard(label: String, value: String) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            fontFamily = FontFamily.Monospace
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 10.sp
-        )
     }
 }
 
