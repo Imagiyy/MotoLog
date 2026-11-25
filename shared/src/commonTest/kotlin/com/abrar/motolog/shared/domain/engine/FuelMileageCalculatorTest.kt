@@ -248,4 +248,30 @@ class FuelMileageCalculatorTest {
         // 109.3 / 2.8 = 39.035714...
         assertEquals(109.3 / 2.8, stats.averageMileageKml!!, 0.001)
     }
+
+    @Test
+    fun resetWithCurrentOdometerBaseline_computesDistanceAndMileageFromBaseline() {
+        // Rider resets mileage at 12,450 km while continuing with current odometer.
+        // Then rides to 12,625 km and adds 5.0 L, then continues to 12,675 km.
+        val fillAfterReset = FuelFill(
+            id = 10,
+            timestampEpochMs = 5000L,
+            odometerKm = 12_625.0,
+            litres = 5.0,
+            totalCost = 500.0,
+            isFullTank = true
+        )
+
+        val stats = FuelMileageCalculator.calculate(
+            entries = listOf(fillAfterReset),
+            currentOdometerKm = 12_675.0,
+            startOdometerKm = 12_450.0
+        )
+
+        // Effective distance tracked in cycle = 12,675 - 12,450 = 225 km
+        assertEquals(225.0, stats.totalRecordedDistanceKm, 0.001)
+        assertEquals(5.0, stats.totalLitres, 0.001)
+        assertNotNull(stats.averageMileageKml)
+        assertEquals(45.0, stats.averageMileageKml!!, 0.001)
+    }
 }

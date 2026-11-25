@@ -60,7 +60,19 @@ class BikeDetailViewModel @Inject constructor(
         val fuelLogs: List<com.abrar.motolog.data.local.entity.FuelLogEntity>,
         val fuelStats: com.abrar.motolog.shared.domain.model.FuelMileageStats,
         val mileageCycles: List<com.abrar.motolog.data.local.entity.MileageCycleEntity>,
-        val fuelLogCount: Int
+        val fuelLogCount: Int,
+        val rideCount: Int,
+        val recordedDistanceKm: Double
+    )
+
+    private data class DetailSettingsSnapshot(
+        val useMetricUnits: Boolean,
+        val fuelUnit: com.abrar.motolog.shared.domain.model.FuelUnit,
+        val currencySymbol: String,
+        val defaultResetContinueOdometer: Boolean,
+        val defaultResetClearLogs: Boolean,
+        val defaultFuelFullTank: Boolean,
+        val defaultFuelSyncOdometer: Boolean
     )
 
     private val fuelDataFlow = combine(
@@ -83,9 +95,46 @@ class BikeDetailViewModel @Inject constructor(
         garageRepository.observeBike(bikeId),
         garageRepository.observeBikeOdometer(bikeId),
         garageRepository.observeMaintenanceEvaluations(bikeId),
-        fuelDataFlow
-    ) { bike, odo, maintenanceEvals, fuelData ->
-        BikeData(bike, odo, maintenanceEvals, fuelData.logs, fuelData.stats, fuelData.cycles, fuelData.count)
+        fuelDataFlow,
+        rideDao.getTotalDistanceMetersForBike(bikeId)
+    ) { bike, odo, maintenanceEvals, fuelData, totalDistanceMeters ->
+        val rideCount = if (bike != null) bikeDao.getRideCountForBike(bikeId) else 0
+        val distKm = if (bike != null) (totalDistanceMeters ?: 0.0) / 1000.0 else 0.0
+        BikeData(
+            bike = bike,
+            odo = odo,
+            maintenanceEvals = maintenanceEvals,
+            fuelLogs = fuelData.logs,
+            fuelStats = fuelData.stats,
+            mileageCycles = fuelData.cycles,
+            fuelLogCount = fuelData.count,
+            rideCount = rideCount,
+            recordedDistanceKm = distKm
+        )
+    }
+
+    private val settingsFlow = combine(
+        settingsRepository.useMetricUnits,
+        settingsRepository.fuelUnit,
+        settingsRepository.currencySymbol,
+        combine(
+            settingsRepository.resetMileageContinueOdoDefault,
+            settingsRepository.resetMileageClearLogsDefault,
+            settingsRepository.fuelFullTankDefault,
+            settingsRepository.fuelSyncOdometerDefault
+        ) { contOdo, clearLogs, fullTank, syncOdo ->
+            listOf(contOdo, clearLogs, fullTank, syncOdo)
+        }
+    ) { useMetricUnits, fuelUnit, currencySymbol, checkboxDefaults ->
+        DetailSettingsSnapshot(
+            useMetricUnits = useMetricUnits,
+            fuelUnit = fuelUnit,
+            currencySymbol = currencySymbol,
+            defaultResetContinueOdometer = checkboxDefaults[0],
+            defaultResetClearLogs = checkboxDefaults[1],
+            defaultFuelFullTank = checkboxDefaults[2],
+            defaultFuelSyncOdometer = checkboxDefaults[3]
+        )
     }
 
     private val bikeDetailFlow = combine(
@@ -102,21 +151,15 @@ class BikeDetailViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 bikeDetailFlow,
-                settingsRepository.useMetricUnits,
-                settingsRepository.fuelUnit,
-                settingsRepository.currencySymbol,
+                settingsFlow,
                 _dialogState
-            ) { (data, isCurrentBike), useMetricUnits, fuelUnit, currencySymbol, dialogState ->
-                val bike = data.bike
-                val rideCount = if (bike != null) bikeDao.getRideCountForBike(bikeId) else 0
-                val totalDistanceMeters = if (bike != null) rideDao.getTotalDistanceMetersForBikeOnce(bikeId) ?: 0.0 else 0.0
-
+            ) { (data, isCurrentBike), settings, dialogState ->
                 BikeDetailUiState(
                     isLoading = false,
-                    bike = bike,
+                    bike = data.bike,
                     currentOdometerKm = data.odo,
-                    recordedRidesCount = rideCount,
-                    recordedRidesDistanceKm = totalDistanceMeters / 1000.0,
+                    recordedRidesCount = data.rideCount,
+                    recordedRidesDistanceKm = data.recordedDistanceKm,
                     maintenanceEvaluations = data.maintenanceEvals,
                     fuelLogs = data.fuelLogs,
                     fuelLogCount = data.fuelLogCount,
@@ -124,9 +167,9 @@ class BikeDetailViewModel @Inject constructor(
                     mileageCycles = data.mileageCycles,
                     selectedTab = dialogState.selectedTab,
                     isCurrentBike = isCurrentBike,
-                    useMetricUnits = useMetricUnits,
-                    fuelUnit = fuelUnit,
-                    currencySymbol = currencySymbol,
+                    useMetricUnits = settings.useMetricUnits,
+                    fuelUnit = settings.fuelUnit,
+                    currencySymbol = settings.currencySymbol,
                     isSetOdometerDialogOpen = dialogState.isSetOdometerDialogOpen,
                     isEditBikeDialogOpen = dialogState.isEditBikeDialogOpen,
                     isAddMaintenanceDialogOpen = dialogState.isAddMaintenanceDialogOpen,
@@ -136,7 +179,11 @@ class BikeDetailViewModel @Inject constructor(
                     isAddFuelDialogOpen = dialogState.isAddFuelDialogOpen,
                     fuelLogToEdit = dialogState.fuelLogToEdit,
                     fuelLogToDelete = dialogState.fuelLogToDelete,
-                    isResetMileageDialogOpen = dialogState.isResetMileageDialogOpen
+                    isResetMileageDialogOpen = dialogState.isResetMileageDialogOpen,
+                    defaultResetContinueOdometer = settings.defaultResetContinueOdometer,
+                    defaultResetClearLogs = settings.defaultResetClearLogs,
+                    defaultFuelFullTank = settings.defaultFuelFullTank,
+                    defaultFuelSyncOdometer = settings.defaultFuelSyncOdometer
                 )
             }.collect {
                 _uiState.value = it
@@ -285,6 +332,7 @@ class BikeDetailViewModel @Inject constructor(
         syncOdometer: Boolean = true
     ) {
         viewModelScope.launch {
+            val wasSyncApplicable = odometerKm > uiState.value.currentOdometerKm
             garageRepository.addFuelLog(
                 bikeId = bikeId,
                 odometerKm = odometerKm,
@@ -294,7 +342,11 @@ class BikeDetailViewModel @Inject constructor(
                 notes = notes.trim(),
                 timestampEpochMs = timestampEpochMs
             )
-            if (syncOdometer && odometerKm > uiState.value.currentOdometerKm) {
+            settingsRepository.setFuelDialogDefaults(
+                isFullTank = isFullTank,
+                syncOdometer = if (wasSyncApplicable) syncOdometer else null
+            )
+            if (syncOdometer && wasSyncApplicable) {
                 garageRepository.setOdometer(bikeId, odometerKm)
             }
             dismissAddFuelDialog()
@@ -311,8 +363,14 @@ class BikeDetailViewModel @Inject constructor(
 
     fun updateFuelLog(log: FuelLogEntity, syncOdometer: Boolean = false) {
         viewModelScope.launch {
+            val currentOdo = uiState.value.currentOdometerKm
+            val wasSyncApplicable = log.odometerKm > currentOdo
             garageRepository.updateFuelLog(log)
-            if (syncOdometer && log.odometerKm > uiState.value.currentOdometerKm) {
+            settingsRepository.setFuelDialogDefaults(
+                isFullTank = log.isFullTank,
+                syncOdometer = if (wasSyncApplicable) syncOdometer else null
+            )
+            if (syncOdometer && wasSyncApplicable) {
                 garageRepository.setOdometer(bikeId, log.odometerKm)
             }
             dismissEditFuelDialog()
@@ -344,12 +402,23 @@ class BikeDetailViewModel @Inject constructor(
         _dialogState.update { it.copy(isResetMileageDialogOpen = false) }
     }
 
-    fun confirmResetMileage(clearHistory: Boolean = false) {
+    fun setResetMileageDefaults(continueWithCurrentOdometer: Boolean, clearHistory: Boolean) {
         viewModelScope.launch {
+            settingsRepository.setResetMileageDefaults(continueWithCurrentOdometer, clearHistory)
+        }
+    }
+
+    fun confirmResetMileage(
+        clearHistory: Boolean = false,
+        continueWithCurrentOdometer: Boolean = false
+    ) {
+        viewModelScope.launch {
+            settingsRepository.setResetMileageDefaults(continueWithCurrentOdometer, clearHistory)
             garageRepository.resetMileage(
                 bikeId = bikeId,
                 currentOdometerKm = uiState.value.currentOdometerKm,
-                clearLogs = clearHistory
+                clearLogs = clearHistory,
+                continueWithCurrentOdometer = continueWithCurrentOdometer
             )
             dismissResetMileageDialog()
         }

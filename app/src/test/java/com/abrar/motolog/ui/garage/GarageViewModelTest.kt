@@ -264,7 +264,12 @@ class GarageViewModelTest {
         override suspend fun deleteFuelLog(log: FuelLogEntity) {}
         override suspend fun getLatestFuelLog(bikeId: Long): FuelLogEntity? =
             allFuelLogsFlow.value.filter { it.bikeId == bikeId }.maxByOrNull { it.odometerKm }
-        override suspend fun resetMileage(bikeId: Long, currentOdometerKm: Double, clearLogs: Boolean) {}
+        override suspend fun resetMileage(
+            bikeId: Long,
+            currentOdometerKm: Double,
+            clearLogs: Boolean,
+            continueWithCurrentOdometer: Boolean
+        ) {}
         override suspend fun clearMileageReset(bikeId: Long) {}
         override fun observeMileageCycles(bikeId: Long): Flow<List<com.abrar.motolog.data.local.entity.MileageCycleEntity>> = MutableStateFlow(emptyList())
         override suspend fun deleteMileageCycle(cycle: com.abrar.motolog.data.local.entity.MileageCycleEntity) {}

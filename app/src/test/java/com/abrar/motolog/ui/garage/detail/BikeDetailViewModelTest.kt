@@ -299,6 +299,49 @@ class BikeDetailViewModelTest {
         assertTrue(fakeGarageRepository.isClearResetCalled)
     }
 
+    @Test
+    fun confirmResetMileage_withContinueOdometer_preservesBaselineAndPersistsDefaults() = runTest(testDispatcher) {
+        viewModel = createViewModel(1L)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.defaultResetContinueOdometer)
+
+        viewModel.confirmResetMileage(
+            clearHistory = false,
+            continueWithCurrentOdometer = true
+        )
+        advanceUntilIdle()
+
+        assertTrue(fakeGarageRepository.resetContinueWithOdometerCalled)
+        assertEquals(10_000.0, viewModel.uiState.value.currentOdometerKm, 0.001)
+        assertEquals(10_000.0, viewModel.uiState.value.bike?.mileageResetOdometerKm ?: 0.0, 0.001)
+        assertTrue(viewModel.uiState.value.defaultResetContinueOdometer)
+        assertFalse(viewModel.uiState.value.defaultResetClearLogs)
+    }
+
+    @Test
+    fun addFuelLog_remembersCheckboxDefaultsForNextOpen() = runTest(testDispatcher) {
+        viewModel = createViewModel(1L)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.defaultFuelFullTank)
+        assertTrue(viewModel.uiState.value.defaultFuelSyncOdometer)
+
+        viewModel.addFuelLog(
+            odometerKm = 10_200.0,
+            litres = 10.5,
+            totalCost = 1050.0,
+            isFullTank = true,
+            notes = "Shell",
+            timestampEpochMs = 1_700_000_000_000L,
+            syncOdometer = false
+        )
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.defaultFuelFullTank)
+        assertFalse(viewModel.uiState.value.defaultFuelSyncOdometer)
+    }
+
     private class FakeGarageRepository(val bike: BikeEntity) : GarageRepository {
         val bikeFlow = MutableStateFlow<BikeEntity?>(bike)
         val bikeOdoFlow = MutableStateFlow(bike.initialOdometerKm)
@@ -424,19 +467,31 @@ class BikeDetailViewModelTest {
         override suspend fun getLatestFuelLog(bikeId: Long): FuelLogEntity? = fuelLogs.maxByOrNull { it.timestampEpochMs }
         var resetOdometerCalled: Double? = null
         var resetClearLogsCalled: Boolean = false
+        var resetContinueWithOdometerCalled: Boolean = false
         var isClearResetCalled: Boolean = false
 
-        override suspend fun resetMileage(bikeId: Long, currentOdometerKm: Double, clearLogs: Boolean) {
+        override suspend fun resetMileage(
+            bikeId: Long,
+            currentOdometerKm: Double,
+            clearLogs: Boolean,
+            continueWithCurrentOdometer: Boolean
+        ) {
             resetOdometerCalled = currentOdometerKm
             resetClearLogsCalled = clearLogs
-            bikeOdoFlow.value = 0.0
+            resetContinueWithOdometerCalled = continueWithCurrentOdometer
+            if (!continueWithCurrentOdometer) {
+                bikeOdoFlow.value = 0.0
+            }
             if (clearLogs) {
                 fuelLogs.clear()
                 fuelLogsFlow.value = emptyList()
             }
             val b = bikeFlow.value
             if (b != null) {
-                bikeFlow.value = b.copy(mileageResetOdometerKm = 0.0, mileageResetEpochMs = System.currentTimeMillis())
+                bikeFlow.value = b.copy(
+                    mileageResetOdometerKm = if (continueWithCurrentOdometer) currentOdometerKm else 0.0,
+                    mileageResetEpochMs = System.currentTimeMillis()
+                )
             }
         }
 

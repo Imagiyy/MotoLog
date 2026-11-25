@@ -62,7 +62,12 @@ interface GarageRepository {
     suspend fun updateFuelLog(log: FuelLogEntity)
     suspend fun deleteFuelLog(log: FuelLogEntity)
     suspend fun getLatestFuelLog(bikeId: Long): FuelLogEntity?
-    suspend fun resetMileage(bikeId: Long, currentOdometerKm: Double, clearLogs: Boolean = false)
+    suspend fun resetMileage(
+        bikeId: Long,
+        currentOdometerKm: Double,
+        clearLogs: Boolean = false,
+        continueWithCurrentOdometer: Boolean = false
+    )
     suspend fun clearMileageReset(bikeId: Long)
 
     // Mileage Cycles

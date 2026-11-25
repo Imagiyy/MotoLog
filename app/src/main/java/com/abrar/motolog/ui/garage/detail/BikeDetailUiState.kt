@@ -34,5 +34,11 @@ data class BikeDetailUiState(
     val isAddFuelDialogOpen: Boolean = false,
     val fuelLogToEdit: FuelLogEntity? = null,
     val fuelLogToDelete: FuelLogEntity? = null,
-    val isResetMileageDialogOpen: Boolean = false
+    val isResetMileageDialogOpen: Boolean = false,
+
+    // Persisted Checkbox Defaults
+    val defaultResetContinueOdometer: Boolean = false,
+    val defaultResetClearLogs: Boolean = false,
+    val defaultFuelFullTank: Boolean = false,
+    val defaultFuelSyncOdometer: Boolean = true
 )

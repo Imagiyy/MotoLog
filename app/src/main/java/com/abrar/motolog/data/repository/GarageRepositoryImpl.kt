@@ -207,7 +207,19 @@ class GarageRepositoryImpl @Inject constructor(
     }
 
     override fun observeLatestFuelLog(bikeId: Long): Flow<FuelLogEntity?> {
-        return fuelLogDao.observeLatestLogForBike(bikeId)
+        return combine(
+            fuelLogDao.getLogsForBike(bikeId),
+            observeBike(bikeId)
+        ) { logs, bike ->
+            val resetEpoch = bike?.mileageResetEpochMs
+            val resetOdo = bike?.mileageResetOdometerKm
+            val activeLogs = when {
+                resetEpoch != null -> logs.filter { it.timestampEpochMs >= resetEpoch }
+                resetOdo != null -> logs.filter { it.odometerKm >= resetOdo }
+                else -> logs
+            }
+            activeLogs.maxByOrNull { it.odometerKm }
+        }
     }
 
     override fun observeFuelStats(bikeId: Long): Flow<FuelMileageStats> {
@@ -266,7 +278,12 @@ class GarageRepositoryImpl @Inject constructor(
         fuelLogDao.getLatestLogForBike(bikeId)
     }
 
-    override suspend fun resetMileage(bikeId: Long, currentOdometerKm: Double, clearLogs: Boolean): Unit = withContext(Dispatchers.IO) {
+    override suspend fun resetMileage(
+        bikeId: Long,
+        currentOdometerKm: Double,
+        clearLogs: Boolean,
+        continueWithCurrentOdometer: Boolean
+    ): Unit = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val bike = bikeDao.getBikeById(bikeId)
         val logs = fuelLogDao.getLogsForBikeAscending(bikeId)
@@ -299,8 +316,14 @@ class GarageRepositoryImpl @Inject constructor(
             )
         }
 
-        bikeDao.updateMileageReset(bikeId, 0.0, now)
-        setOdometer(bikeId, 0.0)
+        if (continueWithCurrentOdometer) {
+            // Preserve the motorcycle's physical odometer and use it as the baseline
+            // for tracking km and mileage from this point onward.
+            bikeDao.updateMileageReset(bikeId, currentOdometerKm, now)
+        } else {
+            bikeDao.updateMileageReset(bikeId, 0.0, now)
+            setOdometer(bikeId, 0.0)
+        }
         if (clearLogs) {
             fuelLogDao.deleteLogsForBike(bikeId)
         }

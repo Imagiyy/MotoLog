@@ -291,6 +291,7 @@ fun BikeDetailScreen(
 
     if (uiState.isAddFuelDialogOpen) {
         val resetEpoch = uiState.bike?.mileageResetEpochMs
+        val resetBaseOdoKm = uiState.bike?.mileageResetOdometerKm
         val activeLogs = if (resetEpoch != null) {
             uiState.fuelLogs.filter { it.timestampEpochMs >= resetEpoch }
         } else {
@@ -302,6 +303,9 @@ fun BikeDetailScreen(
             defaultOdometerKm = uiState.currentOdometerKm,
             currentBikeOdometerKm = uiState.currentOdometerKm,
             lastLogOdometerKm = lastLogOdo,
+            resetBaseOdometerKm = resetBaseOdoKm,
+            defaultIsFullTank = uiState.defaultFuelFullTank,
+            defaultSyncOdometer = uiState.defaultFuelSyncOdometer,
             useMetricUnits = uiState.useMetricUnits,
             currencySymbol = uiState.currencySymbol,
             onDismiss = { viewModel.dismissAddFuelDialog() },
@@ -312,9 +316,17 @@ fun BikeDetailScreen(
     }
 
     uiState.fuelLogToEdit?.let { log ->
-        val logIndex = uiState.fuelLogs.indexOfFirst { it.id == log.id }
-        val lastLogOdo = if (logIndex in 0 until uiState.fuelLogs.size - 1) {
-            uiState.fuelLogs[logIndex + 1].odometerKm
+        val resetEpoch = uiState.bike?.mileageResetEpochMs
+        val resetBaseOdoKm = uiState.bike?.mileageResetOdometerKm
+        val isPostResetLog = resetEpoch != null && log.timestampEpochMs >= resetEpoch
+        val scopedLogs = if (isPostResetLog) {
+            uiState.fuelLogs.filter { it.timestampEpochMs >= resetEpoch }
+        } else {
+            uiState.fuelLogs
+        }
+        val logIndex = scopedLogs.indexOfFirst { it.id == log.id }
+        val lastLogOdo = if (logIndex in 0 until scopedLogs.size - 1) {
+            scopedLogs[logIndex + 1].odometerKm
         } else null
 
         AddEditFuelLogDialog(
@@ -322,6 +334,9 @@ fun BikeDetailScreen(
             defaultOdometerKm = log.odometerKm,
             currentBikeOdometerKm = uiState.currentOdometerKm,
             lastLogOdometerKm = lastLogOdo,
+            resetBaseOdometerKm = if (isPostResetLog) resetBaseOdoKm else null,
+            defaultIsFullTank = uiState.defaultFuelFullTank,
+            defaultSyncOdometer = uiState.defaultFuelSyncOdometer,
             useMetricUnits = uiState.useMetricUnits,
             currencySymbol = uiState.currencySymbol,
             onDismiss = { viewModel.dismissEditFuelDialog() },
@@ -363,9 +378,11 @@ fun BikeDetailScreen(
         ResetMileageDialog(
             currentOdoKm = uiState.currentOdometerKm,
             useMetricUnits = uiState.useMetricUnits,
+            defaultContinueWithOdometer = uiState.defaultResetContinueOdometer,
+            defaultClearLogs = uiState.defaultResetClearLogs,
             onDismiss = { viewModel.dismissResetMileageDialog() },
-            onConfirm = { clearLogs ->
-                viewModel.confirmResetMileage(clearLogs)
+            onConfirm = { clearLogs, continueWithOdometer ->
+                viewModel.confirmResetMileage(clearLogs, continueWithOdometer)
             }
         )
     }
@@ -903,9 +920,10 @@ private fun FuelSummaryCard(
             }
 
             val distUnit = UnitConverter.distanceUnit(useMetricUnits)
+            val avg = stats.averageMileageKml
             if (stats.measuredIntervalsCount == 0) {
                 Spacer(modifier = Modifier.height(8.dp))
-                if (latestFuelLog != null && currentOdometerKm > latestFuelLog.odometerKm) {
+                if (latestFuelLog != null && currentOdometerKm > latestFuelLog.odometerKm && (avg == null || avg <= 0.0)) {
                     val distSoFarKm = currentOdometerKm - latestFuelLog.odometerKm
                     val distSoFarUser = UnitConverter.kmToUserDistance(distSoFarKm, useMetricUnits)
                     val lastOdoUser = UnitConverter.kmToUserDistance(latestFuelLog.odometerKm, useMetricUnits)
@@ -914,7 +932,17 @@ private fun FuelSummaryCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else {
+                } else if (mileageResetOdometerKm != null) {
+                    val baseUser = UnitConverter.kmToUserDistance(mileageResetOdometerKm, useMetricUnits)
+                    val riddenSinceResetKm = (currentOdometerKm - mileageResetOdometerKm).coerceAtLeast(0.0)
+                    val riddenUser = UnitConverter.kmToUserDistance(riddenSinceResetKm, useMetricUnits)
+                    val suffix = if (avg == null || avg <= 0.0) " Log a fuel fill to compute mileage." else ""
+                    Text(
+                        text = "Baseline: ${String.format(Locale.US, "%,.1f", baseUser)} $distUnit • +${String.format(Locale.US, "%,.1f", riddenUser)} $distUnit tracked in this cycle.$suffix",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (avg == null || avg <= 0.0) {
                     Text(
                         text = "Log at least 2 fuel fills with odometer readings to compute mileage (${fuelUnit.unitLabel}).",
                         style = MaterialTheme.typography.bodySmall,
@@ -1025,11 +1053,17 @@ private fun FuelLogCard(
 private fun ResetMileageDialog(
     currentOdoKm: Double,
     useMetricUnits: Boolean,
+    defaultContinueWithOdometer: Boolean,
+    defaultClearLogs: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (clearLogs: Boolean) -> Unit
+    onConfirm: (clearLogs: Boolean, continueWithOdometer: Boolean) -> Unit
 ) {
-    var clearLogs by rememberSaveable { mutableStateOf(false) }
+    var continueWithCurrentOdometer by rememberSaveable(defaultContinueWithOdometer) {
+        mutableStateOf(defaultContinueWithOdometer)
+    }
+    var clearLogs by rememberSaveable(defaultClearLogs) { mutableStateOf(defaultClearLogs) }
     val userOdo = UnitConverter.kmToUserDistance(currentOdoKm, useMetricUnits)
+    val formattedOdo = String.format(Locale.US, "%,.1f", userOdo)
     val distUnit = UnitConverter.distanceUnit(useMetricUnits)
 
     AlertDialog(
@@ -1039,9 +1073,39 @@ private fun ResetMileageDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "This will archive your current period stats into 'Previous Mileage Cycles' and reset active fuel tracking and odometer to zero (0.0 km/l, 0.0 L, 0.0 $distUnit).\n\nFuture rides and fuel fills will calculate fresh from 0.0 $distUnit.",
+                    text = if (continueWithCurrentOdometer) {
+                        "This will archive your current period stats into 'Previous Mileage Cycles' and start a fresh fuel & distance cycle using your current odometer ($formattedOdo $distUnit) as the baseline.\n\nSubsequent rides, tracked $distUnit, and fuel fills will measure mileage and economy from $formattedOdo $distUnit."
+                    } else {
+                        "This will archive your current period stats into 'Previous Mileage Cycles' and reset active fuel tracking and odometer to zero (0.0 km/l, 0.0 L, 0.0 $distUnit).\n\nFuture rides and fuel fills will calculate fresh from 0.0 $distUnit."
+                    },
                     style = MaterialTheme.typography.bodyMedium
                 )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { continueWithCurrentOdometer = !continueWithCurrentOdometer }
+                        .padding(vertical = 4.dp)
+                ) {
+                    Checkbox(
+                        checked = continueWithCurrentOdometer,
+                        onCheckedChange = { continueWithCurrentOdometer = it }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Continue with current odometer ($formattedOdo $distUnit)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Use $formattedOdo $distUnit as the baseline instead of resetting to 0",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1064,7 +1128,7 @@ private fun ResetMileageDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(clearLogs) }
+                onClick = { onConfirm(clearLogs, continueWithCurrentOdometer) }
             ) {
                 Text("Reset")
             }
@@ -1520,13 +1584,17 @@ private fun AddEditFuelLogDialog(
     defaultOdometerKm: Double,
     currentBikeOdometerKm: Double,
     lastLogOdometerKm: Double?,
+    resetBaseOdometerKm: Double? = null,
+    defaultIsFullTank: Boolean = false,
+    defaultSyncOdometer: Boolean = true,
     useMetricUnits: Boolean,
     currencySymbol: String,
     onDismiss: () -> Unit,
     onConfirm: (odometerKm: Double, litres: Double, totalCost: Double, isFullTank: Boolean, notes: String, timestamp: Long, syncOdometer: Boolean) -> Unit
 ) {
     val distUnit = UnitConverter.distanceUnit(useMetricUnits)
-    val prevLogOdo = lastLogOdometerKm
+    val prevLogOdo = lastLogOdometerKm ?: resetBaseOdometerKm
+    val prevSourceLabel = if (lastLogOdometerKm != null) "last fill" else "reset baseline"
 
     // Determine initial values
     val initialOdoKm = log?.odometerKm ?: defaultOdometerKm
@@ -1547,7 +1615,9 @@ private fun AddEditFuelLogDialog(
     var tripText by rememberSaveable { mutableStateOf(String.format(Locale.US, "%.1f", initialDisplayTrip)) }
     var litresText by rememberSaveable { mutableStateOf(log?.litres?.toString().orEmpty()) }
     var costText by rememberSaveable { mutableStateOf(log?.totalCost?.toString().orEmpty()) }
-    var isFullTank by rememberSaveable { mutableStateOf(log?.isFullTank ?: false) }
+    var isFullTank by rememberSaveable(log?.id, defaultIsFullTank) {
+        mutableStateOf(log?.isFullTank ?: defaultIsFullTank)
+    }
     var notes by rememberSaveable { mutableStateOf(log?.notes.orEmpty()) }
 
     // Parse values
@@ -1570,7 +1640,9 @@ private fun AddEditFuelLogDialog(
     val isValid = effectiveOdoKm != null && effectiveOdoKm >= 0.0 && litres != null && litres > 0.0 && cost != null && cost >= 0.0
 
     val canSyncOdometer = effectiveOdoKm != null && effectiveOdoKm > currentBikeOdometerKm
-    var syncOdometer by rememberSaveable(canSyncOdometer) { mutableStateOf(canSyncOdometer) }
+    var syncOdometer by rememberSaveable(canSyncOdometer, defaultSyncOdometer) {
+        mutableStateOf(canSyncOdometer && defaultSyncOdometer)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1598,7 +1670,7 @@ private fun AddEditFuelLogDialog(
                                     val currentOdo = odoText.toDoubleOrNull()
                                     if (currentOdo != null) {
                                         val odoKm = UnitConverter.userDistanceToKm(currentOdo, useMetricUnits)
-                                        val deltaKm = (odoKm - lastLogOdometerKm).coerceAtLeast(0.0)
+                                        val deltaKm = (odoKm - prevLogOdo).coerceAtLeast(0.0)
                                         tripText = String.format(Locale.US, "%.1f", UnitConverter.kmToUserDistance(deltaKm, useMetricUnits))
                                     }
                                     inputMode = FuelInputMode.TRIP_DISTANCE
@@ -1624,7 +1696,7 @@ private fun AddEditFuelLogDialog(
                                     val trip = tripText.toDoubleOrNull()
                                     if (trip != null) {
                                         val tripKm = UnitConverter.userDistanceToKm(trip, useMetricUnits)
-                                        val newOdoKm = lastLogOdometerKm + tripKm
+                                        val newOdoKm = prevLogOdo + tripKm
                                         odoText = String.format(Locale.US, "%.1f", UnitConverter.kmToUserDistance(newOdoKm, useMetricUnits))
                                     }
                                     inputMode = FuelInputMode.ODOMETER
@@ -1657,7 +1729,7 @@ private fun AddEditFuelLogDialog(
                         )
                         if (effectiveOdoKm != null) {
                             val computedOdoUser = UnitConverter.kmToUserDistance(effectiveOdoKm, useMetricUnits)
-                            val lastLogUser = UnitConverter.kmToUserDistance(lastLogOdometerKm, useMetricUnits)
+                            val prevOdoUser = UnitConverter.kmToUserDistance(prevLogOdo, useMetricUnits)
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                                 shape = RoundedCornerShape(8.dp),
@@ -1671,7 +1743,7 @@ private fun AddEditFuelLogDialog(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        text = "From last fill (${String.format(Locale.US, "%,.1f", lastLogUser)} $distUnit) + ${String.format(Locale.US, "%,.1f", enteredTripUser ?: 0.0)} $distUnit",
+                                        text = "From $prevSourceLabel (${String.format(Locale.US, "%,.1f", prevOdoUser)} $distUnit) + ${String.format(Locale.US, "%,.1f", enteredTripUser ?: 0.0)} $distUnit",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                     )
@@ -1689,18 +1761,18 @@ private fun AddEditFuelLogDialog(
                         )
                         if (enteredOdoUser != null) {
                             val odoKm = UnitConverter.userDistanceToKm(enteredOdoUser, useMetricUnits)
-                            val intervalKm = odoKm - lastLogOdometerKm
+                            val intervalKm = odoKm - prevLogOdo
                             val intervalUser = UnitConverter.kmToUserDistance(intervalKm, useMetricUnits)
                             if (intervalKm > 0.0) {
                                 Text(
-                                    text = "Distance since last fill: +${String.format(Locale.US, "%.1f", intervalUser)} $distUnit",
+                                    text = "Distance since $prevSourceLabel: +${String.format(Locale.US, "%.1f", intervalUser)} $distUnit",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             } else {
                                 Text(
-                                    text = "Note: Reading is less than or equal to last fill (${String.format(Locale.US, "%,.1f", UnitConverter.kmToUserDistance(lastLogOdometerKm, useMetricUnits))} $distUnit)",
+                                    text = "Note: Reading is less than or equal to $prevSourceLabel (${String.format(Locale.US, "%,.1f", UnitConverter.kmToUserDistance(prevLogOdo, useMetricUnits))} $distUnit)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
