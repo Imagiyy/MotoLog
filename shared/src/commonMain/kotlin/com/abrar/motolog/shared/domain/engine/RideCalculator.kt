@@ -102,7 +102,6 @@ class RideCalculator(
      * Process a single GPS point in real time.
      */
     fun process(point: GpsPoint): PointFilterResult {
-        // 0. Finiteness & Coordinate Bounds Validation (Fix #30)
         if (point.latitude.isNaN() || point.latitude.isInfinite() || point.latitude < -90.0 || point.latitude > 90.0 ||
             point.longitude.isNaN() || point.longitude.isInfinite() || point.longitude < -180.0 || point.longitude > 180.0 ||
             point.accuracyMeters.isNaN() || point.accuracyMeters.isInfinite() || point.accuracyMeters < 0.0f ||
@@ -164,10 +163,8 @@ class RideCalculator(
         val isGap = deltaMs > gapThresholdMs || point.isGap
         if (isGap) {
             gapCount++
-            // Fix #27: Reset stationary countdown across GPS gap
             autoPauseStateMachine.onGpsGap()
 
-            // Fix #31: Do not cross a GPS gap for start confirmation
             if (!isConfirmed) {
                 originPoint = point
                 pendingDistanceMeters = 0.0
@@ -202,7 +199,6 @@ class RideCalculator(
             }
         }
 
-        // 7. Auto-Pause and Manual Pause State Machine Evaluation (Fix #26)
         val pauseState = if (point.isPaused) {
             autoPauseStateMachine.manualPause()
         } else {
@@ -333,9 +329,12 @@ class RideCalculator(
      * - Otherwise, require confirmation across 2 consecutive points within 15% tolerance.
      */
     private fun updateMaxSpeed(speedKmh: Double, speedAccuracyMps: Float?) {
-        if (speedKmh <= maxSpeedKmh) return
+        if (!speedKmh.isFinite() || speedKmh <= maxSpeedKmh) return
 
-        val isHighConfidenceGps = speedAccuracyMps != null && speedAccuracyMps <= 1.5f
+        val isHighConfidenceGps = speedAccuracyMps != null &&
+            speedAccuracyMps.isFinite() &&
+            speedAccuracyMps >= 0f &&
+            speedAccuracyMps <= 1.5f
         val isConsecutiveConfirmed = previousPotentialMaxSpeedKmh > 0.0 &&
                 abs(speedKmh - previousPotentialMaxSpeedKmh) <= (speedKmh * 0.15)
 
@@ -387,8 +386,8 @@ class RideCalculator(
             val rLat1 = toRadians(lat1)
             val rLat2 = toRadians(lat2)
 
-            val a = sin(dLat / 2.0) * sin(dLat / 2.0) +
-                    cos(rLat1) * cos(rLat2) * sin(dLon / 2.0) * sin(dLon / 2.0)
+            val a = (sin(dLat / 2.0) * sin(dLat / 2.0) +
+                    cos(rLat1) * cos(rLat2) * sin(dLon / 2.0) * sin(dLon / 2.0)).coerceIn(0.0, 1.0)
             val c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
             return EARTH_RADIUS_METERS * c
         }

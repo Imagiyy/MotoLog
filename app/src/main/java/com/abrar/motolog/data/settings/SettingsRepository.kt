@@ -428,10 +428,18 @@ class SettingsRepository @Inject constructor(
         prefs[Keys.ROUTING_PROVIDER_URL] ?: DEFAULT_ROUTING_PROVIDER_URL
     }
 
-    suspend fun setRoutingProviderUrl(url: String) {
-        dataStore.edit { prefs ->
-            prefs[Keys.ROUTING_PROVIDER_URL] = url.trim()
+    suspend fun setRoutingProviderUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!isValidServerUrl(trimmed)) return false
+        val uri = try { URI(trimmed) } catch (_: Exception) { return false }
+        val isLocal = uri.host.equals("localhost", ignoreCase = true) || uri.host == "127.0.0.1"
+        if (!trimmed.startsWith("https://", ignoreCase = true) && !isLocal) {
+            return false
         }
+        dataStore.edit { prefs ->
+            prefs[Keys.ROUTING_PROVIDER_URL] = trimmed
+        }
+        return true
     }
 
     val routingAutoRerouteEnabled: Flow<Boolean> = dataStore.data.map { prefs ->

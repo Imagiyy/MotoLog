@@ -2,7 +2,6 @@ package com.abrar.motolog.data.location
 
 import android.annotation.SuppressLint
 import android.os.Looper
-import android.os.SystemClock
 import com.abrar.motolog.shared.domain.TrackingConstants
 import com.abrar.motolog.shared.domain.location.LocationSource
 import com.abrar.motolog.shared.domain.model.LocationPoint
@@ -62,9 +61,8 @@ class FusedLocationSource @Inject constructor(
                 for (location in result.locations) {
                     val lat = location.latitude
                     val lon = location.longitude
-                    // Fix #16: Validate coordinates and finiteness
-                    if (lat.isNaN() || lat.isInfinite() || lat < -90.0 || lat > 90.0 ||
-                        lon.isNaN() || lon.isInfinite() || lon < -180.0 || lon > 180.0) {
+                    if (!lat.isFinite() || lat !in -90.0..90.0 ||
+                        !lon.isFinite() || lon !in -180.0..180.0) {
                         continue
                     }
 
@@ -112,7 +110,9 @@ class FusedLocationSource @Inject constructor(
             }
         }
 
-        activeCallback.set(callback)
+        activeCallback.getAndSet(callback)?.let { previous ->
+            fusedLocationClient.removeLocationUpdates(previous)
+        }
 
         fusedLocationClient.requestLocationUpdates(
             locationRequest,
@@ -123,7 +123,9 @@ class FusedLocationSource @Inject constructor(
         }
 
         awaitClose {
-            stopLocationUpdates()
+            if (activeCallback.compareAndSet(callback, null)) {
+                fusedLocationClient.removeLocationUpdates(callback)
+            }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.abrar.motolog.data.repository
 
+import androidx.room.withTransaction
+import com.abrar.motolog.data.local.MotoLogDatabase
 import com.abrar.motolog.data.local.dao.BikeDao
 import com.abrar.motolog.data.local.dao.FuelLogDao
 import com.abrar.motolog.data.local.dao.MaintenanceDao
@@ -30,6 +32,7 @@ import javax.inject.Singleton
 
 @Singleton
 class GarageRepositoryImpl @Inject constructor(
+    private val database: MotoLogDatabase,
     private val bikeDao: BikeDao,
     private val rideDao: RideDao,
     private val maintenanceDao: MaintenanceDao,
@@ -99,7 +102,11 @@ class GarageRepositoryImpl @Inject constructor(
     }
 
     override suspend fun setOdometer(bikeId: Long, targetOdometerKm: Double): Unit = withContext(Dispatchers.IO) {
-        val bike = bikeDao.getBikeById(bikeId) ?: return@withContext
+        setOdometerInternal(bikeId, targetOdometerKm)
+    }
+
+    private suspend fun setOdometerInternal(bikeId: Long, targetOdometerKm: Double) {
+        val bike = bikeDao.getBikeById(bikeId) ?: return
         val totalDistanceMeters = rideDao.getTotalDistanceMetersForBikeOnce(bikeId) ?: 0.0
         val newOffset = OdometerCalculator.computeOffsetForTarget(
             initialOdometerKm = bike.initialOdometerKm,
@@ -284,48 +291,50 @@ class GarageRepositoryImpl @Inject constructor(
         clearLogs: Boolean,
         continueWithCurrentOdometer: Boolean
     ): Unit = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val bike = bikeDao.getBikeById(bikeId)
-        val logs = fuelLogDao.getLogsForBikeAscending(bikeId)
-        val prevResetEpoch = bike?.mileageResetEpochMs
-        val prevResetOdo = bike?.mileageResetOdometerKm ?: bike?.initialOdometerKm ?: 0.0
-        val activeLogs = if (prevResetEpoch != null) {
-            logs.filter { it.timestampEpochMs >= prevResetEpoch }
-        } else {
-            logs.filter { it.odometerKm >= prevResetOdo }
-        }
-        val currentStats = FuelMileageCalculator.calculate(
-            logs = activeLogs,
-            currentOdometerKm = currentOdometerKm,
-            startOdometerKm = prevResetOdo
-        )
-
-        val distance = (currentOdometerKm - prevResetOdo).coerceAtLeast(0.0)
-        if (distance > 0.0 || currentStats.totalLitres > 0.0 || currentStats.totalCost > 0.0) {
-            mileageCycleDao.insert(
-                MileageCycleEntity(
-                    bikeId = bikeId,
-                    resetTimestampEpochMs = now,
-                    startOdometerKm = prevResetOdo,
-                    endOdometerKm = currentOdometerKm,
-                    distanceKm = distance,
-                    totalLitres = currentStats.totalLitres,
-                    totalCost = currentStats.totalCost,
-                    averageMileageKml = currentStats.averageMileageKml
-                )
+        database.withTransaction {
+            val now = System.currentTimeMillis()
+            val bike = bikeDao.getBikeById(bikeId)
+            val logs = fuelLogDao.getLogsForBikeAscending(bikeId)
+            val prevResetEpoch = bike?.mileageResetEpochMs
+            val prevResetOdo = bike?.mileageResetOdometerKm ?: bike?.initialOdometerKm ?: 0.0
+            val activeLogs = if (prevResetEpoch != null) {
+                logs.filter { it.timestampEpochMs >= prevResetEpoch }
+            } else {
+                logs.filter { it.odometerKm >= prevResetOdo }
+            }
+            val currentStats = FuelMileageCalculator.calculate(
+                logs = activeLogs,
+                currentOdometerKm = currentOdometerKm,
+                startOdometerKm = prevResetOdo
             )
-        }
 
-        if (continueWithCurrentOdometer) {
-            // Preserve the motorcycle's physical odometer and use it as the baseline
-            // for tracking km and mileage from this point onward.
-            bikeDao.updateMileageReset(bikeId, currentOdometerKm, now)
-        } else {
-            bikeDao.updateMileageReset(bikeId, 0.0, now)
-            setOdometer(bikeId, 0.0)
-        }
-        if (clearLogs) {
-            fuelLogDao.deleteLogsForBike(bikeId)
+            val distance = (currentOdometerKm - prevResetOdo).coerceAtLeast(0.0)
+            if (distance > 0.0 || currentStats.totalLitres > 0.0 || currentStats.totalCost > 0.0) {
+                mileageCycleDao.insert(
+                    MileageCycleEntity(
+                        bikeId = bikeId,
+                        resetTimestampEpochMs = now,
+                        startOdometerKm = prevResetOdo,
+                        endOdometerKm = currentOdometerKm,
+                        distanceKm = distance,
+                        totalLitres = currentStats.totalLitres,
+                        totalCost = currentStats.totalCost,
+                        averageMileageKml = currentStats.averageMileageKml
+                    )
+                )
+            }
+
+            if (continueWithCurrentOdometer) {
+                // Preserve the motorcycle's physical odometer and use it as the baseline
+                // for tracking km and mileage from this point onward.
+                bikeDao.updateMileageReset(bikeId, currentOdometerKm, now)
+            } else {
+                bikeDao.updateMileageReset(bikeId, 0.0, now)
+                setOdometerInternal(bikeId, 0.0)
+            }
+            if (clearLogs) {
+                fuelLogDao.deleteLogsForBike(bikeId)
+            }
         }
     }
 

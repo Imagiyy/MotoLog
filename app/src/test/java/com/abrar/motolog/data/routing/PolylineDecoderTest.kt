@@ -44,4 +44,15 @@ class PolylineDecoderTest {
         assertEquals(38.5, points[0].latitude, 0.0001)
         assertEquals(-120.2, points[0].longitude, 0.0001)
     }
+
+    @Test
+    fun decode_truncatedAndInvalidPrecision_failsSafely() {
+        assertTrue(PolylineDecoder.decode("_p~iF").isEmpty())
+        val partialSecond = PolylineDecoder.decode("_p~iF~ps|U_ulL")
+        assertEquals(1, partialSecond.size)
+        assertEquals(38.5, partialSecond[0].latitude, 0.0001)
+        assertEquals(-120.2, partialSecond[0].longitude, 0.0001)
+        assertTrue(PolylineDecoder.decode("_p~iF~ps|U", precision = 0.0).isEmpty())
+        assertTrue(PolylineDecoder.decode("_p~iF~ps|U", precision = Double.NaN).isEmpty())
+    }
 }

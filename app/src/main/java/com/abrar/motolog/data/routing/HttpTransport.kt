@@ -44,6 +44,11 @@ class DefaultHttpTransport @Inject constructor() : HttpTransport {
             try {
                 coroutineContext.ensureActive()
                 val targetUrl = URL(url)
+                require(targetUrl.protocol.equals("http", ignoreCase = true) ||
+                    targetUrl.protocol.equals("https", ignoreCase = true)
+                ) {
+                    "Unsupported URL scheme '${targetUrl.protocol}'"
+                }
                 connection = (targetUrl.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = CONNECT_TIMEOUT_MS
@@ -62,24 +67,28 @@ class DefaultHttpTransport @Inject constructor() : HttpTransport {
                 val stream = if (statusCode in 200..299) {
                     connection.inputStream
                 } else {
-                    connection.errorStream ?: connection.inputStream
+                    connection.errorStream ?: runCatching { connection.inputStream }.getOrNull()
                 }
 
-                val body = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
-                    val builder = StringBuilder()
-                    val buffer = CharArray(4096)
-                    var bytesRead = 0
-                    var totalChars = 0
+                val body = if (stream == null) {
+                    ""
+                } else {
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+                        val builder = StringBuilder()
+                        val buffer = CharArray(4096)
+                        var bytesRead: Int
+                        var totalChars = 0
 
-                    while (reader.read(buffer).also { bytesRead = it } != -1) {
-                        coroutineContext.ensureActive()
-                        totalChars += bytesRead
-                        if (totalChars > MAX_RESPONSE_BYTES) {
-                            throw IllegalStateException("Response payload exceeded maximum allowed size of $MAX_RESPONSE_BYTES bytes")
+                        while (reader.read(buffer).also { bytesRead = it } != -1) {
+                            coroutineContext.ensureActive()
+                            totalChars += bytesRead
+                            if (totalChars > MAX_RESPONSE_BYTES) {
+                                throw IllegalStateException("Response payload exceeded maximum allowed size of $MAX_RESPONSE_BYTES bytes")
+                            }
+                            builder.append(buffer, 0, bytesRead)
                         }
-                        builder.append(buffer, 0, bytesRead)
+                        builder.toString()
                     }
-                    builder.toString()
                 }
 
                 HttpResponse(statusCode = statusCode, body = body)

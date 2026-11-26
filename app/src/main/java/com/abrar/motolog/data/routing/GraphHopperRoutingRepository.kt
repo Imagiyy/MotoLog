@@ -14,11 +14,7 @@ import com.abrar.motolog.shared.domain.repository.RoutingRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -26,19 +22,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/**
- * GraphHopper implementation of [RoutingRepository].
- *
- * Communicates with the GraphHopper Route API (or a compatible self-hosted instance).
- * Supports motorcycle & car travel profiles, polyline decoding, maneuver mapping,
- * bounded retries, timeout detection, rate limit handling, and request cancellation.
- */
-import com.abrar.motolog.shared.domain.model.RoutingMode
+import kotlin.coroutines.coroutineContext
 import com.abrar.motolog.shared.domain.diagnostics.NavigationDiagnostics
+import com.abrar.motolog.shared.domain.engine.RideCalculator
+import com.abrar.motolog.shared.domain.model.RoutingMode
 
 @Singleton
 class GraphHopperRoutingRepository @Inject constructor(
@@ -52,14 +43,23 @@ class GraphHopperRoutingRepository @Inject constructor(
         isLenient = true
     }
 
-    private val activeJobMutex = Mutex()
-    private var activeJob: Job? = null
+    private val activeJobs = Collections.synchronizedSet(mutableSetOf<Job>())
     private var lastSuccessfulRequest: RouteRequest? = null
+
+    private suspend inline fun <T> withTrackedRequest(block: () -> T): T {
+        val currentJob = coroutineContext[Job]
+        if (currentJob != null) activeJobs.add(currentJob)
+        return try {
+            block()
+        } finally {
+            if (currentJob != null) activeJobs.remove(currentJob)
+        }
+    }
 
     override suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
         diagnostics.recordRouteRequest()
         var currentMode: RoutingMode? = null
-        var currentProviderUrl: String? = null
+        var isLocalDefaultUrl = false
         return try {
             val mode = settingsRepository.routingMode.first()
             currentMode = mode
@@ -71,13 +71,15 @@ class GraphHopperRoutingRepository @Inject constructor(
                     Pair(settingsRepository.routingSelfHostedUrl.first(), "")
                 }
             }
-            currentProviderUrl = providerUrl
+            isLocalDefaultUrl = providerUrl.contains("localhost") || providerUrl.contains("127.0.0.1")
 
             val origin = request.origin
             val destination = request.destination
 
-            if (origin.latitude.isNaN() || origin.longitude.isNaN() ||
-                destination.latitude.isNaN() || destination.longitude.isNaN()
+            if (!origin.latitude.isFinite() || origin.latitude !in -90.0..90.0 ||
+                !origin.longitude.isFinite() || origin.longitude !in -180.0..180.0 ||
+                !destination.latitude.isFinite() || destination.latitude !in -90.0..90.0 ||
+                !destination.longitude.isFinite() || destination.longitude !in -180.0..180.0
             ) {
                 return Result.failure(RoutingError.InvalidCoordinates())
             }
@@ -119,7 +121,7 @@ class GraphHopperRoutingRepository @Inject constructor(
                 )
             }
 
-            if (mode == RoutingMode.KEYLESS_GRAPH_HOPPER && (providerUrl.contains("localhost") || providerUrl.contains("127.0.0.1"))) {
+            if (mode == RoutingMode.KEYLESS_GRAPH_HOPPER && isLocalDefaultUrl) {
                 return calculateRouteKeylessOsm(request)
             }
 
@@ -129,19 +131,21 @@ class GraphHopperRoutingRepository @Inject constructor(
 
             val fullUrl = "${providerUrl.removeSuffix("/")}/route?${queryParams.joinToString("&")}"
 
-            val response = httpTransport.get(fullUrl)
+            val response = withTrackedRequest { httpTransport.get(fullUrl) }
 
             when (response.statusCode) {
                 in 200..299 -> {
                     val dto = try {
                         json.decodeFromString<GraphHopperRouteResponseDto>(response.body)
                     } catch (e: Exception) {
+                        diagnostics.recordRouteFailure(NavigationDiagnostics.FailureCategory.OTHER)
                         return Result.failure(
                             RoutingError.ProviderError(response.statusCode, "Failed to parse route response: ${e.message}")
                         )
                     }
 
                     if (dto.paths.isEmpty()) {
+                        diagnostics.recordRouteFailure(NavigationDiagnostics.FailureCategory.NO_ROUTE)
                         return Result.failure(RoutingError.NoRouteFound("No paths found in route response"))
                     }
 
@@ -160,8 +164,8 @@ class GraphHopperRoutingRepository @Inject constructor(
                 }
 
                 400 -> {
-                    val errorMsg = extractErrorMessage(response.body) ?: "No route found between points"
-                    if (isApiKeyError(response.statusCode, errorMsg)) {
+                    val errorMsg = GraphHopperErrorParser.extractErrorMessage(json, response.body) ?: "No route found between points"
+                    if (GraphHopperErrorParser.isApiKeyError(response.statusCode, errorMsg)) {
                         diagnostics.recordRouteFailure(NavigationDiagnostics.FailureCategory.API_KEY_MISSING)
                         Result.failure(
                             RoutingError.ApiKeyMissing(
@@ -199,7 +203,7 @@ class GraphHopperRoutingRepository @Inject constructor(
                 }
 
                 else -> {
-                    val errorMsg = extractErrorMessage(response.body) ?: "HTTP ${response.statusCode}"
+                    val errorMsg = GraphHopperErrorParser.extractErrorMessage(json, response.body) ?: "HTTP ${response.statusCode}"
                     diagnostics.recordRouteFailure(NavigationDiagnostics.FailureCategory.OTHER)
                     Result.failure(RoutingError.ProviderError(response.statusCode, errorMsg))
                 }
@@ -211,7 +215,7 @@ class GraphHopperRoutingRepository @Inject constructor(
             diagnostics.recordCancellation()
             Result.failure(RoutingError.RequestCancelled())
         } catch (e: IOException) {
-            if (currentMode == RoutingMode.KEYLESS_GRAPH_HOPPER) {
+            if (currentMode == RoutingMode.KEYLESS_GRAPH_HOPPER && isLocalDefaultUrl) {
                 return calculateRouteKeylessOsm(request)
             }
             diagnostics.recordRouteFailure(NavigationDiagnostics.FailureCategory.NETWORK)
@@ -238,8 +242,8 @@ class GraphHopperRoutingRepository @Inject constructor(
     }
 
     override fun cancelActiveRequests() {
-        activeJob?.cancel()
-        activeJob = null
+        val jobsSnapshot = synchronized(activeJobs) { activeJobs.toList() }
+        jobsSnapshot.forEach { it.cancel() }
     }
 
     private fun mapPathToPlannedRoute(
@@ -314,44 +318,15 @@ class GraphHopperRoutingRepository @Inject constructor(
         }
     }
 
-    private fun extractErrorMessage(body: String): String? {
-        return try {
-            val jsonElement = json.parseToJsonElement(body)
-            val jsonObj = jsonElement as? JsonObject ?: return null
-            // 1. Direct "message"
-            jsonObj["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                // 2. hints[0].message
-                ?: (jsonObj["hints"] as? JsonArray)?.firstOrNull()?.let { firstHint ->
-                    (firstHint as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                }
-                // 3. Direct "error"
-                ?: jsonObj["error"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                // 4. Fallback string representation
-                ?: jsonObj["message"]?.toString()?.trim('\"')?.takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun isApiKeyError(statusCode: Int, message: String?): Boolean {
-        if (statusCode in listOf(401, 403)) return true
-        val lower = message?.lowercase() ?: return false
-        return lower.contains("api key") ||
-                lower.contains("api_key") ||
-                lower.contains("authentication") ||
-                lower.contains("unauthorized") ||
-                lower.contains("pass an api key")
-    }
-
     private suspend fun calculateRouteKeylessOsm(request: RouteRequest): Result<List<PlannedRoute>> {
         return try {
             val origin = request.origin
             val destination = request.destination
             val url = "https://router.project-osrm.org/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?overview=full&geometries=polyline&steps=true"
-            val response = httpTransport.get(url)
+            val response = withTrackedRequest { httpTransport.get(url) }
 
             if (response.statusCode !in 200..299) {
-                val errorMsg = extractErrorMessage(response.body) ?: "HTTP ${response.statusCode}"
+                val errorMsg = GraphHopperErrorParser.extractErrorMessage(json, response.body) ?: "HTTP ${response.statusCode}"
                 diagnostics.recordRouteFailure(NavigationDiagnostics.FailureCategory.OTHER)
                 return Result.failure(RoutingError.ProviderError(response.statusCode, errorMsg))
             }
@@ -359,6 +334,7 @@ class GraphHopperRoutingRepository @Inject constructor(
             val dto = try {
                 json.decodeFromString<OsrmRouteResponseDto>(response.body)
             } catch (e: Exception) {
+                diagnostics.recordRouteFailure(NavigationDiagnostics.FailureCategory.OTHER)
                 return Result.failure(
                     RoutingError.ProviderError(response.statusCode, "Failed to parse OSM route: ${e.message}")
                 )
@@ -410,14 +386,23 @@ class GraphHopperRoutingRepository @Inject constructor(
             )
         } else null
 
-        val instructions = route.legs.flatMap { it.steps }.mapIndexed { index, step ->
+        val steps = route.legs.flatMap { it.steps }
+        var searchCursor = 0
+        val instructions = steps.mapIndexed { stepIdx, step ->
+            val targetPointIndex = resolveOsrmStepPointIndex(
+                step = step,
+                decodedPoints = decodedPoints,
+                startIndex = searchCursor,
+                fallbackIndex = if (decodedPoints.isEmpty()) 0 else ((stepIdx * decodedPoints.lastIndex) / steps.size.coerceAtLeast(1))
+            )
+            searchCursor = targetPointIndex
             RouteInstruction(
                 maneuverType = mapOsrmManeuver(step.maneuver?.type, step.maneuver?.modifier),
                 streetName = step.name.takeIf { it.isNotBlank() } ?: step.ref,
                 distanceMeters = step.distance,
                 durationSeconds = step.duration.toLong(),
                 instructionText = buildOsrmInstructionText(step),
-                pointIndex = index,
+                pointIndex = targetPointIndex,
                 bearingDegrees = step.maneuver?.bearingAfter
             )
         }
@@ -485,6 +470,32 @@ class GraphHopperRoutingRepository @Inject constructor(
         }
     }
 
+    private fun resolveOsrmStepPointIndex(
+        step: OsrmStepDto,
+        decodedPoints: List<LocationPoint>,
+        startIndex: Int,
+        fallbackIndex: Int
+    ): Int {
+        if (decodedPoints.isEmpty()) return 0
+        val loc = step.maneuver?.location
+        if (loc != null && loc.size >= 2 && loc[0].isFinite() && loc[1].isFinite()) {
+            val targetLon = loc[0]
+            val targetLat = loc[1]
+            var bestIdx = startIndex.coerceIn(0, decodedPoints.lastIndex)
+            var bestDist = Double.MAX_VALUE
+            for (i in bestIdx until decodedPoints.size) {
+                val pt = decodedPoints[i]
+                val d = RideCalculator.haversineDistanceMeters(pt.latitude, pt.longitude, targetLat, targetLon)
+                if (d < bestDist) {
+                    bestDist = d
+                    bestIdx = i
+                }
+            }
+            return bestIdx
+        }
+        return fallbackIndex.coerceIn(0, decodedPoints.lastIndex)
+    }
+
     override suspend fun calculateRoadDistances(
         origin: LocationPoint,
         destinations: List<LocationPoint>
@@ -493,44 +504,43 @@ class GraphHopperRoutingRepository @Inject constructor(
             return Result.success(emptyList())
         }
 
-        if (origin.latitude.isNaN() || origin.longitude.isNaN() ||
-            origin.latitude < -90.0 || origin.latitude > 90.0 ||
-            origin.longitude < -180.0 || origin.longitude > 180.0
+        if (!origin.latitude.isFinite() || !origin.longitude.isFinite() ||
+            origin.latitude !in -90.0..90.0 || origin.longitude !in -180.0..180.0
         ) {
             return Result.failure(RoutingError.InvalidCoordinates())
         }
 
-        val validDestinations = destinations.map {
-            if (it.latitude.isNaN() || it.longitude.isNaN() ||
-                it.latitude < -90.0 || it.latitude > 90.0 ||
-                it.longitude < -180.0 || it.longitude > 180.0
-            ) null else it
+        val validIndexed = destinations.mapIndexedNotNull { index, dest ->
+            if (dest.latitude.isFinite() && dest.longitude.isFinite() &&
+                dest.latitude in -90.0..90.0 && dest.longitude in -180.0..180.0
+            ) {
+                index to dest
+            } else null
+        }
+
+        if (validIndexed.isEmpty()) {
+            return Result.success(List(destinations.size) { null })
         }
 
         return try {
             val coords = buildString {
                 append("${origin.longitude},${origin.latitude}")
-                for (dest in destinations) {
-                    val lat = dest.latitude.takeIf { !it.isNaN() } ?: 0.0
-                    val lon = dest.longitude.takeIf { !it.isNaN() } ?: 0.0
-                    append(";${lon},${lat}")
+                for ((_, dest) in validIndexed) {
+                    append(";${dest.longitude},${dest.latitude}")
                 }
             }
-            val destIndexes = (1..destinations.size).joinToString(";")
+            val destIndexes = (1..validIndexed.size).joinToString(";")
             val url = "https://router.project-osrm.org/table/v1/driving/$coords?sources=0&destinations=$destIndexes&annotations=distance"
 
-            val response = httpTransport.get(url)
+            val response = withTrackedRequest { httpTransport.get(url) }
             if (response.statusCode in 200..299) {
                 val jsonObject = json.parseToJsonElement(response.body).jsonObject
                 val distancesArray = jsonObject["distances"]?.jsonArray
                 if (distancesArray != null && distancesArray.isNotEmpty()) {
                     val firstRow = distancesArray[0].jsonArray
-                    val resultList = firstRow.mapIndexed { index, element ->
-                        if (validDestinations.getOrNull(index) == null) {
-                            null
-                        } else {
-                            element.jsonPrimitive.contentOrNull?.toDoubleOrNull()
-                        }
+                    val resultList = MutableList<Double?>(destinations.size) { null }
+                    validIndexed.forEachIndexed { compactIdx, (origIdx, _) ->
+                        resultList[origIdx] = firstRow.getOrNull(compactIdx)?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
                     }
                     Result.success(resultList)
                 } else {

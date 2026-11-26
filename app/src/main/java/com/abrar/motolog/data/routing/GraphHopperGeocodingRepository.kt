@@ -12,15 +12,10 @@ import com.abrar.motolog.shared.domain.repository.GeocodingRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -163,7 +158,7 @@ class GraphHopperGeocodingRepository @Inject constructor(
             "limit=10"
         )
 
-        if (nearbyEnabled && nearLocation != null && !nearLocation.latitude.isNaN() && !nearLocation.longitude.isNaN()) {
+        if (nearbyEnabled && nearLocation != null && nearLocation.latitude.isFinite() && nearLocation.longitude.isFinite()) {
             queryParams.add("point=${nearLocation.latitude},${nearLocation.longitude}")
         }
 
@@ -189,8 +184,8 @@ class GraphHopperGeocodingRepository @Inject constructor(
             }
         }
 
-        val errorMsg = extractErrorMessage(response.body)
-        if (isApiKeyError(response.statusCode, errorMsg)) {
+        val errorMsg = GraphHopperErrorParser.extractErrorMessage(json, response.body)
+        if (GraphHopperErrorParser.isApiKeyError(response.statusCode, errorMsg)) {
             throw RoutingError.ApiKeyMissing(
                 errorMsg ?: "Invalid or missing GraphHopper Cloud API key. Please check your key in settings or switch to Keyless mode."
             )
@@ -244,18 +239,17 @@ class GraphHopperGeocodingRepository @Inject constructor(
                 id = UUID.randomUUID().toString(),
                 latitude = latitude,
                 longitude = longitude,
-                displayName = firstHit?.let { formatHitDisplayName(it) } ?: "Location: %.5f, %.5f".format(latitude, longitude),
+                displayName = firstHit?.let { formatHitDisplayName(it) } ?: String.format(Locale.US, "Location: %.5f, %.5f", latitude, longitude),
                 providerPlaceId = firstHit?.osmId,
                 sourceType = DestinationSourceType.MAP_PIN,
                 createdAtTimestamp = System.currentTimeMillis()
             )
         } else {
-            // Graceful fallback on non-critical reverse geocode error
             Destination(
                 id = UUID.randomUUID().toString(),
                 latitude = latitude,
                 longitude = longitude,
-                displayName = "Dropped Pin (%.4f, %.4f)".format(latitude, longitude),
+                displayName = String.format(Locale.US, "Dropped Pin (%.4f, %.4f)", latitude, longitude),
                 sourceType = DestinationSourceType.MAP_PIN,
                 createdAtTimestamp = System.currentTimeMillis()
             )
@@ -281,7 +275,7 @@ class GraphHopperGeocodingRepository @Inject constructor(
                 "locale=en",
                 "limit=10"
             )
-            if (nearbyEnabled && nearLocation != null && !nearLocation.latitude.isNaN() && !nearLocation.longitude.isNaN()) {
+            if (nearbyEnabled && nearLocation != null && nearLocation.latitude.isFinite() && nearLocation.longitude.isFinite()) {
                 queryParams.add("point=${nearLocation.latitude},${nearLocation.longitude}")
             }
             val fullUrl = "${selfHostedUrl.removeSuffix("/")}/geocode?${queryParams.joinToString("&")}"
@@ -384,7 +378,7 @@ class GraphHopperGeocodingRepository @Inject constructor(
                         id = UUID.randomUUID().toString(),
                         latitude = latitude,
                         longitude = longitude,
-                        displayName = displayName.ifEmpty { "Location: %.5f, %.5f".format(latitude, longitude) },
+                        displayName = displayName.ifEmpty { String.format(Locale.US, "Location: %.5f, %.5f", latitude, longitude) },
                         providerPlaceId = feat.properties.osmId?.toString(),
                         sourceType = DestinationSourceType.MAP_PIN,
                         createdAtTimestamp = System.currentTimeMillis()
@@ -399,7 +393,7 @@ class GraphHopperGeocodingRepository @Inject constructor(
             id = UUID.randomUUID().toString(),
             latitude = latitude,
             longitude = longitude,
-            displayName = "Dropped Pin (%.4f, %.4f)".format(latitude, longitude),
+            displayName = String.format(Locale.US, "Dropped Pin (%.4f, %.4f)", latitude, longitude),
             sourceType = DestinationSourceType.MAP_PIN,
             createdAtTimestamp = System.currentTimeMillis()
         )
@@ -449,34 +443,5 @@ class GraphHopperGeocodingRepository @Inject constructor(
         props.country?.takeIf { it.isNotBlank() && !parts.contains(it) }?.let { parts.add(it) }
 
         return parts.joinToString(", ")
-    }
-
-    private fun extractErrorMessage(body: String): String? {
-        return try {
-            val jsonElement = json.parseToJsonElement(body)
-            val jsonObj = jsonElement as? JsonObject ?: return null
-            // 1. Direct "message"
-            jsonObj["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                // 2. hints[0].message
-                ?: (jsonObj["hints"] as? JsonArray)?.firstOrNull()?.let { firstHint ->
-                    (firstHint as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                }
-                // 3. Direct "error"
-                ?: jsonObj["error"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                // 4. Fallback string representation
-                ?: jsonObj["message"]?.toString()?.trim('\"')?.takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun isApiKeyError(statusCode: Int, message: String?): Boolean {
-        if (statusCode in listOf(401, 403)) return true
-        val lower = message?.lowercase() ?: return false
-        return lower.contains("api key") ||
-                lower.contains("api_key") ||
-                lower.contains("authentication") ||
-                lower.contains("unauthorized") ||
-                lower.contains("pass an api key")
     }
 }

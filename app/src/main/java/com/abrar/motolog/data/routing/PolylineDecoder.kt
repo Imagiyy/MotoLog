@@ -18,6 +18,8 @@ object PolylineDecoder {
      * @return List of decoded [LocationPoint] objects.
      */
     fun decode(encoded: String, precision: Double = 1e5): List<LocationPoint> {
+        if (encoded.isEmpty() || !precision.isFinite() || precision <= 0.0) return emptyList()
+
         val points = mutableListOf<LocationPoint>()
         var index = 0
         val len = encoded.length
@@ -25,11 +27,11 @@ object PolylineDecoder {
         var lng = 0
 
         while (index < len) {
-            var b: Int
+            var b = 0
             var shift = 0
             var result = 0
             do {
-                if (index >= len) break
+                if (index >= len || shift >= 30) return points
                 b = encoded[index++].code - 63
                 result = result or ((b and 0x1f) shl shift)
                 shift += 5
@@ -40,7 +42,7 @@ object PolylineDecoder {
             shift = 0
             result = 0
             do {
-                if (index >= len) break
+                if (index >= len || shift >= 30) return points
                 b = encoded[index++].code - 63
                 result = result or ((b and 0x1f) shl shift)
                 shift += 5
@@ -50,6 +52,11 @@ object PolylineDecoder {
 
             val decodedLat = lat / precision
             val decodedLng = lng / precision
+            if (!decodedLat.isFinite() || !decodedLng.isFinite() ||
+                decodedLat !in -90.0..90.0 || decodedLng !in -180.0..180.0
+            ) {
+                continue
+            }
 
             points.add(
                 LocationPoint(

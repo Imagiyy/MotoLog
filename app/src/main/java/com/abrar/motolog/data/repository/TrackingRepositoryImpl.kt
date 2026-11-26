@@ -9,6 +9,10 @@ import com.abrar.motolog.data.local.dao.RideDao
 import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RideStatus
+import com.abrar.motolog.data.settings.SettingsRepository
+import com.abrar.motolog.shared.domain.TrackingConstants
+import com.abrar.motolog.shared.domain.engine.AutoPauseStateMachine
+import com.abrar.motolog.shared.domain.engine.ElevationCalculator
 import com.abrar.motolog.shared.domain.engine.RideCalculator
 import com.abrar.motolog.shared.domain.model.GpsPoint
 import com.abrar.motolog.shared.domain.model.RideStats
@@ -20,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,7 +38,8 @@ class TrackingRepositoryImpl @Inject constructor(
     private val rideDao: RideDao,
     private val ridePointDao: RidePointDao,
     private val database: MotoLogDatabase,
-    private val maintenanceNotificationManager: javax.inject.Provider<com.abrar.motolog.service.MaintenanceNotificationManager>
+    private val maintenanceNotificationManager: javax.inject.Provider<com.abrar.motolog.service.MaintenanceNotificationManager>,
+    private val settingsRepository: SettingsRepository? = null
 ) : TrackingRepository {
 
     private val _sessionState = MutableStateFlow<TrackingSessionState>(TrackingSessionState.Idle)
@@ -72,28 +78,39 @@ class TrackingRepositoryImpl @Inject constructor(
     }
 
     override suspend fun checkActiveRideOnStartup(): RideEntity? = withContext(Dispatchers.IO) {
-        val activeRide = rideDao.findActiveRide() ?: return@withContext null
-        val pointCount = ridePointDao.getPointCount(activeRide.id)
-        if (pointCount == 0) {
-            database.withTransaction {
-                ridePointDao.deletePointsForRide(activeRide.id)
-                rideDao.delete(activeRide)
+        val activeRides = rideDao.getRidesByStatus(RideStatus.ACTIVE)
+            .sortedByDescending { it.startTime }
+        for (activeRide in activeRides) {
+            val pointCount = ridePointDao.getPointCount(activeRide.id)
+            if (pointCount == 0) {
+                database.withTransaction {
+                    ridePointDao.deletePointsForRide(activeRide.id)
+                    rideDao.delete(activeRide)
+                }
+            } else {
+                return@withContext activeRide
             }
-            return@withContext null
         }
-        activeRide
+        null
     }
 
     override suspend fun recoverRide(activeRide: RideEntity): RideStats = withContext(Dispatchers.IO) {
-        // Replay in pages so recovery does not materialize an entire long ride in memory.
-        val calculator = RideCalculator()
+        val autoPauseEnabled = settingsRepository?.autoPauseEnabled?.firstOrNull() ?: true
+        val calculator = RideCalculator(
+            autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = autoPauseEnabled)
+        )
+        val elevationAccumulator = ElevationCalculator.StreamingAccumulator(
+            minimumChangeThreshold = TrackingConstants.ELEVATION_MIN_CHANGE_GPS_METERS,
+            smoothingWindow = TrackingConstants.ELEVATION_SMOOTHING_WINDOW
+        )
         var lastPointTimestamp = System.currentTimeMillis()
         var offset = 0
         val pageSize = 1_000
         while (true) {
-            val page = ridePointDao.getPointsPagedForRide(activeRide.id, pageSize, offset)
+            val page = ridePointDao.getPointsForRidePaged(activeRide.id, pageSize, offset)
             if (page.isEmpty()) break
             page.forEach { point ->
+                val validAltitude = point.altitudeMeters.takeIf { it.isFinite() && it != 0.0 }
                 calculator.process(
                     GpsPoint(
                         timestampEpochMs = point.timestamp,
@@ -101,19 +118,25 @@ class TrackingRepositoryImpl @Inject constructor(
                         longitude = point.longitude,
                         speedMps = point.speedMs.toFloat(),
                         accuracyMeters = point.accuracyMeters,
+                        altitudeMeters = validAltitude,
                         isPaused = point.isPaused,
                         isGap = point.isGap
                     )
                 )
+                if (!point.isGap && validAltitude != null) {
+                    elevationAccumulator.add(validAltitude)
+                }
                 lastPointTimestamp = point.timestamp
             }
             offset += page.size
             if (page.size < pageSize) break
         }
 
-        // Replay through pure RideCalculator engine
         val recoveredStats = calculator.stats
         val endTime = lastPointTimestamp
+        val elevationResult = if (elevationAccumulator.sampleCount() >= 2 && elevationAccumulator.hasNonZeroElevation()) {
+            elevationAccumulator.finish()
+        } else null
 
         val rideName = if (activeRide.name.isBlank()) {
             com.abrar.motolog.shared.domain.util.RideNameGenerator.defaultNameForTimestamp(activeRide.startTime)
@@ -130,6 +153,9 @@ class TrackingRepositoryImpl @Inject constructor(
             avgMovingSpeedMs = recoveredStats.avgMovingSpeedKmh / 3.6,
             overallAvgSpeedMs = recoveredStats.avgOverallSpeedKmh / 3.6,
             maxSpeedMs = recoveredStats.maxSpeedKmh / 3.6,
+            elevationGainMeters = elevationResult?.gainMeters ?: activeRide.elevationGainMeters,
+            elevationLossMeters = elevationResult?.lossMeters ?: activeRide.elevationLossMeters,
+            elevationSource = if (elevationResult != null && activeRide.elevationSource.isBlank()) "gps" else activeRide.elevationSource,
             status = RideStatus.RECOVERED
         )
         database.withTransaction {

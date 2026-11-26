@@ -50,8 +50,11 @@ class SpeedAlertEngine(
         isEnabled: Boolean,
         currentTimeMs: Long = clock()
     ): Boolean {
-        if (!isEnabled || thresholdKmh <= 0.0) {
+        if (!isEnabled || !thresholdKmh.isFinite() || thresholdKmh <= 0.0) {
             isArmed = true
+            return false
+        }
+        if (!currentSpeedKmh.isFinite()) {
             return false
         }
 

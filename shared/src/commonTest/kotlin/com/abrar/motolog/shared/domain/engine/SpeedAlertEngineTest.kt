@@ -152,4 +152,18 @@ class SpeedAlertEngineTest {
         )
         assertTrue(alertFired)
     }
+
+    @Test
+    fun nonFiniteInputs_doNotTriggerOrDisarm() {
+        val engine = SpeedAlertEngine(clock = testClock)
+
+        assertFalse(engine.evaluate(Double.NaN, 80.0, isEnabled = true, currentTimeMs = currentTime))
+        assertTrue(engine.armed)
+        assertFalse(engine.evaluate(Double.POSITIVE_INFINITY, 80.0, isEnabled = true, currentTimeMs = currentTime))
+        assertTrue(engine.armed)
+        assertFalse(engine.evaluate(90.0, Double.NaN, isEnabled = true, currentTimeMs = currentTime))
+        assertTrue(engine.armed)
+        assertFalse(engine.evaluate(90.0, -5.0, isEnabled = true, currentTimeMs = currentTime))
+        assertTrue(engine.armed)
+    }
 }

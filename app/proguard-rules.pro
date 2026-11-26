@@ -45,7 +45,7 @@
 
 # WorkManager
 -keep class androidx.work.** { *; }
--keep class com.abrar.motolog.worker.** { *; }
+-keep class com.abrar.motolog.service.MaintenanceCheckWorker { *; }
 
 # Remove logging in release builds to ensure no coordinates or sensitive info are logged
 -assumenosideeffects class android.util.Log {

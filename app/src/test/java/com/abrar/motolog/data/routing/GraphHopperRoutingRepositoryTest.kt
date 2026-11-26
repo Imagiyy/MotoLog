@@ -458,5 +458,82 @@ class GraphHopperRoutingRepositoryTest {
         assertTrue(fakeTransport.requestedUrl!!.contains("router.project-osrm.org"))
         assertFalse(fakeTransport.requestedUrl!!.contains("key="))
     }
+
+    @Test
+    fun calculateRouteOsrm_resolvesMonotonicPointIndexFromManeuverLocation() = runTest {
+        settingsRepository.setRoutingMode(com.abrar.motolog.shared.domain.model.RoutingMode.KEYLESS_GRAPH_HOPPER)
+        settingsRepository.setRoutingSelfHostedUrl("http://localhost:8989")
+
+        // Geometry points: 0=(38.5,-120.2), 1=(40.7,-120.95), 2=(43.252,-126.453)
+        val osrmSample = """
+            {
+              "code": "Ok",
+              "routes": [
+                {
+                  "distance": 5000.0,
+                  "duration": 300.0,
+                  "geometry": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+                  "legs": [
+                    {
+                      "distance": 5000.0,
+                      "duration": 300.0,
+                      "steps": [
+                        {
+                          "distance": 2500.0,
+                          "duration": 150.0,
+                          "name": "First Rd",
+                          "maneuver": {
+                            "type": "depart",
+                            "location": [-120.2, 38.5],
+                            "bearing_after": 0.0
+                          }
+                        },
+                        {
+                          "distance": 2500.0,
+                          "duration": 150.0,
+                          "name": "End Rd",
+                          "maneuver": {
+                            "type": "arrive",
+                            "location": [-126.453, 43.252],
+                            "bearing_after": 0.0
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        fakeTransport.responseToReturn = HttpResponse(200, osrmSample)
+
+        val request = RouteRequest(
+            origin = createPoint(38.5, -120.2),
+            destination = createPoint(43.252, -126.453)
+        )
+
+        val route = repository.calculateRoute(request).getOrThrow().single()
+        assertEquals(3, route.geometry.size)
+        assertEquals(0, route.instructions[0].pointIndex)
+        assertEquals(2, route.instructions[1].pointIndex)
+    }
+
+    @Test
+    fun calculateRouteKeylessMode_customHostIOException_doesNotFallbackToPublicOsrm() = runTest {
+        settingsRepository.setRoutingMode(com.abrar.motolog.shared.domain.model.RoutingMode.KEYLESS_GRAPH_HOPPER)
+        settingsRepository.setRoutingSelfHostedUrl("https://routing.private.example")
+        fakeTransport.exceptionToThrow = java.io.IOException("Connection refused")
+
+        val request = RouteRequest(
+            origin = createPoint(12.0, 77.0),
+            destination = createPoint(12.5, 77.5)
+        )
+
+        val result = repository.calculateRoute(request)
+        assertTrue(result.isFailure)
+        assertTrue(fakeTransport.requestedUrl!!.startsWith("https://routing.private.example"))
+        assertFalse(fakeTransport.requestedUrl!!.contains("router.project-osrm.org"))
+    }
 }
 

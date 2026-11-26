@@ -41,7 +41,7 @@ object SplitCalculator {
         stationarySpeedThresholdKmh: Double = TrackingConstants.STATIONARY_SPEED_THRESHOLD_KMH,
         gapThresholdMs: Long = TrackingConstants.GAP_THRESHOLD_MS
     ): List<RideSplit> {
-        if (points.size < 2 || splitDistanceMeters <= 0.0) {
+        if (points.size < 2 || !splitDistanceMeters.isFinite() || splitDistanceMeters <= 0.0) {
             return emptyList()
         }
 
@@ -52,8 +52,11 @@ object SplitCalculator {
         var lastValidPoint: GpsPoint? = null
 
         for (point in points) {
-            // 1. Accuracy filter
-            if (point.accuracyMeters > minAccuracyMeters) {
+            if (!point.latitude.isFinite() || point.latitude !in -90.0..90.0 ||
+                !point.longitude.isFinite() || point.longitude !in -180.0..180.0 ||
+                !point.accuracyMeters.isFinite() || point.accuracyMeters < 0f ||
+                point.accuracyMeters > minAccuracyMeters
+            ) {
                 continue
             }
 
@@ -161,9 +164,9 @@ object SplitCalculator {
         val rLat1 = toRadians(lat1)
         val rLat2 = toRadians(lat2)
 
-        val a = sin(dLat / 2) * sin(dLat / 2) +
+        val a = (sin(dLat / 2) * sin(dLat / 2) +
                 cos(rLat1) * cos(rLat2) *
-                sin(dLon / 2) * sin(dLon / 2)
+                sin(dLon / 2) * sin(dLon / 2)).coerceIn(0.0, 1.0)
         val c = 2 * atan2(sqrt(a), sqrt(1 - a))
         return EARTH_RADIUS_METERS * c
     }

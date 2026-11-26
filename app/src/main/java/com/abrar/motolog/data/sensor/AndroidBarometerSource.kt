@@ -10,42 +10,32 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Android implementation of [BarometerSource] using TYPE_PRESSURE sensor.
- *
- * Converts atmospheric pressure to altitude using
- * [SensorManager.getAltitude] with standard atmosphere reference.
- *
- * For elevation **gain/loss** calculation we only need relative changes,
- * so using standard atmosphere as reference is acceptable (the absolute
- * altitude may be offset but the deltas are accurate).
- *
- * Sampling rate: SENSOR_DELAY_NORMAL (~200ms), throttled to ~1 Hz
- * to match GPS update rate and minimize CPU wakeups.
  */
 @Singleton
 class AndroidBarometerSource @Inject constructor(
     @ApplicationContext private val context: Context
 ) : BarometerSource {
 
-    private val sensorManager by lazy {
-        context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensorManager: SensorManager? by lazy {
+        context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     }
     private val pressureSensor by lazy {
-        sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE)
+        sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE)
     }
-    private val isListening = AtomicBoolean(false)
-    private var activeListener: SensorEventListener? = null
+    private val activeListener = AtomicReference<SensorEventListener?>(null)
 
     override fun isAvailable(): Boolean = pressureSensor != null
 
     override fun getAltitudeUpdates(): Flow<Double> = callbackFlow {
+        val manager = sensorManager
         val sensor = pressureSensor
-        if (sensor == null) {
+        if (manager == null || sensor == null) {
             close()
             return@callbackFlow
         }
@@ -54,27 +44,29 @@ class AndroidBarometerSource @Inject constructor(
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                if (event.values.isEmpty()) return
                 val now = event.timestamp
-                // Throttle to ~1 Hz
                 if (lastEmitTimeNanos != 0L && now - lastEmitTimeNanos < TrackingConstants.BAROMETER_SAMPLE_INTERVAL_MS * 1_000_000L) return
                 lastEmitTimeNanos = now
 
                 val pressureHpa = event.values[0]
+                if (!pressureHpa.isFinite() || pressureHpa <= 0f || pressureHpa > 1200f) return
                 val altitude = SensorManager.getAltitude(
                     SensorManager.PRESSURE_STANDARD_ATMOSPHERE,
                     pressureHpa
                 ).toDouble()
-                trySend(altitude)
+                if (altitude.isFinite()) {
+                    trySend(altitude)
+                }
             }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
-                // Not needed for pressure sensor
-            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
 
-        activeListener = listener
-        isListening.set(true)
-        sensorManager.registerListener(
+        activeListener.getAndSet(listener)?.let { previous ->
+            manager.unregisterListener(previous)
+        }
+        manager.registerListener(
             listener,
             sensor,
             TrackingConstants.BAROMETER_SAMPLE_INTERVAL_MS.toInt() * 1_000,
@@ -82,14 +74,14 @@ class AndroidBarometerSource @Inject constructor(
         )
 
         awaitClose {
-            stopListening()
+            if (activeListener.compareAndSet(listener, null)) {
+                manager.unregisterListener(listener)
+            }
         }
     }
 
     override fun stopListening() {
-        if (isListening.getAndSet(false)) {
-            activeListener?.let { sensorManager.unregisterListener(it) }
-            activeListener = null
-        }
+        val listener = activeListener.getAndSet(null) ?: return
+        sensorManager?.unregisterListener(listener)
     }
 }

@@ -35,6 +35,7 @@ object SpeedColorScale {
          * Values outside the range are clamped.
          */
         fun fraction(speedKmh: Double): Float {
+            if (!speedKmh.isFinite() || !minSpeedKmh.isFinite() || !maxSpeedKmh.isFinite()) return 0f
             val range = maxSpeedKmh - minSpeedKmh
             if (range <= 0.0) return 0.5f
             return ((speedKmh - minSpeedKmh) / range).coerceIn(0.0, 1.0).toFloat()
@@ -78,7 +79,7 @@ object SpeedColorScale {
      * @return [Scale] or null if there are not enough data points.
      */
     fun computeScale(speedsKmh: List<Double>): Scale? {
-        val nonZero = speedsKmh.filter { it > 0.0 }
+        val nonZero = speedsKmh.filter { it.isFinite() && it > 0.0 }
         if (nonZero.size < 3) return null
 
         val sorted = nonZero.sorted()

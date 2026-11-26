@@ -25,9 +25,11 @@ import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
 import com.abrar.motolog.shared.domain.time.Clock
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -104,18 +106,15 @@ class TrackingService : Service() {
     private var batchWriterJob: Job? = null
     private var checkpointJob: Job? = null
     private var barometerJob: Job? = null
-    private var startupJob: Job? = null
 
     /** Latest barometer altitude reading. Null if barometer not available. */
     private val latestBarometerAltitude = AtomicReference<Double?>(null)
-    /** Whether barometer is available and providing data for this ride. */
-    private var usingBarometer = false
+    @Volatile private var usingBarometer = false
 
     // Bounded queue for batching points to Room. Backpressure suspends location processing
     // rather than growing the heap unboundedly if Room writes stall.
     private var pointChannel = Channel<RidePointEntity>(capacity = 5_000)
 
-    private var lastLocationCallbackTime = 0L
     /** Tracks when we last accepted a valid GPS fix (passes accuracy filter). Used for GPS-loss detection. */
     private var lastValidFixTime = 0L
     private var lastNotificationUpdateTime = 0L
@@ -178,6 +177,17 @@ class TrackingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: return START_NOT_STICKY
 
+        // Call startForeground synchronously before coroutine dispatch to avoid Android 12+/14+ start timeouts.
+        if (action == ACTION_START && serviceState == ServiceState.IDLE) {
+            promoteToForeground(
+                stats = RideStats(),
+                pauseState = PauseState.RECORDING,
+                isGpsLost = false,
+                accuracyMeters = Float.MAX_VALUE,
+                isWaitingGps = true
+            )
+        }
+
         // Serialize all commands through the mutex to prevent races
         serviceScope.launch {
             commandMutex.withLock {
@@ -194,11 +204,7 @@ class TrackingService : Service() {
     }
 
     /**
-     * Start ride tracking session.
-     */
-    /**
-     * Start ride tracking session.
-     * Called inside commandMutex so no concurrent start/stop/pause/resume can interleave.
+     * Start ride tracking session inside commandMutex.
      */
     private suspend fun handleStart() {
         if (serviceState != ServiceState.IDLE) {
@@ -207,7 +213,6 @@ class TrackingService : Service() {
         }
         serviceState = ServiceState.STARTING
         isGpsLost.set(false)
-        lastLocationCallbackTime = 0L
         lastValidFixTime = 0L
         speedAlertEngine.reset()
 
@@ -248,49 +253,59 @@ class TrackingService : Service() {
             }
         }
 
-        // 1. Immediately promote to Foreground to satisfy Android 14 requirements
-        promoteToForeground(
-            RideStats(),
-            pauseState = PauseState.RECORDING,
-            isGpsLost = false,
-            accuracyMeters = Float.MAX_VALUE,
-            isWaitingGps = true
-        )
+        try {
+            promoteToForeground(
+                RideStats(),
+                pauseState = PauseState.RECORDING,
+                isGpsLost = false,
+                accuracyMeters = Float.MAX_VALUE,
+                isWaitingGps = true
+            )
 
-        trackingRepository.updateState(TrackingSessionState.WaitingForGps())
+            trackingRepository.updateState(TrackingSessionState.WaitingForGps())
 
-        // 2. Complete initialization synchronously within the mutex
-        // so activeRideId is guaranteed to be valid before any other command.
-        activeTrackingMode = settingsRepository.trackingMode.firstOrNull() ?: TrackingMode.HIGH_ACCURACY
-        val currentBikeId = settingsRepository.currentBikeId.firstOrNull()
-        val initialRide = RideEntity(
-            bikeId = currentBikeId,
-            startTime = System.currentTimeMillis(),
-            status = RideStatus.ACTIVE
-        )
-        activeRideId = rideDao.insert(initialRide)
-        calculatorMutex.withLock { rideCalculator.reset() }
-        latestBarometerAltitude.set(null)
+            activeTrackingMode = settingsRepository.trackingMode.firstOrNull() ?: TrackingMode.HIGH_ACCURACY
+            val currentBikeId = settingsRepository.currentBikeId.firstOrNull()
+            val initialRide = RideEntity(
+                bikeId = currentBikeId,
+                startTime = System.currentTimeMillis(),
+                status = RideStatus.ACTIVE
+            )
+            activeRideId = rideDao.insert(initialRide)
+            calculatorMutex.withLock { rideCalculator.reset() }
+            latestBarometerAltitude.set(null)
 
-        // 3. Start barometer if available
-        usingBarometer = false
-        if (barometerSource.isAvailable()) {
-            startBarometerCollection()
+            usingBarometer = false
+            if (barometerSource.isAvailable()) {
+                startBarometerCollection()
+            }
+
+            pointChannel = Channel(capacity = 5_000)
+            startBatchWriter()
+            startCheckpointRunner()
+            startLocationCollection()
+            startSignalLossMonitor()
+
+            serviceState = ServiceState.TRACKING
+        } catch (e: CancellationException) {
+            serviceState = ServiceState.IDLE
+            throw e
+        } catch (e: Exception) {
+            Log.e("TrackingService", "Failed to start tracking session: ${e.message}", e)
+            settingsJob?.cancel()
+            barometerJob?.cancel()
+            batchWriterJob?.cancel()
+            checkpointJob?.cancel()
+            locationJob?.cancel()
+            signalLossMonitorJob?.cancel()
+            activeRideId = 0L
+            serviceState = ServiceState.IDLE
+            trackingRepository.updateState(TrackingSessionState.Idle)
+            withContext(Dispatchers.Main) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
-
-        // 4. Start background point batch writer
-        pointChannel = Channel(capacity = 5_000)
-        startBatchWriter()
-
-        // 5. Start periodic checkpoint runner
-        startCheckpointRunner()
-
-        // 6. Start location collection & signal monitoring
-        startLocationCollection()
-        startSignalLossMonitor()
-
-        // Mark fully ready — only now can pause/resume/stop proceed
-        serviceState = ServiceState.TRACKING
     }
 
     /**
@@ -309,15 +324,11 @@ class TrackingService : Service() {
                     }
                 }
                 .collect { locationPoint ->
-                    lastLocationCallbackTime = clock.currentTimeMillis()
                     lastObservedAccuracy = locationPoint.accuracyMeters
 
-                    // If we previously flagged GPS lost, clear it upon new fix arrival
-                    val wasGpsLost = isGpsLost.getAndSet(false)
-
-                    // Check accuracy fix — do NOT update lastValidFixTime
-                    // for poor-accuracy callbacks, only for fixes that pass filtering.
-                    if (locationPoint.accuracyMeters > TrackingConstants.MIN_GPS_ACCURACY_METERS) {
+                    if (!locationPoint.accuracyMeters.isFinite() ||
+                        locationPoint.accuracyMeters > TrackingConstants.MIN_GPS_ACCURACY_METERS
+                    ) {
                         val statsSnapshot = calculatorMutex.withLock { rideCalculator.stats }
                         if (statsSnapshot.acceptedPointCount == 0) {
                             val pauseSnapshot = calculatorMutex.withLock { rideCalculator.autoPauseStateMachine.pauseState }
@@ -332,27 +343,22 @@ class TrackingService : Service() {
                                 isWaitingGps = true
                             )
                         }
-                        // Ignore points with accuracy worse than 25m while tracking per rule 7
                         return@collect
                     }
 
-                    // Fix #16: Validate coordinates and finiteness
-                    if (locationPoint.latitude.isNaN() || locationPoint.latitude.isInfinite() ||
-                        locationPoint.latitude < -90.0 || locationPoint.latitude > 90.0 ||
-                        locationPoint.longitude.isNaN() || locationPoint.longitude.isInfinite() ||
-                        locationPoint.longitude < -180.0 || locationPoint.longitude > 180.0
+                    if (!locationPoint.latitude.isFinite() ||
+                        locationPoint.latitude !in -90.0..90.0 ||
+                        !locationPoint.longitude.isFinite() ||
+                        locationPoint.longitude !in -180.0..180.0
                     ) {
                         return@collect
                     }
 
-                    // Good-accuracy fix: update valid fix time for GPS-loss detection
+                    val wasGpsLost = isGpsLost.getAndSet(false)
                     lastValidFixTime = clock.currentTimeMillis()
-
                     lastKnownLatitude = locationPoint.latitude
                     lastKnownLongitude = locationPoint.longitude
 
-                    // Fix #14: Use consistent UTC epoch timestamp for both engine and persistence.
-                    // This guarantees that real-time tracking calculations match recovery replay.
                     val pointTimestamp = locationPoint.timestamp
 
                     val gpsPoint = GpsPoint(
@@ -365,8 +371,6 @@ class TrackingService : Service() {
 
                     val filterResult = calculatorMutex.withLock { rideCalculator.process(gpsPoint) }
 
-                    // Fix #25: Do not persist rejected GPS samples — they would corrupt
-                    // maps, exports, and recovery replay.
                     if (filterResult is PointFilterResult.Rejected) {
                         return@collect
                     }
@@ -497,9 +501,6 @@ class TrackingService : Service() {
             while (isActive && serviceState == ServiceState.TRACKING) {
                 delay(1_000L)
                 val now = clock.currentTimeMillis()
-                // Fix #7: Use lastValidFixTime (updated only after accuracy check passes)
-                // instead of lastLocationCallbackTime (updated on every callback).
-                // This prevents poor-quality callbacks from resetting the GPS-loss timer.
                 val lastValid = lastValidFixTime
                 val timeoutSec = if (activeTrackingMode == TrackingMode.BATTERY_SAVER) {
                     TrackingConstants.BATTERY_SAVER_SIGNAL_LOST_TIMEOUT_SECONDS
@@ -747,12 +748,9 @@ class TrackingService : Service() {
     }
 
     /**
-     * Dedicated background batch writer writing points to Room every DB_BATCH_WRITE_INTERVAL_MS.
-     */
-    /**
      * Dedicated batch writer consuming from the bounded point channel.
-     * Retries failed Room writes with exponential backoff to avoid data loss.
-     * Drains remaining items when the channel is closed (during stop).
+     * Retries failed Room writes with exponential backoff and drains remaining
+     * items immediately when the channel is closed during Stop.
      */
     private fun startBatchWriter() {
         batchWriterJob?.cancel()
@@ -760,31 +758,47 @@ class TrackingService : Service() {
             val batch = mutableListOf<RidePointEntity>()
             try {
                 while (isActive) {
-                    // Drain all available items
+                    var closed = false
                     while (true) {
-                        val point = pointChannel.tryReceive().getOrNull() ?: break
-                        batch.add(point)
+                        val result = pointChannel.tryReceive()
+                        val point = result.getOrNull()
+                        if (point != null) {
+                            batch.add(point)
+                        } else {
+                            closed = result.isClosed
+                            break
+                        }
                     }
                     if (batch.isNotEmpty()) {
                         writeBatchWithRetry(batch)
                         batch.clear()
                     }
-                    if (pointChannel.isClosedForReceive) {
+                    if (closed) {
                         break
                     }
-                    delay(TrackingConstants.DB_BATCH_WRITE_INTERVAL_MS)
+                    val received = withTimeoutOrNull(TrackingConstants.DB_BATCH_WRITE_INTERVAL_MS) {
+                        pointChannel.receiveCatching()
+                    }
+                    if (received != null) {
+                        received.getOrNull()?.let { batch.add(it) }
+                        if (received.isClosed) {
+                            break
+                        }
+                    }
                 }
-            } catch (_: kotlinx.coroutines.CancellationException) {
-                // Normal cancellation — fall through to drain
-            }
-            // Drain any remaining items after channel close or cancellation
-            while (true) {
-                val point = pointChannel.tryReceive().getOrNull() ?: break
-                batch.add(point)
-            }
-            if (batch.isNotEmpty()) {
-                writeBatchWithRetry(batch)
-                batch.clear()
+            } catch (_: CancellationException) {
+                // Fall through to drain remaining queued points
+            } finally {
+                while (true) {
+                    val point = pointChannel.tryReceive().getOrNull() ?: break
+                    batch.add(point)
+                }
+                if (batch.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        writeBatchWithRetry(batch)
+                    }
+                    batch.clear()
+                }
             }
         }
     }
@@ -824,9 +838,6 @@ class TrackingService : Service() {
         }
         Log.e("TrackingService", "Batch write permanently failed after $maxAttempts attempts, ${chunk.size} points lost")
     }
-
-    // flushPoints() is no longer needed — the batch writer drains remaining items
-    // when the channel is closed in handleStop().
 
     /**
      * Periodic checkpoint updating Ride summary fields in Room every CHECKPOINT_INTERVAL_MS.
@@ -975,7 +986,12 @@ class TrackingService : Service() {
         while (true) {
             val page = ridePointDao.getPointsForRidePaged(activeRideId, pageSize, offset)
             if (page.isEmpty()) break
-            accumulator.addAll(page.asSequence().map { it.altitudeMeters }.asIterable())
+            accumulator.addAll(
+                page.asSequence()
+                    .filter { !it.isGap && it.altitudeMeters.isFinite() && it.altitudeMeters != 0.0 }
+                    .map { it.altitudeMeters }
+                    .asIterable()
+            )
             offset += page.size
             if (page.size < pageSize) break
         }
@@ -986,16 +1002,9 @@ class TrackingService : Service() {
         accumulator.finish()
     }
 
-    /**
-     * Fix #5: onDestroy now attempts to flush pending points and checkpoint
-     * the ride as recoverable before cancelling everything.
-     * Note: Android may kill the process without calling onDestroy;
-     * frequent checkpoints and bounded loss windows are the primary defense.
-     */
     override fun onDestroy() {
         super.onDestroy()
 
-        // Stop location callbacks immediately to prevent new points
         locationJob?.cancel()
         availabilityJob?.cancel()
         signalLossMonitorJob?.cancel()
@@ -1004,17 +1013,9 @@ class TrackingService : Service() {
         barometerSource.stopListening()
         locationSource.stopLocationUpdates()
 
-        // If we're still tracking, attempt to flush and mark ride as recoverable
         if (serviceState == ServiceState.TRACKING && activeRideId > 0L) {
             try {
-                // Close channel so batch writer drains remaining items
                 pointChannel.close()
-                // We can't reliably suspend here, but the batch writer's
-                // drain loop in its finally block will handle remaining items
-                // if the scope hasn't been cancelled yet.
-
-                // Mark ride as ACTIVE (which is already the status) so recovery
-                // can detect it. The checkpoint runner has been keeping it updated.
                 Log.w("TrackingService", "onDestroy with active ride $activeRideId; ride left as ACTIVE for recovery")
             } catch (e: Exception) {
                 Log.e("TrackingService", "Error during onDestroy flush: ${e.message}")
@@ -1022,18 +1023,19 @@ class TrackingService : Service() {
         }
 
         serviceState = ServiceState.IDLE
-        voiceAnnouncer.shutdown()
+        voiceAnnouncer.stop()
         try {
             toneGenerator?.release()
             toneGenerator = null
         } catch (_: Exception) {}
 
-        // Do not cancel the parent scope before the closed point channel has been
-        // drained. The writer is the last durable path for points queued in memory.
-        // It cancels the scope when it completes; an OS process kill can still
-        // interrupt this, so checkpoints remain the recovery boundary.
-        batchWriterJob?.invokeOnCompletion {
+        val writerJob = batchWriterJob
+        if (writerJob == null || writerJob.isCompleted) {
             serviceScope.cancel()
+        } else {
+            writerJob.invokeOnCompletion {
+                serviceScope.cancel()
+            }
         }
     }
 }

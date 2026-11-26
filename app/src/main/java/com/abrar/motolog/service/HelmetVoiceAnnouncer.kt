@@ -88,6 +88,13 @@ class HelmetVoiceAnnouncer @Inject constructor(
         speak(message)
     }
 
+    fun stop() {
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
     fun shutdown() {
         try {
             tts?.stop()

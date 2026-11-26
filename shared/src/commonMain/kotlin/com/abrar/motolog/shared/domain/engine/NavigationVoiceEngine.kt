@@ -88,7 +88,7 @@ class NavigationVoiceEngine {
         nowMs: Long
     ): VoiceAnnouncement? {
         // 1. Status Transition Announcements (High Priority)
-        val statusAnnouncement = evaluateStatusChange(status, nowMs)
+        val statusAnnouncement = evaluateStatusChange(status)
         if (statusAnnouncement != null) {
             lastAnnouncementTimestampMs = nowMs
             return statusAnnouncement
@@ -155,7 +155,7 @@ class NavigationVoiceEngine {
         )
     }
 
-    private fun evaluateStatusChange(status: NavigationStatus, nowMs: Long): VoiceAnnouncement? {
+    private fun evaluateStatusChange(status: NavigationStatus): VoiceAnnouncement? {
         if (status == lastAnnouncedStatus) return null
 
         val previous = lastAnnouncedStatus
