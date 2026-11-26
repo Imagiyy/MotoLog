@@ -2,10 +2,12 @@ package com.abrar.motolog.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 /**
  * Room entity for saved, bookmarked, or recent destinations.
  */
+@Serializable
 @Entity(tableName = "saved_destinations")
 data class SavedDestinationEntity(
     @PrimaryKey

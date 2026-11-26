@@ -1,16 +1,11 @@
 package com.abrar.motolog.ui.live.retro
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -46,20 +40,14 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.GpsNotFixed
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material.icons.filled.Pause
 import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.ui.navigation.NavigationUiState
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terrain
-import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,7 +60,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,22 +68,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -104,70 +86,24 @@ import androidx.compose.ui.unit.sp
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
 import com.abrar.motolog.ui.theme.CockpitThemePalette
-import com.abrar.motolog.ui.theme.ThemeMode
 import com.abrar.motolog.ui.theme.getCockpitThemePalette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
-// ============================================================
-// AiM MXS Racing TFT Color Constants
-// ============================================================
-private val TftBackground = Color(0xFF030508)
-private val TftBezelBg = Color(0xFF0D0F14)
-private val TftBezelBorder = Color(0xFF1E222D)
-private val TftSurface = Color(0xFF090C12)
-private val TftCyan = Color(0xFF00D4E5)
-private val TftCyanDim = Color(0xFF005860)
 private val TftGreen = Color(0xFF00E676)
 private val TftYellow = Color(0xFFFFEA00)
-private val TftOrange = Color(0xFFFF9100)
 private val TftRed = Color(0xFFFF1744)
-private val TftWhite = Color(0xFFF5F5F7)
 private val TftGray = Color(0xFF6B7280)
-private val TftDimGray = Color(0xFF232730)
 private val TftBlue = Color(0xFF2979FF)
 
 /**
- * Chamfered bezel shape matching physical AiM MXS / GS-Dash displays.
- */
-val ChamferedBezelShape = GenericShape { size, _ ->
-    val chamfer = min(size.width, size.height) * 0.08f
-    moveTo(chamfer, 0f)
-    lineTo(size.width - chamfer, 0f)
-    lineTo(size.width, chamfer)
-    lineTo(size.width, size.height - chamfer)
-    lineTo(size.width - chamfer, size.height)
-    lineTo(chamfer, size.height)
-    lineTo(0f, size.height - chamfer)
-    lineTo(0f, chamfer)
-    close()
-}
-
-/**
- * AiM MXS Racing TFT Dashboard for MotoLog.
- *
- * Recreates the AiM MXS motorcycle racing data logger display:
- * - Chamfered matte black casing with physical button markings
- * - Top LED shift light array (10 segmented LEDs) flanked by green turn indicators
- * - Left status indicator stack: TC, High Beam, Battery, Oil, ABS
- * - Right warning lamps: High Beam, Engine MIL, Warning
- * - Circular cyan segmented live speed sweep arc
- * - Dominant central digital Speed readout (KM/H or MPH)
- * - Telemetry fields: ODOMETRO TOTALE KM, TRIP A KM, TRIP B KM
- * - Instant Fuel Consumption / Power segmented bar gauge (0..50 KM/L)
- * - Lap / Split indicator and Ambient air temperature readout
- * - Bottom strip: Fuel gauge with pump icon, Coolant temp, Intake temp,
- *   GPS health status, bike name / status info line, and live date/clock.
- */
-/**
- * Dynamic custom colors for the Cockpit Dashboard.
+ * Custom theme colors for the Racing TFT cockpit dashboard.
  */
 data class DashboardCustomColors(
     val textColor: Color = Color(0xFFFFFFFF),
@@ -266,15 +202,17 @@ fun rememberCompassHeading(
         }
 
         val listener = object : SensorEventListener {
+            private val rotationMatrix = FloatArray(9)
+            private val orientation = FloatArray(3)
+
             override fun onSensorChanged(event: SensorEvent) {
                 if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
-                    val rotationMatrix = FloatArray(9)
                     SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                    val orientation = FloatArray(3)
                     SensorManager.getOrientation(rotationMatrix, orientation)
                     val azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                    val deg = ((azimuth + 360) % 360).roundToInt()
-                    sensorDegrees = deg
+                    if (azimuth.isFinite()) {
+                        sensorDegrees = ((azimuth + 360) % 360).roundToInt()
+                    }
                 }
             }
 
@@ -287,7 +225,7 @@ fun rememberCompassHeading(
         }
     }
 
-    val effectiveDegrees = if (speedKmh > 3.0 && bearingDegrees != null) {
+    val effectiveDegrees = if (speedKmh > 3.0 && bearingDegrees != null && bearingDegrees.isFinite()) {
         ((bearingDegrees.roundToInt() % 360 + 360) % 360)
     } else {
         sensorDegrees
@@ -373,15 +311,14 @@ fun RacingTftDashboard(
     onNavigateToDestination: () -> Unit = {},
     isNavigationEnabled: Boolean = true,
     navigationUiState: NavigationUiState = NavigationUiState.Idle,
-    palette: CockpitThemePalette = getCockpitThemePalette(ThemeMode.RACING_TFT),
+    palette: CockpitThemePalette = getCockpitThemePalette(),
     customColors: DashboardCustomColors = DashboardCustomColors()
 ) {
-    // Live clock ticker
-    var currentTimeString by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        val dateFormat = SimpleDateFormat("dd.MM.yyyy hh:mm a", Locale.US)
+    val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy hh:mm a", Locale.US) }
+    var currentTimeString by remember { mutableStateOf(dateFormat.format(Date()).uppercase(Locale.US)) }
+    LaunchedEffect(dateFormat) {
         while (true) {
-            currentTimeString = dateFormat.format(Date()).uppercase()
+            currentTimeString = dateFormat.format(Date()).uppercase(Locale.US)
             delay(1000)
         }
     }
@@ -563,8 +500,6 @@ private fun TftLandscapeView(
             ) {
                 // LEFT BEZEL COLUMN: Indicator Lamps Stack & Buttons
                 TftLeftIndicatorColumn(
-                    isGpsLost = isGpsLost,
-                    pauseState = pauseState,
                     modifier = Modifier
                         .width(42.dp)
                         .fillMaxHeight(),
@@ -776,7 +711,6 @@ private fun TftLandscapeView(
                 currentTimeString = currentTimeString,
                 isGpsLost = isGpsLost,
                 accuracyMeters = accuracyMeters,
-                bikeName = bikeName,
                 isIdle = isIdle,
                 pauseState = pauseState,
                 onStartClick = onStartClick,
@@ -1158,7 +1092,6 @@ private fun TftPortraitView(
                 currentTimeString = currentTimeString,
                 isGpsLost = isGpsLost,
                 accuracyMeters = accuracyMeters,
-                bikeName = bikeName,
                 altitudeDisplay = altitudeDisplay,
                 headingDisplay = headingDisplay,
                 customColors = customColors,
@@ -1290,38 +1223,8 @@ private fun TftSpeedArcGauge(
 }
 
 
-// ============================================================
-// TURN INDICATOR ARROW (< and >)
-// ============================================================
-@Composable
-private fun TurnIndicatorArrow(isLeft: Boolean, isActive: Boolean) {
-    Canvas(modifier = Modifier.size(16.dp, 14.dp)) {
-        val path = Path()
-        if (isLeft) {
-            path.moveTo(size.width, 0f)
-            path.lineTo(0f, size.height / 2f)
-            path.lineTo(size.width, size.height)
-            path.close()
-        } else {
-            path.moveTo(0f, 0f)
-            path.lineTo(size.width, size.height / 2f)
-            path.lineTo(0f, size.height)
-            path.close()
-        }
-        drawPath(
-            path = path,
-            color = if (isActive) TftGreen else TftDimGray
-        )
-    }
-}
-
-// ============================================================
-// LEFT BEZEL COLUMN (TC, Battery, Oil, ABS & Button labels)
-// ============================================================
 @Composable
 private fun TftLeftIndicatorColumn(
-    isGpsLost: Boolean,
-    pauseState: PauseState,
     textColor: Color = TftGray,
     modifier: Modifier = Modifier
 ) {
@@ -1498,151 +1401,11 @@ private fun TelemetryStatItem(
     }
 }
 
-// ============================================================
-// TELEMETRY ROW (AiM Style: Large White Number + Cyan Label)
-// ============================================================
-@Composable
-private fun TftAiMTelemetryRow(
-    value: String,
-    label: String,
-    valueColor: Color = TftWhite,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.End
-    ) {
-        Text(
-            text = value,
-            color = valueColor,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace,
-            lineHeight = 24.sp
-        )
-        Text(
-            text = label,
-            color = TftCyan,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
-        )
-    }
-}
-
-@Composable
-private fun TftAiMTelemetryField(
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = value,
-            color = TftWhite,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = label,
-            color = TftCyan,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-    }
-}
-
-// ============================================================
-// INSTANT FUEL CONSUMPTION BAR (Horizontal Segmented 0..50 KM/L)
-// ============================================================
-@Composable
-private fun InstantFuelConsumptionBar(
-    speedKmh: Double,
-    modifier: Modifier = Modifier
-) {
-    // Instant consumption ratio derived from live speed
-    val consumptionRatio = (speedKmh / 120.0).coerceIn(0.1, 0.85).toFloat()
-
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(TftYellow)
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = "QS OFF",
-                    color = Color.Black,
-                    fontSize = 7.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-
-            Text(
-                text = "INSTANT FUEL CONSUMPTION   KM/L",
-                color = TftGray,
-                fontSize = 7.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        // Horizontal Segmented Bar
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp)
-        ) {
-            val totalBlocks = 20
-            val gap = 2f
-            val blockWidth = (size.width - (totalBlocks - 1) * gap) / totalBlocks
-
-            for (i in 0 until totalBlocks) {
-                val blockThreshold = (i + 1f) / totalBlocks
-                val isLit = consumptionRatio >= blockThreshold
-
-                val color = when {
-                    i < 14 -> TftCyan
-                    i < 18 -> TftYellow
-                    else -> TftRed
-                }
-
-                val x = i * (blockWidth + gap)
-                drawRect(
-                    color = if (isLit) color else Color(0xFF131720),
-                    topLeft = Offset(x, 0f),
-                    size = Size(blockWidth, size.height)
-                )
-            }
-        }
-    }
-}
-
-// ============================================================
-// LANDSCAPE BOTTOM BAR (Battery, Altitude, Compass, controls, live clock)
-// ============================================================
 @Composable
 private fun TftLandscapeBottomBar(
     currentTimeString: String,
     isGpsLost: Boolean,
     accuracyMeters: Float,
-    bikeName: String?,
     isIdle: Boolean,
     pauseState: PauseState,
     onStartClick: () -> Unit,
@@ -1834,9 +1597,8 @@ private fun TftLandscapeBottomBar(
 
 
 
-            // Right: Live Clock
             Text(
-                text = currentTimeString.ifEmpty { "23.08.2026 11:35 PM" },
+                text = currentTimeString,
                 color = customColors.textColor.copy(alpha = 0.65f),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
@@ -1846,15 +1608,11 @@ private fun TftLandscapeBottomBar(
     }
 }
 
-// ============================================================
-// PORTRAIT BOTTOM INFO (Altitude, Heading, GPS, Date)
-// ============================================================
 @Composable
 private fun TftPortraitBottomInfo(
     currentTimeString: String,
     isGpsLost: Boolean,
     accuracyMeters: Float,
-    bikeName: String?,
     altitudeDisplay: String,
     headingDisplay: String,
     customColors: DashboardCustomColors = DashboardCustomColors(),
@@ -1928,7 +1686,7 @@ private fun TftPortraitBottomInfo(
             )
 
             Text(
-                text = currentTimeString.ifEmpty { "23.08.2026 11:35 PM" },
+                text = currentTimeString,
                 color = customColors.textColor.copy(alpha = 0.6f),
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,

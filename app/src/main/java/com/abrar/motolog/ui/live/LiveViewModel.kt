@@ -23,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
-import com.abrar.motolog.ui.theme.ThemeMode
 
 /**
  * ViewModel for the Live ride tracking screen.
@@ -129,13 +128,6 @@ class LiveViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = true
-        )
-
-    val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = ThemeMode.RACING_TFT
         )
 
     init {
@@ -262,7 +254,7 @@ class LiveViewModel @Inject constructor(
         val points = ArrayList<com.abrar.motolog.data.local.entity.RidePointEntity>(maxPoints)
         var offset = 0
         while (points.size < maxPoints) {
-            val page = getPointsPagedForRide(
+            val page = getPointsForRidePaged(
                 rideId = rideId,
                 limit = minOf(pageSize, maxPoints - points.size),
                 offset = offset

@@ -143,9 +143,8 @@ fun DestinationScreen(
     val componentColor by viewModel.dashboardComponentColor.collectAsStateWithLifecycle()
     val defaultMapTheme by viewModel.defaultMapTheme.collectAsStateWithLifecycle()
 
-    val palette = remember(textColor, bgColor, accentColor, componentColor, isSystemDark) {
+    val palette = remember(textColor, bgColor, accentColor, componentColor) {
         getCockpitThemePalette(
-            isSystemDark = isSystemDark,
             textColor = Color(textColor),
             backgroundColor = Color(bgColor),
             accentColor = Color(accentColor),
@@ -1599,7 +1598,10 @@ private fun ApiKeyPromptCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(
                     imageVector = Icons.Default.Key,
                     contentDescription = null,
@@ -1612,8 +1614,20 @@ private fun ApiKeyPromptCard(
                     color = Color(0xFFFF9100),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss",
+                        tint = palette.dialText.copy(alpha = 0.7f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
 
             Text(
@@ -1685,12 +1699,6 @@ private fun ErrorMessageCard(
     onSwitchToKeylessMode: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isKeyOrProviderIssue = message.contains("API key", ignoreCase = true) ||
-            message.contains("400") ||
-            message.contains("key", ignoreCase = true) ||
-            message.contains("auth", ignoreCase = true) ||
-            message.contains("provider error", ignoreCase = true)
-
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))

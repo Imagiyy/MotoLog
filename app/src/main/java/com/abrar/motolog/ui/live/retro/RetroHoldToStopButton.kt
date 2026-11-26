@@ -23,26 +23,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.abrar.motolog.ui.theme.JewelRed
 import com.abrar.motolog.ui.theme.RetroBrass
 import com.abrar.motolog.ui.theme.RetroIvory
 
 /**
- * Stop button with customizable motorcycle styling and instant press interaction.
- * Complies with the 56dp glove-friendly touch target rule.
+ * Glove-friendly stop button meeting the 56dp minimum touch target.
  */
 @Composable
 fun ThemedHoldToStopButton(
     onStopConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
     label: String = "STOP",
-    progressLabel: String = "STOP",
     borderColor: Color = RetroBrass,
     gradientColors: List<Color> = listOf(
         Color(0xFF5E1717),
         Color(0xFF2C0B0B)
     ),
-    progressFillColor: Color = JewelRed.copy(alpha = 0.5f),
     textColor: Color = RetroIvory,
     cornerRadius: Dp = 8.dp
 ) {
@@ -74,8 +70,7 @@ fun ThemedHoldToStopButton(
 }
 
 /**
- * Vintage Stop button with classic motorcycle ignition kill-switch styling.
- * Triggers stop immediately on press.
+ * Vintage stop button wrapper with classic kill-switch styling.
  */
 @Composable
 fun RetroHoldToStopButton(

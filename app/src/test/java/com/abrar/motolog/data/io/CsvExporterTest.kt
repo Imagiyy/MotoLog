@@ -3,6 +3,7 @@ package com.abrar.motolog.data.io
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RidePointEntity
 import com.abrar.motolog.data.local.entity.RideStatus
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -114,5 +115,15 @@ class CsvExporterTest {
         } finally {
             Locale.setDefault(originalLocale)
         }
+    }
+
+    @Test
+    fun exportRidePointsPaged_emptyPoints_writesHeader() = runTest {
+        val outputStream = ByteArrayOutputStream()
+        CsvExporter.exportRidePointsPaged(pageSize = 10, outputStream = outputStream) { _, _ -> emptyList() }
+        val csv = outputStream.toString(Charsets.UTF_8.name())
+        val lines = csv.trim().lines()
+        assertEquals(1, lines.size)
+        assertTrue(lines[0].contains("latitude,longitude,speed_mps,accuracy_meters"))
     }
 }

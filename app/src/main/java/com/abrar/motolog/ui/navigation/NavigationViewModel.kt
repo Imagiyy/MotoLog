@@ -172,7 +172,7 @@ class NavigationViewModel @Inject constructor(
             crossTrackDistanceMeters = 0.0,
             status = NavigationStatus.ON_ROUTE,
             currentInstructionIndex = if (route.instructions.isNotEmpty()) 0 else null,
-            timestamp = System.currentTimeMillis()
+            timestamp = clock.currentTimeMillis()
         )
 
         val destinationPoint = route.geometry.lastOrNull()
@@ -205,7 +205,7 @@ class NavigationViewModel @Inject constructor(
             distanceToNextManeuverMeters = distToManeuver,
             remainingDistanceMeters = initialProgress.remainingDistanceMeters,
             remainingDurationSeconds = route.expectedDurationSeconds,
-            etaTimestampEpochMs = System.currentTimeMillis() + (route.expectedDurationSeconds * 1000L),
+            etaTimestampEpochMs = clock.currentTimeMillis() + (route.expectedDurationSeconds * 1000L),
             status = initialProgress.status,
             isArrived = initialProgress.status == NavigationStatus.ARRIVED,
             cameraFollowMode = currentFollowMode,
@@ -256,7 +256,16 @@ class NavigationViewModel @Inject constructor(
             diagnostics.recordArrival()
         }
 
+        val autoReroute = autoRerouteEnabled.value
+        val wasAlreadyArrived = current.session.status == NavigationStatus.ARRIVED
+        val updatedSession = if (isArrived && !wasAlreadyArrived) {
+            current.session.copy(status = NavigationStatus.ARRIVED)
+        } else {
+            current.session
+        }
+
         _uiState.value = current.copy(
+            session = updatedSession,
             progress = updatedProgress,
             currentInstruction = currentInstruction,
             nextInstruction = nextInstruction,
@@ -267,19 +276,17 @@ class NavigationViewModel @Inject constructor(
             status = updatedProgress.status,
             isArrived = isArrived,
             isOffRouteWarning = isOffRoute,
-            isRerouting = isRerouteNeeded || current.isRerouting,
+            isRerouting = (isRerouteNeeded && autoReroute) || current.isRerouting,
             isGpsLost = false
         )
 
-        // Trigger automatic reroute if needed, auto-reroute is enabled, and backoff has elapsed
-        if (isRerouteNeeded && autoRerouteEnabled.value) {
+        if (isRerouteNeeded && autoReroute) {
             val backoffElapsed = lastRerouteFailureTimestampMs == 0L || (nowMs - lastRerouteFailureTimestampMs >= 15_000L)
             if (rerouteJob?.isActive != true && backoffElapsed) {
                 triggerReroute(current, fix)
             }
         }
 
-        // Evaluate acoustic voice guidance
         val announcement = voiceEngine.evaluateAnnouncement(
             instruction = currentInstruction,
             instructionIndex = currIdx,
@@ -294,12 +301,12 @@ class NavigationViewModel @Inject constructor(
             voiceAnnouncer?.speak(announcement.text, isUrgent = announcement.isUrgent)
         }
 
-        // Throttled checkpointing to Room database
         val timeDelta = nowMs - lastCheckpointTimestampMs
         val distanceDelta = kotlin.math.abs(updatedProgress.distanceAlongRouteMeters - lastCheckpointDistanceMeters)
         val statusChanged = updatedProgress.status != current.progress.status
+        val justArrived = isArrived && !wasAlreadyArrived
 
-        if (timeDelta >= 5_000L || distanceDelta >= 25.0 || statusChanged || isArrived) {
+        if (timeDelta >= 5_000L || distanceDelta >= 25.0 || statusChanged || justArrived) {
             lastCheckpointTimestampMs = nowMs
             lastCheckpointDistanceMeters = updatedProgress.distanceAlongRouteMeters
             viewModelScope.launch {
@@ -307,7 +314,7 @@ class NavigationViewModel @Inject constructor(
                     sessionId = current.session.sessionId,
                     progress = updatedProgress
                 )
-                if (isArrived && current.session.status != NavigationStatus.ARRIVED) {
+                if (justArrived) {
                     navigationSessionRepository.finishSession(
                         sessionId = current.session.sessionId,
                         finalStatus = NavigationStatus.ARRIVED

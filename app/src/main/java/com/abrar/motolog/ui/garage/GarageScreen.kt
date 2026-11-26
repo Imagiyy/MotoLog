@@ -576,7 +576,7 @@ private fun AddBikeDialog(
     var initialOdoText by rememberSaveable { mutableStateOf("0") }
 
     val isNameValid = name.isNotBlank()
-    val initialOdo = initialOdoText.toDoubleOrNull()
+    val initialOdo = initialOdoText.toDoubleOrNull()?.takeIf { it.isFinite() }
     val isOdoValid = initialOdo != null && initialOdo >= 0.0
 
     AlertDialog(

@@ -116,7 +116,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abrar.motolog.ui.navigation.NavigationUiState
 import com.abrar.motolog.ui.navigation.NavigationViewModel
-import com.abrar.motolog.ui.theme.ThemeMode
 import com.abrar.motolog.ui.theme.CockpitThemePalette
 import com.abrar.motolog.ui.theme.getCockpitThemePalette
 import com.abrar.motolog.ui.theme.GpsWaiting
@@ -141,8 +140,6 @@ fun LiveScreen(
     val isDisclaimerAccepted by viewModel.isDisclaimerAccepted.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val batteryGuidanceSeen by viewModel.batteryGuidanceSeen.collectAsStateWithLifecycle()
-    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-    val isSystemDark = isSystemInDarkTheme()
     val dashboardTextColor by viewModel.dashboardTextColor.collectAsStateWithLifecycle()
     val dashboardBgColor by viewModel.dashboardBgColor.collectAsStateWithLifecycle()
     val dashboardAccentColor by viewModel.dashboardAccentColor.collectAsStateWithLifecycle()
@@ -156,10 +153,8 @@ fun LiveScreen(
             componentColor = Color(dashboardComponentColor)
         )
     }
-    val palette = remember(themeMode, isSystemDark, customColors) {
+    val palette = remember(customColors) {
         getCockpitThemePalette(
-            themeMode = themeMode,
-            isSystemDark = isSystemDark,
             textColor = customColors.textColor,
             backgroundColor = customColors.backgroundColor,
             accentColor = customColors.accentColor,
@@ -292,7 +287,7 @@ fun LiveScreen(
                     mapStyleProvider = viewModel.mapStyleProvider,
                     onPauseClick = handlePause,
                     onResumeClick = handleResume,
-                    onStopProgressChange = { viewModel.stopTracking() },
+                    onStopConfirmed = { viewModel.stopTracking() },
                     onSwitchToCockpit = { currentViewMode = LiveViewMode.COCKPIT },
                     onNavigateToDestination = onNavigateToDestination,
                     navigationUiState = navState,
@@ -369,7 +364,7 @@ fun LiveScreen(
                     mapStyleProvider = viewModel.mapStyleProvider,
                     onPauseClick = {},
                     onResumeClick = {},
-                    onStopProgressChange = {},
+                    onStopConfirmed = {},
                     onSwitchToCockpit = { currentViewMode = LiveViewMode.COCKPIT },
                     onNavigateToDestination = onNavigateToDestination,
                     navigationUiState = navState,
@@ -717,7 +712,7 @@ private fun TftWaitingForGpsView(
     isNavigationEnabled: Boolean = true,
     onStopConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
-    palette: CockpitThemePalette = getCockpitThemePalette(ThemeMode.RACING_TFT)
+    palette: CockpitThemePalette = getCockpitThemePalette()
 ) {
     val tftAccent = palette.primaryAccent
     val tftBg = palette.background
@@ -867,7 +862,7 @@ private fun TftStoppedView(
     useMetricUnits: Boolean,
     onResetClick: () -> Unit,
     modifier: Modifier = Modifier,
-    palette: CockpitThemePalette = getCockpitThemePalette(ThemeMode.RACING_TFT)
+    palette: CockpitThemePalette = getCockpitThemePalette()
 ) {
     val tftAccent = palette.primaryAccent
     val tftBg = palette.background

@@ -1283,7 +1283,7 @@ private fun SetOdometerDialog(
 ) {
     val displayOdo = UnitConverter.kmToUserDistance(currentOdoKm, useMetricUnits)
     var textValue by rememberSaveable { mutableStateOf(String.format(Locale.US, "%.1f", displayOdo)) }
-    val newOdo = textValue.toDoubleOrNull()
+    val newOdo = textValue.toDoubleOrNull()?.takeIf { it.isFinite() }
     val isValid = newOdo != null && newOdo >= 0.0
 
     AlertDialog(
@@ -1448,7 +1448,9 @@ private fun AddEditMaintenanceDialog(
     }
     var daysText by rememberSaveable { mutableStateOf(item?.intervalDays?.toString().orEmpty()) }
 
-    val isValid = name.isNotBlank() && (distText.toDoubleOrNull() != null || daysText.toIntOrNull() != null)
+    val parsedDist = distText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+    val parsedDays = daysText.toIntOrNull()?.takeIf { it > 0 }
+    val isValid = name.isNotBlank() && (parsedDist != null || parsedDays != null)
     val distUnit = UnitConverter.distanceUnit(useMetricUnits)
 
     AlertDialog(
@@ -1509,8 +1511,8 @@ private fun AddEditMaintenanceDialog(
             TextButton(
                 onClick = {
                     if (isValid) {
-                        val intervalKm = distText.toDoubleOrNull()?.let { UnitConverter.userDistanceToKm(it, useMetricUnits) }
-                        onConfirm(name, intervalKm, daysText.toIntOrNull())
+                        val intervalKm = parsedDist?.let { UnitConverter.userDistanceToKm(it, useMetricUnits) }
+                        onConfirm(name, intervalKm, parsedDays)
                     }
                 },
                 enabled = isValid
@@ -1534,7 +1536,7 @@ private fun MarkDoneDialog(
 ) {
     val displayOdo = UnitConverter.kmToUserDistance(currentOdometerKm, useMetricUnits)
     var odoText by rememberSaveable { mutableStateOf(String.format(Locale.US, "%.1f", displayOdo)) }
-    val odo = odoText.toDoubleOrNull()
+    val odo = odoText.toDoubleOrNull()?.takeIf { it.isFinite() }
     val isValid = odo != null && odo >= 0.0
     val distUnit = UnitConverter.distanceUnit(useMetricUnits)
 
@@ -1621,10 +1623,10 @@ private fun AddEditFuelLogDialog(
     var notes by rememberSaveable { mutableStateOf(log?.notes.orEmpty()) }
 
     // Parse values
-    val enteredOdoUser = odoText.toDoubleOrNull()
-    val enteredTripUser = tripText.toDoubleOrNull()
-    val litres = litresText.toDoubleOrNull()
-    val cost = costText.toDoubleOrNull()
+    val enteredOdoUser = odoText.toDoubleOrNull()?.takeIf { it.isFinite() }
+    val enteredTripUser = tripText.toDoubleOrNull()?.takeIf { it.isFinite() }
+    val litres = litresText.toDoubleOrNull()?.takeIf { it.isFinite() }
+    val cost = costText.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     val effectiveOdoKm: Double? = if (prevLogOdo != null && inputMode == FuelInputMode.TRIP_DISTANCE) {
         if (enteredTripUser != null && enteredTripUser >= 0.0) {
@@ -1667,7 +1669,7 @@ private fun AddEditFuelLogDialog(
                         Surface(
                             onClick = {
                                 if (inputMode != FuelInputMode.TRIP_DISTANCE) {
-                                    val currentOdo = odoText.toDoubleOrNull()
+                                    val currentOdo = odoText.toDoubleOrNull()?.takeIf { it.isFinite() }
                                     if (currentOdo != null) {
                                         val odoKm = UnitConverter.userDistanceToKm(currentOdo, useMetricUnits)
                                         val deltaKm = (odoKm - prevLogOdo).coerceAtLeast(0.0)
@@ -1693,7 +1695,7 @@ private fun AddEditFuelLogDialog(
                         Surface(
                             onClick = {
                                 if (inputMode != FuelInputMode.ODOMETER) {
-                                    val trip = tripText.toDoubleOrNull()
+                                    val trip = tripText.toDoubleOrNull()?.takeIf { it.isFinite() }
                                     if (trip != null) {
                                         val tripKm = UnitConverter.userDistanceToKm(trip, useMetricUnits)
                                         val newOdoKm = prevLogOdo + tripKm

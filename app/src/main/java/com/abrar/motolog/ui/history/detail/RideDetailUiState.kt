@@ -3,7 +3,6 @@ package com.abrar.motolog.ui.history.detail
 import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.shared.domain.model.RideSplit
-import com.abrar.motolog.shared.domain.model.GraphData
 import com.abrar.motolog.shared.domain.model.RouteMapData
 
 /**
@@ -28,8 +27,6 @@ data class RideDetailUiState(
     val splits: List<RideSplit> = emptyList(),
     val selectedSplitInterval: SplitInterval = SplitInterval.SPLIT_1KM,
     val routeMap: RouteMapData? = null,
-    val speedGraph: GraphData? = null,
-    val elevationGraph: GraphData? = null,
     val isVisualsLoading: Boolean = true,
     val showOverallStats: Boolean = false,
     val isRenameDialogOpen: Boolean = false,

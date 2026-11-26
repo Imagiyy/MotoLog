@@ -87,19 +87,10 @@ object CsvExporter {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
         val dateFormat = iso8601Format
 
-        writer.write("timestamp_epoch_ms,timestamp_utc,latitude,longitude,speed_mps,accuracy_meters,altitude_meters,is_paused,is_gap\n")
-
+        writer.write(POINTS_HEADER)
         for (point in points) {
-            val isoTime = dateFormat.format(Date(point.timestamp))
-            val lat = String.format(Locale.US, "%.6f", point.latitude)
-            val lon = String.format(Locale.US, "%.6f", point.longitude)
-            val spd = String.format(Locale.US, "%.2f", point.speedMs)
-            val acc = String.format(Locale.US, "%.1f", point.accuracyMeters)
-            val alt = String.format(Locale.US, "%.1f", point.altitudeMeters)
-
-            writer.write("${point.timestamp},$isoTime,$lat,$lon,$spd,$acc,$alt,${point.isPaused},${point.isGap}\n")
+            writeRidePointRow(writer, dateFormat, point)
         }
-
         writer.flush()
     }
 
@@ -113,26 +104,38 @@ object CsvExporter {
     ) = withContext(Dispatchers.IO) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
         val dateFormat = iso8601Format
-        writer.write("timestamp_epoch_ms,timestamp_utc,latitude,longitude,speed_mps,accuracy_meters,altitude_meters,is_paused,is_gap\n")
+        writer.write(POINTS_HEADER)
 
         var offset = 0
         while (true) {
             val page = loadPage(offset, pageSize)
             if (page.isEmpty()) break
             for (point in page) {
-                val isoTime = dateFormat.format(Date(point.timestamp))
-                val lat = String.format(Locale.US, "%.6f", point.latitude)
-                val lon = String.format(Locale.US, "%.6f", point.longitude)
-                val spd = String.format(Locale.US, "%.2f", point.speedMs)
-                val acc = String.format(Locale.US, "%.1f", point.accuracyMeters)
-                val alt = String.format(Locale.US, "%.1f", point.altitudeMeters)
-                writer.write("${point.timestamp},$isoTime,$lat,$lon,$spd,$acc,$alt,${point.isPaused},${point.isGap}\n")
+                writeRidePointRow(writer, dateFormat, point)
             }
             writer.flush()
             offset += page.size
             if (page.size < pageSize) break
         }
+        writer.flush()
     }
+
+    private fun writeRidePointRow(
+        writer: BufferedWriter,
+        dateFormat: SimpleDateFormat,
+        point: RidePointEntity
+    ) {
+        val isoTime = dateFormat.format(Date(point.timestamp))
+        val lat = String.format(Locale.US, "%.6f", point.latitude.takeIf { it.isFinite() } ?: 0.0)
+        val lon = String.format(Locale.US, "%.6f", point.longitude.takeIf { it.isFinite() } ?: 0.0)
+        val spd = String.format(Locale.US, "%.2f", point.speedMs.takeIf { it.isFinite() } ?: 0.0)
+        val acc = String.format(Locale.US, "%.1f", point.accuracyMeters.takeIf { it.isFinite() } ?: 0f)
+        val alt = String.format(Locale.US, "%.1f", point.altitudeMeters.takeIf { it.isFinite() } ?: 0.0)
+        writer.write("${point.timestamp},$isoTime,$lat,$lon,$spd,$acc,$alt,${point.isPaused},${point.isGap}\n")
+    }
+
+    private const val POINTS_HEADER =
+        "timestamp_epoch_ms,timestamp_utc,latitude,longitude,speed_mps,accuracy_meters,altitude_meters,is_paused,is_gap\n"
 
     /**
      * Exports fuel logs for garage records.

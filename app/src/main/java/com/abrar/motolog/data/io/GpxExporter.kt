@@ -57,28 +57,14 @@ object GpxExporter {
         onProgress: ((Float) -> Unit)? = null
     ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
+        val dateFormat = iso8601Format
         val totalPoints = ridesWithPoints.sumOf { it.second.size }.coerceAtLeast(1)
         var pointsWritten = 0
 
-        writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-        writer.write("<gpx version=\"1.1\" creator=\"MotoLog\" ")
-        writer.write("xmlns=\"http://www.topografix.com/GPX/1/1\" ")
-        writer.write("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ")
-        writer.write("xsi:schemaLocation=\"http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd\">\n")
-
-        val firstRide = ridesWithPoints.firstOrNull()?.first
-        val metaTime = firstRide?.let { iso8601Format.format(Date(it.startTime)) }
-            ?: iso8601Format.format(Date())
-
-        writer.write("  <metadata>\n")
-        writer.write("    <name>${escapeXml(firstRide?.name ?: "MotoLog Export")}</name>\n")
-        writer.write("    <time>$metaTime</time>\n")
-        writer.write("  </metadata>\n")
-
-        val dateFormat = iso8601Format
+        writeGpxHeader(writer, dateFormat, ridesWithPoints.firstOrNull()?.first)
 
         for ((ride, points) in ridesWithPoints) {
-            writeRideTrack(writer, ride, points)
+            writeRideTrack(writer, dateFormat, ride, points)
             pointsWritten += points.size
             onProgress?.invoke((pointsWritten.toFloat() / totalPoints).coerceAtMost(1f))
         }
@@ -100,16 +86,8 @@ object GpxExporter {
         onProgress: ((Float) -> Unit)? = null
     ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
-        writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-        writer.write("<gpx version=\"1.1\" creator=\"MotoLog\" ")
-        writer.write("xmlns=\"http://www.topografix.com/GPX/1/1\" ")
-        writer.write("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ")
-        writer.write("xsi:schemaLocation=\"http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd\">\n")
-        val firstRide = rides.firstOrNull()
-        writer.write("  <metadata>\n")
-        writer.write("    <name>${escapeXml(firstRide?.name ?: "MotoLog Export")}</name>\n")
-        writer.write("    <time>${iso8601Format.format(Date(firstRide?.startTime ?: System.currentTimeMillis()))}</time>\n")
-        writer.write("  </metadata>\n")
+        val dateFormat = iso8601Format
+        writeGpxHeader(writer, dateFormat, rides.firstOrNull())
 
         for ((rideIndex, ride) in rides.withIndex()) {
             writer.write("  <trk>\n")
@@ -121,14 +99,15 @@ object GpxExporter {
                 val page = pointsProvider(ride.id, offset, pageSize)
                 if (page.isEmpty()) break
                 for (point in page) {
+                    if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
                     val deltaMs = lastPointTime?.let { point.timestamp - it } ?: 0L
                     val isGap = point.isGap || deltaMs > TrackingConstants.GAP_THRESHOLD_MS
-                    if (!inSegment || isGap) {
+                    if (!inSegment || (isGap && lastPointTime != null)) {
                         if (inSegment) writer.write("    </trkseg>\n")
                         writer.write("    <trkseg>\n")
                         inSegment = true
                     }
-                    writeTrackPoint(writer, point)
+                    writeTrackPoint(writer, dateFormat, point)
                     lastPointTime = point.timestamp
                 }
                 offset += page.size
@@ -142,15 +121,38 @@ object GpxExporter {
         writer.flush()
     }
 
-    private fun writeTrackPoint(writer: BufferedWriter, point: RidePointEntity) {
+    private fun writeGpxHeader(
+        writer: BufferedWriter,
+        dateFormat: SimpleDateFormat,
+        firstRide: RideEntity?
+    ) {
+        writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        writer.write("<gpx version=\"1.1\" creator=\"MotoLog\" ")
+        writer.write("xmlns=\"http://www.topografix.com/GPX/1/1\" ")
+        writer.write("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ")
+        writer.write("xsi:schemaLocation=\"http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd\">\n")
+        val metaTime = dateFormat.format(Date(firstRide?.startTime ?: System.currentTimeMillis()))
+        writer.write("  <metadata>\n")
+        writer.write("    <name>${escapeXml(firstRide?.name ?: "MotoLog Export")}</name>\n")
+        writer.write("    <time>$metaTime</time>\n")
+        writer.write("  </metadata>\n")
+    }
+
+    private fun writeTrackPoint(
+        writer: BufferedWriter,
+        dateFormat: SimpleDateFormat,
+        point: RidePointEntity
+    ) {
         val lat = String.format(Locale.US, "%.6f", point.latitude)
         val lon = String.format(Locale.US, "%.6f", point.longitude)
         writer.write("      <trkpt lat=\"$lat\" lon=\"$lon\">\n")
-        if (point.altitudeMeters > 0.0) {
+        if (point.altitudeMeters.isFinite() && point.altitudeMeters != 0.0) {
             writer.write("        <ele>${String.format(Locale.US, "%.1f", point.altitudeMeters)}</ele>\n")
         }
-        writer.write("        <time>${iso8601Format.format(Date(point.timestamp))}</time>\n")
-        writer.write("        <extensions><speed>${String.format(Locale.US, "%.2f", point.speedMs)}</speed><accuracy>${String.format(Locale.US, "%.1f", point.accuracyMeters)}</accuracy></extensions>\n")
+        writer.write("        <time>${dateFormat.format(Date(point.timestamp))}</time>\n")
+        val safeSpeed = point.speedMs.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val safeAcc = point.accuracyMeters.takeIf { it.isFinite() && it >= 0f } ?: 0f
+        writer.write("        <extensions><speed>${String.format(Locale.US, "%.2f", safeSpeed)}</speed><accuracy>${String.format(Locale.US, "%.1f", safeAcc)}</accuracy></extensions>\n")
         writer.write("      </trkpt>\n")
     }
 
@@ -165,25 +167,13 @@ object GpxExporter {
         onProgress: ((Float) -> Unit)? = null
     ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
-        writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-        writer.write("<gpx version=\"1.1\" creator=\"MotoLog\" ")
-        writer.write("xmlns=\"http://www.topografix.com/GPX/1/1\" ")
-        writer.write("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ")
-        writer.write("xsi:schemaLocation=\"http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd\">\n")
-
-        val firstRide = rides.firstOrNull()
-        val metaTime = firstRide?.let { iso8601Format.format(Date(it.startTime)) }
-            ?: iso8601Format.format(Date())
-
-        writer.write("  <metadata>\n")
-        writer.write("    <name>${escapeXml(firstRide?.name ?: "MotoLog Export")}</name>\n")
-        writer.write("    <time>$metaTime</time>\n")
-        writer.write("  </metadata>\n")
+        val dateFormat = iso8601Format
+        writeGpxHeader(writer, dateFormat, rides.firstOrNull())
 
         val totalRides = rides.size.coerceAtLeast(1)
         for ((index, ride) in rides.withIndex()) {
             val points = pointsProvider(ride.id)
-            writeRideTrack(writer, ride, points)
+            writeRideTrack(writer, dateFormat, ride, points)
             onProgress?.invoke(((index + 1).toFloat() / totalRides.toFloat()).coerceAtMost(1f))
         }
 
@@ -193,44 +183,29 @@ object GpxExporter {
 
     private fun writeRideTrack(
         writer: BufferedWriter,
+        dateFormat: SimpleDateFormat,
         ride: RideEntity,
         points: List<RidePointEntity>
     ) {
-        val dateFormat = iso8601Format
         writer.write("  <trk>\n")
         writer.write("    <name>${escapeXml(ride.name)}</name>\n")
 
         if (points.isNotEmpty()) {
-            writer.write("    <trkseg>\n")
-            var inSegment = true
+            var inSegment = false
             var lastPointTime: Long? = null
 
             for (point in points) {
+                if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
                 val deltaMs = lastPointTime?.let { point.timestamp - it } ?: 0L
                 val isGap = point.isGap || deltaMs > TrackingConstants.GAP_THRESHOLD_MS
 
-                if (isGap && inSegment && lastPointTime != null) {
-                    // Close segment across gap and open a new one
-                    writer.write("    </trkseg>\n")
+                if (!inSegment || (isGap && lastPointTime != null)) {
+                    if (inSegment) writer.write("    </trkseg>\n")
                     writer.write("    <trkseg>\n")
+                    inSegment = true
                 }
 
-                val lat = String.format(Locale.US, "%.6f", point.latitude)
-                val lon = String.format(Locale.US, "%.6f", point.longitude)
-                writer.write("      <trkpt lat=\"$lat\" lon=\"$lon\">\n")
-
-                if (point.altitudeMeters > 0.0) {
-                    writer.write("        <ele>${String.format(Locale.US, "%.1f", point.altitudeMeters)}</ele>\n")
-                }
-
-                writer.write("        <time>${dateFormat.format(Date(point.timestamp))}</time>\n")
-
-                writer.write("        <extensions>\n")
-                writer.write("          <speed>${String.format(Locale.US, "%.2f", point.speedMs)}</speed>\n")
-                writer.write("          <accuracy>${String.format(Locale.US, "%.1f", point.accuracyMeters)}</accuracy>\n")
-                writer.write("        </extensions>\n")
-
-                writer.write("      </trkpt>\n")
+                writeTrackPoint(writer, dateFormat, point)
                 lastPointTime = point.timestamp
             }
 

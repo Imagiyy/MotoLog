@@ -96,10 +96,7 @@ class RideDetailViewModelTest {
         fakeRepository.pointsMap[42L] = points
 
         val savedStateHandle = SavedStateHandle(mapOf("rideId" to 42L))
-        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, savedStateHandle).apply {
-            defaultDispatcher = testDispatcher
-            loadRideDetail()
-        }
+        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, savedStateHandle, testDispatcher)
 
         advanceUntilIdle()
 
@@ -119,7 +116,7 @@ class RideDetailViewModelTest {
         fakeRepository.seedRides(listOf(ride))
         fakeRideDao.rides[10L] = ride
 
-        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)))
+        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)), testDispatcher)
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.showOverallStats)
@@ -137,7 +134,7 @@ class RideDetailViewModelTest {
         fakeRepository.seedRides(listOf(ride))
         fakeRideDao.rides[10L] = ride
 
-        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)))
+        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)), testDispatcher)
         advanceUntilIdle()
 
         viewModel.openRenameDialog()
@@ -158,7 +155,7 @@ class RideDetailViewModelTest {
         fakeRepository.seedRides(listOf(ride))
         fakeRideDao.rides[10L] = ride
 
-        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)))
+        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)), testDispatcher)
         advanceUntilIdle()
 
         viewModel.openRenameDialog()
@@ -179,7 +176,7 @@ class RideDetailViewModelTest {
         fakeRepository.seedRides(listOf(ride))
         fakeRideDao.rides[10L] = ride
 
-        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)))
+        val viewModel = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 10L)), testDispatcher)
         advanceUntilIdle()
 
         assertNull(viewModel.uiState.value.assignedBike)

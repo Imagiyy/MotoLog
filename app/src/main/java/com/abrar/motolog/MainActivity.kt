@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,8 +26,8 @@ import com.abrar.motolog.ui.navigation.NavIntentEvent
 import com.abrar.motolog.ui.startup.StartupLoadingScreen
 import com.abrar.motolog.ui.theme.MotoLogTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 
 /**
@@ -40,7 +41,7 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var settingsRepository: SettingsRepository
 
-    private val navEventFlow = MutableStateFlow<NavIntentEvent?>(null)
+    private val navEventChannel = Channel<NavIntentEvent>(Channel.BUFFERED)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +50,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeConfigOrNull by settingsRepository.dashboardThemeConfig
                 .collectAsStateWithLifecycle(initialValue = null)
-            val navEvent by navEventFlow.collectAsStateWithLifecycle()
+            var activeNavEvent by remember { androidx.compose.runtime.mutableStateOf<NavIntentEvent?>(null) }
+            LaunchedEffect(activeNavEvent) {
+                if (activeNavEvent == null) {
+                    activeNavEvent = navEventChannel.receive()
+                }
+            }
 
             var minSplashElapsed by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(Unit) {
@@ -63,7 +69,6 @@ class MainActivity : ComponentActivity() {
             val showLoadingOverlay = themeConfigOrNull == null || !minSplashElapsed
 
             MotoLogTheme(
-                themeMode = resolvedTheme.themeMode,
                 textColor = Color(resolvedTheme.textColor),
                 backgroundColor = Color(resolvedTheme.backgroundColor),
                 accentColor = Color(resolvedTheme.accentColor),
@@ -72,8 +77,8 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (themeConfigOrNull != null) {
                         MotoLogNavGraph(
-                            navEvent = navEvent,
-                            onNavEventConsumed = { navEventFlow.value = null }
+                            navEvent = activeNavEvent,
+                            onNavEventConsumed = { activeNavEvent = null }
                         )
                     }
 
@@ -103,8 +108,8 @@ class MainActivity : ComponentActivity() {
         val bikeId = intent.getLongExtra("EXTRA_NAV_BIKE_ID", -1L)
         val requestStop = intent.getBooleanExtra("EXTRA_REQUEST_STOP", false)
         when {
-            bikeId > 0L -> navEventFlow.value = NavIntentEvent.NavigateToBike(bikeId)
-            requestStop -> navEventFlow.value = NavIntentEvent.RequestStopRide
+            bikeId > 0L -> navEventChannel.trySend(NavIntentEvent.NavigateToBike(bikeId))
+            requestStop -> navEventChannel.trySend(NavIntentEvent.RequestStopRide)
         }
     }
 }

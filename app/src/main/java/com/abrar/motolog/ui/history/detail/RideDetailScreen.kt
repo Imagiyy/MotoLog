@@ -261,6 +261,7 @@ private fun RideDetailContent(
                         route = routeMap,
                         mapStyleProvider = mapStyleProvider,
                         isDarkTheme = isMapDark,
+                        useMetricUnits = useMetricUnits,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

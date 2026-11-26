@@ -9,8 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,14 +40,13 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.ui.draw.rotate
 import com.abrar.motolog.shared.domain.model.ManeuverType
+import com.abrar.motolog.shared.domain.model.MapThemePreference
 import com.abrar.motolog.ui.navigation.CameraFollowMode
 import com.abrar.motolog.ui.navigation.NavigationUiState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,17 +54,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -81,14 +76,9 @@ import com.abrar.motolog.ui.theme.CockpitThemePalette
 import com.abrar.motolog.ui.theme.JewelAmber
 import com.abrar.motolog.ui.theme.JewelGreen
 import com.abrar.motolog.ui.theme.JewelRed
-import com.abrar.motolog.ui.theme.RetroAmber
 import com.abrar.motolog.ui.theme.RetroBackground
 import com.abrar.motolog.ui.theme.RetroBrass
-import com.abrar.motolog.ui.theme.RetroChrome
-import com.abrar.motolog.ui.theme.RetroIvory
-import com.abrar.motolog.ui.theme.RetroNeedle
 import com.abrar.motolog.ui.theme.RetroSurface
-import com.abrar.motolog.ui.theme.ThemeMode
 import com.abrar.motolog.ui.theme.getCockpitThemePalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -127,7 +117,7 @@ fun RetroLiveMap(
     mapStyleProvider: MapStyleProvider,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
-    onStopProgressChange: (Float) -> Unit,
+    onStopConfirmed: () -> Unit,
     onSwitchToCockpit: () -> Unit,
     onNavigateToDestination: () -> Unit = {},
     navigationUiState: NavigationUiState = NavigationUiState.Idle,
@@ -140,9 +130,9 @@ fun RetroLiveMap(
     onManualReroute: () -> Unit = {},
     onDismissRerouteError: () -> Unit = {},
     onToggleMute: () -> Unit = {},
-    defaultMapTheme: com.abrar.motolog.shared.domain.model.MapThemePreference = com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT,
+    defaultMapTheme: MapThemePreference = MapThemePreference.LIGHT,
     modifier: Modifier = Modifier,
-    palette: CockpitThemePalette = getCockpitThemePalette(ThemeMode.RACING_TFT),
+    palette: CockpitThemePalette = getCockpitThemePalette(),
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {}
 ) {
@@ -158,7 +148,7 @@ fun RetroLiveMap(
             mapStyleProvider = mapStyleProvider,
             onPauseClick = onPauseClick,
             onResumeClick = onResumeClick,
-            onStopProgressChange = onStopProgressChange,
+            onStopConfirmed = onStopConfirmed,
             onSwitchToCockpit = onSwitchToCockpit,
             palette = palette,
             isIdle = isIdle,
@@ -170,11 +160,9 @@ fun RetroLiveMap(
 
     var mapUnavailable by remember { mutableStateOf(false) }
     var followRider by remember { mutableStateOf(true) }
-    var isDarkMap by rememberSaveable(defaultMapTheme) {
-        mutableStateOf(defaultMapTheme == com.abrar.motolog.shared.domain.model.MapThemePreference.DARK)
-    }
+    val isDarkMap = defaultMapTheme == MapThemePreference.DARK
     var isHudMinimized by rememberSaveable { mutableStateOf(false) }
-    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val coroutineScope = rememberCoroutineScope()
 
     val initialCameraPosition = remember {
         if (latitude != null && longitude != null) {
@@ -346,20 +334,7 @@ fun RetroLiveMap(
         }
     }
 
-    Box(
-        modifier = modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.size > 1 || event.changes.any { it.positionChanged() }) {
-                        followRider = false
-                        onUserMapInteraction()
-                    }
-                } while (event.changes.any { it.pressed })
-            }
-        }
-    ) {
+    Box(modifier = modifier) {
         // Base MapLibre map rendered via TextureView
         MaplibreMap(
             state = mapState,
@@ -586,7 +561,7 @@ fun RetroLiveMap(
                     isSpeedAlert = isSpeedAlert,
                     onPauseClick = onPauseClick,
                     onResumeClick = onResumeClick,
-                    onStopProgressChange = onStopProgressChange,
+                    onStopConfirmed = onStopConfirmed,
                     palette = palette,
                     isIdle = isIdle,
                     onStartClick = onStartClick
@@ -607,7 +582,7 @@ fun RetroLiveMap(
                     isSpeedAlert = isSpeedAlert,
                     onPauseClick = onPauseClick,
                     onResumeClick = onResumeClick,
-                    onStopProgressChange = onStopProgressChange,
+                    onStopConfirmed = onStopConfirmed,
                     palette = palette,
                     isIdle = isIdle,
                     onStartClick = onStartClick
@@ -641,7 +616,7 @@ private fun RetroMapUnavailableFallback(
     mapStyleProvider: MapStyleProvider,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
-    onStopProgressChange: (Float) -> Unit,
+    onStopConfirmed: () -> Unit,
     onSwitchToCockpit: () -> Unit,
     palette: CockpitThemePalette,
     isIdle: Boolean = false,
@@ -747,7 +722,7 @@ private fun RetroMapUnavailableFallback(
                 isSpeedAlert = isSpeedAlert,
                 onPauseClick = onPauseClick,
                 onResumeClick = onResumeClick,
-                onStopProgressChange = onStopProgressChange,
+                onStopConfirmed = onStopConfirmed,
                 palette = palette,
                 isIdle = isIdle,
                 onStartClick = onStartClick
@@ -766,7 +741,7 @@ private fun RetroMiniCockpitCluster(
     isSpeedAlert: Boolean,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
-    onStopProgressChange: (Float) -> Unit,
+    onStopConfirmed: () -> Unit,
     palette: CockpitThemePalette,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
@@ -907,7 +882,7 @@ private fun RetroMiniCockpitCluster(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            formatDurationMs(stats.movingTimeMs),
+                            CockpitUtils.formatDurationMs(stats.movingTimeMs),
                             color = palette.dialText,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -1005,7 +980,7 @@ private fun RetroMiniCockpitCluster(
 
                     // Stop Button (56dp min height)
                     RetroHoldToStopButton(
-                        onStopConfirmed = { onStopProgressChange(1f) },
+                        onStopConfirmed = onStopConfirmed,
                         modifier = Modifier
                             .weight(1.2f)
                             .height(56.dp)
@@ -1026,7 +1001,7 @@ private fun MapAttributionBadge(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
-            .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
+            .clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
         color = RetroSurface.copy(alpha = 0.85f)
     ) {
         Row(
@@ -1046,22 +1021,15 @@ private fun MapAttributionBadge(
 
 private const val EMPTY_GEOJSON = "{\"type\":\"FeatureCollection\",\"features\":[]}"
 
-private fun lineStringJson(points: List<Pair<Double, Double>>): String =
-    "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[${points.joinToString { "[${it.second},${it.first}]" }}]}}"
+private fun lineStringJson(points: List<Pair<Double, Double>>): String {
+    val valid = points.filter { it.first.isFinite() && it.second.isFinite() }
+    if (valid.size < 2) return EMPTY_GEOJSON
+    return "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[${valid.joinToString { "[${it.second},${it.first}]" }}]}}"
+}
 
-private fun pointJson(latitude: Double, longitude: Double): String =
-    "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${longitude},${latitude}]}}"
-
-private fun formatDurationMs(ms: Long): String {
-    val totalSec = ms / 1000
-    val hrs = totalSec / 3600
-    val mins = (totalSec % 3600) / 60
-    val secs = totalSec % 60
-    return if (hrs > 0) {
-        String.format(java.util.Locale.US, "%02d:%02d:%02d", hrs, mins, secs)
-    } else {
-        String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
-    }
+private fun pointJson(latitude: Double, longitude: Double): String {
+    if (!latitude.isFinite() || !longitude.isFinite()) return EMPTY_GEOJSON
+    return "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${longitude},${latitude}]}}"
 }
 
 @Composable
@@ -1073,7 +1041,7 @@ private fun RetroCompactMinimizedHudPill(
     isSpeedAlert: Boolean,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
-    onStopProgressChange: (Float) -> Unit,
+    onStopConfirmed: () -> Unit,
     palette: CockpitThemePalette,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
@@ -1181,7 +1149,7 @@ private fun RetroCompactMinimizedHudPill(
                     }
 
                     RetroHoldToStopButton(
-                        onStopConfirmed = { onStopProgressChange(1f) },
+                        onStopConfirmed = onStopConfirmed,
                         modifier = Modifier
                             .width(110.dp)
                             .height(36.dp)

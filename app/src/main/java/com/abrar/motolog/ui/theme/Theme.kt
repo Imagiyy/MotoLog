@@ -1,6 +1,9 @@
 package com.abrar.motolog.ui.theme
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -16,15 +19,12 @@ import androidx.core.view.WindowCompat
 
 /**
  * MotoLog single unified Racing TFT theme.
- * Inspired by AiM MXS motorcycle data logger displays.
+ * Retained as a single-value enum for Settings/Backup schema compatibility.
  */
 enum class ThemeMode {
-    RACING_TFT          // AiM MXS-style Racing TFT Display
+    RACING_TFT
 }
 
-/**
- * Generates an adaptive Material 3 ColorScheme dynamically reflecting the user's selected colors.
- */
 fun createDynamicColorScheme(
     textColor: Color = Color(0xFFFFFFFF),
     backgroundColor: Color = RacingTftBackground,
@@ -86,31 +86,19 @@ fun createDynamicColorScheme(
 
 /**
  * Visual styling palette for the cockpit speedometer, gauges, and cards.
- * Single unified AiM TFT-style palette.
  */
 data class CockpitThemePalette(
     val background: Color,
     val surface: Color,
     val surfaceBorder: Color,
-    val bezelOuter: Color,
-    val bezelInner: Color,
-    val dialFace: Color,
     val dialText: Color,
-    val tickMajor: Color,
-    val tickMinor: Color,
     val needle: Color,
-    val needleGradientStart: Color,
-    val needleGradientEnd: Color,
     val primaryAccent: Color,
     val secondaryAccent: Color,
-    val hubColor: Color,
-    val hubCenter: Color,
     val isLight: Boolean = false
 )
 
 fun getCockpitThemePalette(
-    themeMode: ThemeMode? = null,
-    isSystemDark: Boolean = true,
     textColor: Color = Color(0xFFF5F5F7),
     backgroundColor: Color = RacingTftBackground,
     accentColor: Color = RacingTftCyan,
@@ -120,31 +108,25 @@ fun getCockpitThemePalette(
         background = backgroundColor,
         surface = componentColor,
         surfaceBorder = accentColor,
-        bezelOuter = Color(0xFF1A1D27),
-        bezelInner = accentColor,
-        dialFace = backgroundColor,
         dialText = textColor,
-        tickMajor = accentColor,
-        tickMinor = textColor.copy(alpha = 0.4f),
         needle = accentColor,
-        needleGradientStart = accentColor.copy(alpha = 0.4f),
-        needleGradientEnd = accentColor,
         primaryAccent = accentColor,
         secondaryAccent = accentColor,
-        hubColor = componentColor,
-        hubCenter = accentColor,
         isLight = backgroundColor.luminance() > 0.5f
     )
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /**
- * MotoLog Material 3 Theme.
- *
- * Dynamically applies user-customized colors across the entire app.
+ * MotoLog Material 3 Theme dynamically reflecting customized dashboard colors.
  */
 @Composable
 fun MotoLogTheme(
-    themeMode: ThemeMode? = null,
     textColor: Color = Color(0xFFFFFFFF),
     backgroundColor: Color = RacingTftBackground,
     accentColor: Color = RacingTftCyan,
@@ -163,13 +145,18 @@ fun MotoLogTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
+            val activity = view.context.findActivity() ?: return@SideEffect
+            val window = activity.window
             val insetsController = WindowCompat.getInsetsController(window, view)
             val isLightBg = backgroundColor.luminance() > 0.5f
             insetsController.isAppearanceLightStatusBars = isLightBg
             insetsController.isAppearanceLightNavigationBars = isLightBg
-            window.statusBarColor = backgroundColor.toArgb()
-            window.navigationBarColor = componentColor.toArgb()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = backgroundColor.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = componentColor.toArgb()
+            }
         }
     }
 

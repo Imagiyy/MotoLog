@@ -28,6 +28,12 @@ interface SavedDestinationDao {
     @Query("UPDATE saved_destinations SET isFavorite = :isFavorite WHERE id = :id")
     suspend fun setFavorite(id: String, isFavorite: Boolean)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(destinations: List<SavedDestinationEntity>)
+
+    @Query("SELECT * FROM saved_destinations ORDER BY isFavorite DESC, createdAtTimestamp DESC")
+    suspend fun getAllDestinationsOnce(): List<SavedDestinationEntity>
+
     @Query("DELETE FROM saved_destinations")
     suspend fun clearAll()
 }

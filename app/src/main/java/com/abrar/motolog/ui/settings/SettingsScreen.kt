@@ -98,7 +98,6 @@ import com.abrar.motolog.shared.domain.engine.UnitConverter
 import com.abrar.motolog.shared.domain.model.FuelUnit
 import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
 import com.abrar.motolog.shared.domain.model.TrackingMode
-import com.abrar.motolog.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -829,10 +828,7 @@ fun SettingsScreen(
                                 ) {
                                     OutlinedTextField(
                                         value = tempApiKey,
-                                        onValueChange = {
-                                            tempApiKey = it
-                                            viewModel.setRoutingApiKey(it.trim())
-                                        },
+                                        onValueChange = { tempApiKey = it },
                                         label = { Text("GraphHopper Cloud API Key") },
                                         placeholder = { Text("Enter your GraphHopper key") },
                                         singleLine = true,
@@ -1211,8 +1207,10 @@ fun SettingsScreen(
                     // Privacy Policy Button
                     OutlinedButton(
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL))
-                            context.startActivity(intent)
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL))
+                                context.startActivity(intent)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)

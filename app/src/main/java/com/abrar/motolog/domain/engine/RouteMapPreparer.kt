@@ -32,7 +32,18 @@ object RouteMapPreparer {
             }
         }
         if (currentChunk.isNotEmpty()) chunks += currentChunk
-        val downsampledChunks = chunks.map { RouteDownsampler.downsample(it, maxPoints = maxPoints) }
+        val allChunks = chunks.filter { it.isNotEmpty() }
+        val totalValidCount = allChunks.sumOf { it.size }.coerceAtLeast(1)
+        val downsampledChunks = if (totalValidCount <= maxPoints) {
+            allChunks
+        } else {
+            allChunks.map { chunk ->
+                val budget = ((chunk.size.toDouble() / totalValidCount) * maxPoints)
+                    .toInt()
+                    .coerceAtLeast(minOf(chunk.size, 2))
+                RouteDownsampler.downsample(chunk, maxPoints = budget)
+            }
+        }
         val downsampled = downsampledChunks.flatten()
         if (downsampled.size < 2) {
             val point = downsampled.firstOrNull()?.toMapPoint()

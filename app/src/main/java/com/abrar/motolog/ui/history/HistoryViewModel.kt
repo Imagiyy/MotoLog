@@ -6,21 +6,27 @@ import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.domain.repository.RideRepository
 import com.abrar.motolog.data.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 /**
  * ViewModel for the Ride History list screen.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     private val rideRepository: RideRepository,
@@ -31,6 +37,8 @@ class HistoryViewModel @Inject constructor(
         const val PAGE_SIZE = 100
     }
 
+    var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
     val useMetricUnits: StateFlow<Boolean> = settingsRepository.useMetricUnits
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
@@ -40,37 +48,34 @@ class HistoryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(HistoryUiState(isLoading = true))
     val uiState: StateFlow<HistoryUiState> = _uiState.asStateFlow()
 
-    private var loadedPageCount = 0
+    private val pageLimitFlow = MutableStateFlow(PAGE_SIZE)
 
     init {
-        loadPage(reset = true)
-    }
-
-    private fun loadPage(reset: Boolean = false) {
-        if (_uiState.value.isLoadingMore) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMore = true) }
-            val pageIndex = if (reset) 0 else loadedPageCount
-            val page = rideRepository.getFinishedRidesPage(
-                offset = pageIndex * PAGE_SIZE,
-                limit = PAGE_SIZE
-            ).first()
-            val combined = if (reset) page else (_uiState.value.rides + page).distinctBy { it.id }
-            loadedPageCount = pageIndex + 1
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    rides = combined,
-                    canLoadMore = page.size == PAGE_SIZE,
-                    isLoadingMore = false,
-                    recentlyDeletedRide = _recentlyDeletedRide.value
-                )
+            pageLimitFlow.flatMapLatest { limit ->
+                rideRepository.getFinishedRidesPage(offset = 0, limit = limit + 1)
+            }.collect { rows ->
+                val limit = pageLimitFlow.value
+                val hasMore = rows.size > limit
+                val visibleRides = if (hasMore) rows.take(limit) else rows
+                val pendingId = _recentlyDeletedRide.value?.id
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        rides = if (pendingId != null) visibleRides.filterNot { r -> r.id == pendingId } else visibleRides,
+                        canLoadMore = hasMore,
+                        isLoadingMore = false,
+                        recentlyDeletedRide = _recentlyDeletedRide.value
+                    )
+                }
             }
         }
     }
 
     fun loadMore() {
-        loadPage()
+        if (_uiState.value.isLoadingMore || !_uiState.value.canLoadMore) return
+        _uiState.update { it.copy(isLoadingMore = true) }
+        pageLimitFlow.value += PAGE_SIZE
     }
 
     /**
@@ -141,7 +146,7 @@ class HistoryViewModel @Inject constructor(
     override fun onCleared() {
         val rideToDelete = _recentlyDeletedRide.value
         if (rideToDelete != null) {
-            viewModelScope.launch {
+            CoroutineScope(NonCancellable + ioDispatcher).launch {
                 rideRepository.commitDeletion(rideToDelete.id)
             }
         }

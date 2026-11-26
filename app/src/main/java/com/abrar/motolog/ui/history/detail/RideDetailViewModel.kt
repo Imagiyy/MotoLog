@@ -20,6 +20,7 @@ import com.abrar.motolog.ui.navigation.RideDetailRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,21 +50,43 @@ import java.io.FileOutputStream
  * the main thread on [Dispatchers.Default] to ensure 60/120fps UI responsiveness.
  */
 @HiltViewModel
-class RideDetailViewModel @Inject constructor(
+class RideDetailViewModel internal constructor(
     private val rideRepository: RideRepository,
     private val rideDao: RideDao,
     private val bikeDao: BikeDao,
     savedStateHandle: SavedStateHandle,
     private val mapProvider: MapProvider,
-    private val settingsRepository: SettingsRepository? = null,
-    private val ridePointDao: RidePointDao? = null
+    private val settingsRepository: SettingsRepository?,
+    private val ridePointDao: RidePointDao?,
+    internal var defaultDispatcher: CoroutineDispatcher
 ) : ViewModel() {
 
+    @Inject
     constructor(
         rideRepository: RideRepository,
         rideDao: RideDao,
         bikeDao: BikeDao,
-        savedStateHandle: SavedStateHandle
+        savedStateHandle: SavedStateHandle,
+        mapProvider: MapProvider,
+        settingsRepository: SettingsRepository? = null,
+        ridePointDao: RidePointDao? = null
+    ) : this(
+        rideRepository,
+        rideDao,
+        bikeDao,
+        savedStateHandle,
+        mapProvider,
+        settingsRepository,
+        ridePointDao,
+        Dispatchers.Default
+    )
+
+    internal constructor(
+        rideRepository: RideRepository,
+        rideDao: RideDao,
+        bikeDao: BikeDao,
+        savedStateHandle: SavedStateHandle,
+        defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
     ) : this(
         rideRepository,
         rideDao,
@@ -71,13 +94,15 @@ class RideDetailViewModel @Inject constructor(
         savedStateHandle,
         MapLibreMapProvider(OpenFreeMapStyleProvider()),
         null,
-        null
+        null,
+        defaultDispatcher
     )
 
     val mapStyleProvider: MapStyleProvider
         get() = mapProvider.styleProvider
 
-    internal var defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private var loadJob: Job? = null
+    private var splitJob: Job? = null
 
     val useMetricUnits: StateFlow<Boolean> = settingsRepository?.useMetricUnits
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
@@ -104,11 +129,13 @@ class RideDetailViewModel @Inject constructor(
 
     fun loadRideDetail() {
         if (rideId <= 0L) {
+            loadJob?.cancel()
             _uiState.update { it.copy(isLoading = false, isSplitsLoading = false) }
             return
         }
 
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, isSplitsLoading = true, isVisualsLoading = true) }
             val ride = rideRepository.getRideById(rideId)
             val assignedBike = ride?.bikeId?.let { bikeDao.getBikeById(it) }
@@ -153,9 +180,7 @@ class RideDetailViewModel @Inject constructor(
                     isSplitsLoading = false,
                     isVisualsLoading = false,
                     splits = visuals.first,
-                    routeMap = visuals.second,
-                    speedGraph = null,
-                    elevationGraph = null
+                    routeMap = visuals.second
                 )
             }
         }
@@ -166,7 +191,7 @@ class RideDetailViewModel @Inject constructor(
         val entities = ArrayList<RidePointEntity>(MAX_DISPLAY_POINTS)
         var offset = 0
         while (entities.size < MAX_DISPLAY_POINTS) {
-            val page = dao.getPointsPagedForRide(
+            val page = dao.getPointsForRidePaged(
                 rideId = rideId,
                 limit = minOf(DISPLAY_PAGE_SIZE, MAX_DISPLAY_POINTS - entities.size),
                 offset = offset
@@ -200,7 +225,8 @@ class RideDetailViewModel @Inject constructor(
         _uiState.update { it.copy(selectedSplitInterval = interval) }
         val points = cachedGpsPoints
         if (points.isEmpty()) return
-        viewModelScope.launch(defaultDispatcher) {
+        splitJob?.cancel()
+        splitJob = viewModelScope.launch(defaultDispatcher) {
             val isMetric = settingsRepository?.useMetricUnits?.firstOrNull() ?: true
             val baseDistance = if (isMetric) 1000.0 else UnitConverter.METERS_PER_MILE
             val splitDistanceMeters = baseDistance * interval.distanceMultiplier
@@ -288,15 +314,17 @@ class RideDetailViewModel @Inject constructor(
         val currentRide = _uiState.value.ride ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                val stream = context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open export file.")
+                stream.use { out ->
                     val dao = ridePointDao
                     if (dao != null) {
                         GpxExporter.exportRidesPaged(
                             rides = listOf(currentRide),
                             pointsProvider = { rideId, offset, limit ->
-                                dao.getPointsPagedForRide(rideId, limit, offset)
+                                dao.getPointsForRidePaged(rideId, limit, offset)
                             },
-                            outputStream = stream
+                            outputStream = out
                         )
                     } else {
                         val points = rideRepository.getPointsForRide(currentRide.id)
@@ -315,11 +343,19 @@ class RideDetailViewModel @Inject constructor(
                                     isGap = pt.isGap
                                 )
                             },
-                            stream
+                            out
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "GPX export failed: ${e.localizedMessage ?: "Unknown error"}",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 
@@ -327,13 +363,15 @@ class RideDetailViewModel @Inject constructor(
         val currentRide = _uiState.value.ride ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                val stream = context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open export file.")
+                stream.use { out ->
                     val dao = ridePointDao
                     if (dao != null) {
                         CsvExporter.exportRidePointsPaged(
-                            outputStream = stream,
+                            outputStream = out,
                             loadPage = { offset, limit ->
-                                dao.getPointsPagedForRide(currentRide.id, limit, offset)
+                                dao.getPointsForRidePaged(currentRide.id, limit, offset)
                             }
                         )
                     } else {
@@ -352,11 +390,19 @@ class RideDetailViewModel @Inject constructor(
                                     isGap = pt.isGap
                                 )
                             },
-                            stream
+                            out
                         )
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "CSV export failed: ${e.localizedMessage ?: "Unknown error"}",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 
@@ -374,7 +420,7 @@ class RideDetailViewModel @Inject constructor(
                         GpxExporter.exportRidesPaged(
                             rides = listOf(currentRide),
                             pointsProvider = { rideId, offset, limit ->
-                                dao.getPointsPagedForRide(rideId, limit, offset)
+                                dao.getPointsForRidePaged(rideId, limit, offset)
                             },
                             outputStream = stream
                         )

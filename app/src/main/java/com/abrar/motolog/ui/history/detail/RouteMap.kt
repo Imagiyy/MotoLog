@@ -63,6 +63,7 @@ fun RouteMap(
     route: RouteMapData,
     mapStyleProvider: MapStyleProvider,
     isDarkTheme: Boolean = true,
+    useMetricUnits: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val isNativeSupported = remember { MapSupport.isNativeSupported }
@@ -84,6 +85,7 @@ fun RouteMap(
             RouteMapOverlay(
                 minSpeedKmh = route.minSpeedKmh,
                 maxSpeedKmh = route.maxSpeedKmh,
+                useMetricUnits = useMetricUnits,
                 attribution = mapStyleProvider.getAttribution(),
                 mapUnavailable = true,
                 isDarkMap = isDarkTheme,
@@ -210,6 +212,7 @@ fun RouteMap(
         RouteMapOverlay(
             minSpeedKmh = route.minSpeedKmh,
             maxSpeedKmh = route.maxSpeedKmh,
+            useMetricUnits = useMetricUnits,
             attribution = mapStyleProvider.getAttribution(),
             mapUnavailable = mapUnavailable,
             isDarkMap = isDarkMap,
@@ -286,6 +289,7 @@ fun RouteMap(
 private fun RouteMapOverlay(
     minSpeedKmh: Double,
     maxSpeedKmh: Double,
+    useMetricUnits: Boolean,
     attribution: String,
     mapUnavailable: Boolean,
     isDarkMap: Boolean,
@@ -395,8 +399,10 @@ private fun RouteMapOverlay(
                         )
                     }
                 }
+                val unitFactor = if (useMetricUnits) 1.0 else 0.621371
+                val speedUnitLabel = if (useMetricUnits) "km/h" else "mph"
                 Text(
-                    "${minSpeedKmh.toInt()} - ${maxSpeedKmh.toInt()} km/h",
+                    "${(minSpeedKmh * unitFactor).toInt()} - ${(maxSpeedKmh * unitFactor).toInt()} $speedUnitLabel",
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -411,7 +417,7 @@ private fun RouteMapOverlay(
                 modifier = Modifier
                     .padding(horizontal = 8.dp, vertical = 5.dp)
                     .width(180.dp)
-                    .clickable { uriHandler.openUri("https://www.openstreetmap.org/copyright") },
+                    .clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,

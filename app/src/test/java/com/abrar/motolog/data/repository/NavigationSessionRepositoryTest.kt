@@ -77,6 +77,11 @@ class NavigationSessionRepositoryTest {
                 entity.endedAtTimestamp != null && entity.endedAtTimestamp < cutoffTimestamp
             }
         }
+
+        override suspend fun clearAll() {
+            sessions.clear()
+            activeFlow.value = null
+        }
     }
 
     private class FakeSavedDestinationDao : SavedDestinationDao {
@@ -87,6 +92,14 @@ class NavigationSessionRepositoryTest {
             destinations[destination.id] = destination
             emit()
         }
+
+        override suspend fun insertAll(destinations: List<SavedDestinationEntity>) {
+            destinations.forEach { this.destinations[it.id] = it }
+            emit()
+        }
+
+        override suspend fun getAllDestinationsOnce(): List<SavedDestinationEntity> =
+            destinations.values.toList()
 
         override fun getAllDestinations(): Flow<List<SavedDestinationEntity>> = flow
 

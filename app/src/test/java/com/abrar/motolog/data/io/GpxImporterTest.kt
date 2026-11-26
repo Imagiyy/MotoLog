@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.time.Instant
 
 class GpxImporterTest {
 
@@ -228,5 +229,46 @@ class GpxImporterTest {
         assertTrue(result.errors.isEmpty())
         assertEquals(GpxImporter.MAX_POINTS_PER_TRACK, result.tracks.single().points.size)
         assertTrue(result.warnings.any { it.contains("per-track limit") })
+    }
+
+    @Test
+    fun parse_timezoneOffsetTimestamp_parsesAccurately() {
+        val gpx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1">
+                <trk>
+                    <name>IST Ride</name>
+                    <trkseg>
+                        <trkpt lat="12.9716" lon="77.5946"><time>2026-11-26T18:30:00+05:30</time></trkpt>
+                    </trkseg>
+                </trk>
+            </gpx>
+        """.trimIndent()
+
+        val result = GpxImporter.parse(ByteArrayInputStream(gpx.toByteArray(Charsets.UTF_8)))
+        assertTrue(result.errors.isEmpty())
+        val pt = result.tracks.single().points.single()
+        assertEquals(Instant.parse("2026-11-26T13:00:00Z").toEpochMilli(), pt.timestampEpochMs)
+    }
+
+    @Test
+    fun parse_totalPointLimit_emitsWarningOnce() {
+        val xml = buildString {
+            append("""<?xml version="1.0"?><gpx version="1.1"><trk><name>Limited</name><trkseg>""")
+            repeat(6) { index ->
+                append("""<trkpt lat="12.971$index" lon="77.594$index"/>""")
+            }
+            append("</trkseg></trk></gpx>")
+        }
+
+        val result = GpxImporter.parse(
+            inputStream = ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)),
+            maxTotalPoints = 3,
+            maxPointsPerTrack = 10
+        )
+
+        assertTrue(result.errors.isEmpty())
+        assertEquals(3, result.tracks.single().points.size)
+        assertEquals(1, result.warnings.count { it.contains("Total file limit") })
     }
 }

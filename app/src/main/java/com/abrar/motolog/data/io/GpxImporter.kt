@@ -1,29 +1,25 @@
 package com.abrar.motolog.data.io
 
-import android.util.Log
 import com.abrar.motolog.shared.domain.model.GpsPoint
 import org.xml.sax.Attributes
+import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 import java.io.InputStream
+import java.io.StringReader
 import java.time.Instant
+import java.time.OffsetDateTime
 import javax.xml.XMLConstants
 import javax.xml.parsers.SAXParserFactory
 
 /**
- * Hardened GPX 1.1 / 1.0 streaming SAX parser.
- *
- * Security:
- * - Enables XMLConstants.FEATURE_SECURE_PROCESSING (Fix #9)
- * - Disables DTD and external entities (XXE defense)
- * - Validates coordinate finiteness and geographic bounds (Fix #6, #8)
- * - Maximum point limit per track (50,000) and global (100,000) to prevent memory exhaustion (Fix #19)
- * - Fallbacks to current time for tracks without timestamps to avoid 1970 dates (Fix #20)
- * - Robust error handling that isolates failures per track
+ * Streaming GPX 1.1 / 1.0 SAX parser with XXE, DTD, and memory-exhaustion guards.
  */
 object GpxImporter {
 
     const val MAX_POINTS_PER_TRACK: Int = 50_000
     const val MAX_POINTS_LIMIT: Int = 100_000
+    private const val MAX_WARNINGS: Int = 50
+    private const val MAX_TEXT_BUFFER_CHARS: Int = 4_096
 
     data class ParsedTrack(
         val name: String,
@@ -41,20 +37,27 @@ object GpxImporter {
     /**
      * Parses a GPX stream into a list of tracks.
      */
-    fun parse(inputStream: InputStream): ParseResult {
-        val handler = GpxSaxHandler(MAX_POINTS_LIMIT, MAX_POINTS_PER_TRACK)
+    fun parse(inputStream: InputStream): ParseResult =
+        parse(inputStream, MAX_POINTS_LIMIT, MAX_POINTS_PER_TRACK)
+
+    internal fun parse(
+        inputStream: InputStream,
+        maxTotalPoints: Int,
+        maxPointsPerTrack: Int
+    ): ParseResult {
+        val handler = GpxSaxHandler(maxTotalPoints, maxPointsPerTrack)
         try {
             val factory = SAXParserFactory.newInstance().apply {
                 isNamespaceAware = true
-                try {
-                    setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-                } catch (e: Exception) {
-                    Log.w("GpxImporter", "FEATURE_SECURE_PROCESSING not supported: ${e.message}")
+                isXIncludeAware = false
+                setFeatureSafely(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+                val doctypeDisabled = setFeatureSafely("http://apache.org/xml/features/disallow-doctype-decl", true)
+                val externalGeneralDisabled = setFeatureSafely("http://xml.org/sax/features/external-general-entities", false)
+                val externalParamDisabled = setFeatureSafely("http://xml.org/sax/features/external-parameter-entities", false)
+                setFeatureSafely("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+                check(doctypeDisabled || (externalGeneralDisabled && externalParamDisabled)) {
+                    "XML parser does not support XXE protection features."
                 }
-                try { setFeature("http://xml.org/sax/features/external-general-entities", false) } catch (_: Exception) {}
-                try { setFeature("http://xml.org/sax/features/external-parameter-entities", false) } catch (_: Exception) {}
-                try { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) } catch (_: Exception) {}
-                try { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) } catch (_: Exception) {}
             }
             val parser = factory.newSAXParser()
             parser.parse(inputStream, handler)
@@ -68,6 +71,14 @@ object GpxImporter {
 
         return ParseResult(handler.tracks, handler.warnings, handler.errors)
     }
+
+    private fun SAXParserFactory.setFeatureSafely(feature: String, value: Boolean): Boolean =
+        try {
+            setFeature(feature, value)
+            true
+        } catch (_: Exception) {
+            false
+        }
 
     private class GpxSaxHandler(
         private val maxTotalPoints: Int,
@@ -95,6 +106,20 @@ object GpxImporter {
         private var trackHasElevation = false
         private var trackFallbackStartTimeMs: Long = System.currentTimeMillis()
         private var trackLimitReachedWarned = false
+        private var totalLimitReachedWarned = false
+        private var warningsTruncated = false
+
+        override fun resolveEntity(publicId: String?, systemId: String?): InputSource =
+            InputSource(StringReader(""))
+
+        private fun addWarning(message: String) {
+            if (warnings.size < MAX_WARNINGS) {
+                warnings.add(message)
+            } else if (!warningsTruncated) {
+                warningsTruncated = true
+                warnings.add("Additional warnings omitted.")
+            }
+        }
 
         override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
             val tag = (if (!localName.isNullOrBlank()) localName else qName?.substringAfter(':')).orEmpty().lowercase()
@@ -132,8 +157,9 @@ object GpxImporter {
         }
 
         override fun characters(ch: CharArray?, start: Int, length: Int) {
-            if (ch != null && length > 0) {
-                textBuffer.append(ch, start, length)
+            if (ch != null && length > 0 && textBuffer.length < MAX_TEXT_BUFFER_CHARS) {
+                val allowed = minOf(length, MAX_TEXT_BUFFER_CHARS - textBuffer.length)
+                textBuffer.append(ch, start, allowed)
             }
         }
 
@@ -155,14 +181,13 @@ object GpxImporter {
                     }
                 }
                 "time" -> {
-                    try {
-                        val instant = Instant.parse(text)
-                        val ms = instant.toEpochMilli()
-                        if (ms > 0L) {
-                            ptTimeMs = ms
-                            trackHasTimestamps = true
-                        }
-                    } catch (_: Exception) {}
+                    val ms = runCatching { Instant.parse(text).toEpochMilli() }
+                        .recoverCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }
+                        .getOrNull()
+                    if (ms != null && ms > 0L) {
+                        ptTimeMs = ms
+                        trackHasTimestamps = true
+                    }
                 }
                 "speed" -> {
                     val s = text.toDoubleOrNull()
@@ -180,35 +205,33 @@ object GpxImporter {
                     val lat = ptLat
                     val lon = ptLon
 
-                    // Fix #6, #8: Strict bounds and finiteness validation
                     val isValidCoord = lat != null && lon != null &&
-                        !lat.isNaN() && !lat.isInfinite() && lat in -90.0..90.0 &&
-                        !lon.isNaN() && !lon.isInfinite() && lon in -180.0..180.0
+                        lat.isFinite() && lat in -90.0..90.0 &&
+                        lon.isFinite() && lon in -180.0..180.0
 
                     if (!isValidCoord) {
                         if (lat != null || lon != null) {
-                            warnings.add("Skipped point with invalid coordinates (lat: $lat, lon: $lon).")
+                            addWarning("Skipped point with invalid coordinates (lat: $lat, lon: $lon).")
                         }
                         return
                     }
 
-                    // Fix #19: Separate per-track and total limit checks
                     if (currentPoints.size >= maxPointsPerTrack) {
                         if (!trackLimitReachedWarned) {
-                            warnings.add("Track '$currentTrackName' reached per-track limit ($maxPointsPerTrack points). Additional points omitted.")
+                            addWarning("Track '$currentTrackName' reached per-track limit ($maxPointsPerTrack points). Additional points omitted.")
                             trackLimitReachedWarned = true
                         }
                         return
                     }
 
                     if (totalPointCount >= maxTotalPoints) {
-                        if (totalPointCount == maxTotalPoints) {
-                            warnings.add("Total file limit ($maxTotalPoints points) reached. Additional points omitted.")
+                        if (!totalLimitReachedWarned) {
+                            addWarning("Total file limit ($maxTotalPoints points) reached. Additional points omitted.")
+                            totalLimitReachedWarned = true
                         }
                         return
                     }
 
-                    // Fix #20: Handle missing timestamps smoothly without defaulting to epoch 1970
                     val pointTimestampMs = ptTimeMs ?: if (currentPoints.isNotEmpty()) {
                         currentPoints.last().timestampEpochMs + 1000L
                     } else {
@@ -217,8 +240,8 @@ object GpxImporter {
 
                     currentPoints.add(
                         GpsPoint(
-                            latitude = lat!!,
-                            longitude = lon!!,
+                            latitude = lat,
+                            longitude = lon,
                             altitudeMeters = ptEle,
                             speedMps = ptSpeed?.toFloat(),
                             accuracyMeters = ptAccuracy ?: 5.0f,

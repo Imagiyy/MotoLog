@@ -41,6 +41,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 class BackupManagerTest {
@@ -379,6 +380,125 @@ class BackupManagerTest {
         retryManager.recoverPendingRestore()
 
         assertEquals(null, restoreJournalDao.get())
+    }
+
+    @Test
+    fun restoreBackup_missingChecksumEntry_isRejected() = runTest(testDispatcher) {
+        bikeDao.insert(BikeEntity(id = 1L, name = "SV650", makeModel = "Suzuki"))
+        rideDao.insert(
+            RideEntity(
+                id = 1L,
+                startTime = 1700000000000L,
+                endTime = 1700001000000L,
+                status = RideStatus.COMPLETED
+            )
+        )
+        val source = ByteArrayOutputStream()
+        backupManager.createBackup(source)
+
+        val tampered = ByteArrayOutputStream()
+        ZipInputStream(ByteArrayInputStream(source.toByteArray())).use { zipIn ->
+            ZipOutputStream(tampered).use { zipOut ->
+                var entry = zipIn.nextEntry
+                while (entry != null) {
+                    if (entry.name != "rides.json") {
+                        zipOut.putNextEntry(ZipEntry(entry.name))
+                        zipIn.copyTo(zipOut)
+                        zipOut.closeEntry()
+                    }
+                    entry = zipIn.nextEntry
+                }
+            }
+        }
+
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            runTest(testDispatcher) {
+                backupManager.restoreBackup(ByteArrayInputStream(tampered.toByteArray()))
+            }
+        }
+        assertTrue(ex.message?.contains("Integrity check failed") == true)
+    }
+
+    @Test
+    fun restoreBackup_countMismatch_isRejected() = runTest(testDispatcher) {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("bikes.json"))
+            zip.write("""[{"id":1,"name":"Bike 1","makeModel":"Yamaha"}]""".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(
+                """{"formatVersion":1,"appVersion":"1.0.0","createdAtEpochMs":1,"bikeCount":2,"rideCount":0,"pointCount":0,"maintenanceCount":0,"fuelLogCount":0}"""
+                    .toByteArray(Charsets.UTF_8)
+            )
+            zip.closeEntry()
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runTest(testDispatcher) {
+                backupManager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+            }
+        }
+    }
+
+    @Test
+    fun restoreBackup_activeRideInBackup_isRejected() = runTest(testDispatcher) {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("rides.json"))
+            zip.write(
+                """[{"id":5,"startTime":1700000000000,"status":"ACTIVE"}]""".toByteArray(Charsets.UTF_8)
+            )
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(
+                """{"formatVersion":1,"appVersion":"1.0.0","createdAtEpochMs":1,"bikeCount":0,"rideCount":1,"pointCount":0,"maintenanceCount":0,"fuelLogCount":0}"""
+                    .toByteArray(Charsets.UTF_8)
+            )
+            zip.closeEntry()
+        }
+
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            runTest(testDispatcher) {
+                backupManager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+            }
+        }
+        assertTrue(ex.message?.contains("ACTIVE") == true)
+    }
+
+    @Test
+    fun restoreBackup_legacyThemeAndNullColors_normalizesThemeAndResetsDefaults() = runTest(testDispatcher) {
+        settingsRepository.setDashboardColors(
+            textColor = 0xFF112233L,
+            backgroundColor = 0xFF445566L,
+            accentColor = 0xFF778899L,
+            componentColor = 0xFFAABBCCL
+        )
+
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("settings.json"))
+            zip.write(
+                """{"themeMode":"DARK","dashboardTextColor":null,"dashboardBgColor":null,"dashboardAccentColor":null,"dashboardComponentColor":null}"""
+                    .toByteArray(Charsets.UTF_8)
+            )
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(
+                """{"formatVersion":1,"appVersion":"1.0.0","createdAtEpochMs":1,"bikeCount":0,"rideCount":0,"pointCount":0,"maintenanceCount":0,"fuelLogCount":0}"""
+                    .toByteArray(Charsets.UTF_8)
+            )
+            zip.closeEntry()
+        }
+
+        backupManager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+
+        val config = settingsRepository.dashboardThemeConfig.first()
+        assertEquals(ThemeMode.RACING_TFT, config.themeMode)
+        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR, config.textColor)
+        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR, config.backgroundColor)
+        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR, config.accentColor)
+        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR, config.componentColor)
     }
 
     private class FailingDataStore : DataStore<Preferences> {

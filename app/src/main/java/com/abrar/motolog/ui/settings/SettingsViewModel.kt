@@ -199,7 +199,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setSpeedAlertThresholdUser(userValue: Double, isMetric: Boolean) {
+        if (!userValue.isFinite() || userValue <= 0.0) return
         val kmh = UnitConverter.userSpeedToKmh(userValue, isMetric)
+        if (!kmh.isFinite() || kmh <= 0.0) return
         viewModelScope.launch { settingsRepository.setSpeedAlertThresholdKmh(kmh) }
     }
 
@@ -333,13 +335,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val rides = rideDao.getAllRidesOnce()
-                ctx.contentResolver.openOutputStream(uri)?.use { stream ->
+                    .filter { it.status != RideStatus.ACTIVE }
+                val stream = ctx.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open destination file for writing.")
+                stream.use { out ->
                     GpxExporter.exportRidesPaged(
                         rides = rides,
                         pointsProvider = { rideId, offset, limit ->
-                            ridePointDao.getPointsPagedForRide(rideId, limit, offset)
+                            ridePointDao.getPointsForRidePaged(rideId, limit, offset)
                         },
-                        outputStream = stream
+                        outputStream = out
                     )
                 }
                 _messageChannel.send("Exported ${rides.size} rides to GPX successfully.")
@@ -354,8 +359,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val rides = rideDao.getAllRidesOnce()
-                ctx.contentResolver.openOutputStream(uri)?.use { stream ->
-                    CsvExporter.exportRidesSummary(rides, stream)
+                    .filter { it.status != RideStatus.ACTIVE }
+                val stream = ctx.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open destination file for writing.")
+                stream.use { out ->
+                    CsvExporter.exportRidesSummary(rides, out)
                 }
                 _messageChannel.send("Exported ${rides.size} rides to CSV successfully.")
             } catch (e: Exception) {
@@ -369,6 +377,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val rides = rideDao.getAllRidesOnce()
+                    .filter { it.status != RideStatus.ACTIVE }
                 val exportDir = File(ctx.cacheDir, "exports").apply { mkdirs() }
                 val exportFile = File(exportDir, "motolog_all_rides.gpx")
 
@@ -376,7 +385,7 @@ class SettingsViewModel @Inject constructor(
                     GpxExporter.exportRidesPaged(
                         rides = rides,
                         pointsProvider = { rideId, offset, limit ->
-                            ridePointDao.getPointsPagedForRide(rideId, limit, offset)
+                            ridePointDao.getPointsForRidePaged(rideId, limit, offset)
                         },
                         outputStream = stream
                     )
@@ -559,8 +568,10 @@ class SettingsViewModel @Inject constructor(
         val ctx = context ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                ctx.contentResolver.openOutputStream(uri)?.use { stream ->
-                    backupManager.createBackup(stream)
+                val stream = ctx.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open backup destination for writing.")
+                stream.use { out ->
+                    backupManager.createBackup(out)
                 }
                 _messageChannel.send("Backup archive created successfully.")
             } catch (e: Exception) {

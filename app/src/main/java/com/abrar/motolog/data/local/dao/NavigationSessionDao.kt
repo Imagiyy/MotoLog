@@ -33,4 +33,7 @@ interface NavigationSessionDao {
 
     @Query("DELETE FROM navigation_sessions WHERE endedAtTimestamp IS NOT NULL AND endedAtTimestamp < :cutoffTimestamp")
     suspend fun pruneOldSessions(cutoffTimestamp: Long)
+
+    @Query("DELETE FROM navigation_sessions")
+    suspend fun clearAll()
 }
