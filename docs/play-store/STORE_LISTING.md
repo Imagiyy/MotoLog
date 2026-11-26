@@ -23,7 +23,7 @@ MotoLog is an Android ride tracker and logbook built specifically for motorcycle
 
 Designed for Handlebar and Pocket Use
 - High-Contrast Live Screen: Large, bold speed digits and glanceable stats designed for quick checks while mounted on your handlebar.
-- Glove-Friendly Controls: Generous 56 dp touch targets and a 2-second Hold-to-Stop gesture with visual feedback to prevent accidental stops from bumps or gloves.
+- Glanceable Controls: Generous 56 dp touch targets and crisp Start / Pause / Stop buttons built for quick gloved operation.
 - Lock-Screen Controls: Ongoing notification keeps your live stats accessible and provides Pause/Resume and Stop controls directly from your lock screen.
 - Screen-Off Tracking: Reliable foreground tracking keeps recording distance and routes while your phone stays tucked in your jacket pocket with the screen off.
 
@@ -34,9 +34,9 @@ Ride Calculation & Filtering
 - Signal Gap Handling: GPS tunnel blackouts and signal losses are clearly identified without inventing false straight-line distances.
 - Crash & Process Recovery: If your phone runs out of battery or kills the app mid-ride, MotoLog detects the unfinished ride on next launch and lets you recover your stats.
 
-Interactive Route Maps & Elevation
-- Speed-Colored Routes: Review your completed ride polyline colored by speed gradient.
-- Speed & Elevation Graphs: Inspect your speed-over-time and elevation profiles with interactive touch crosshairs.
+Interactive Route Maps, Navigation & Elevation
+- Speed-Colored Routes & Splits: Review completed ride polylines colored by speed gradient alongside per-km or per-mile split tables.
+- Turn-by-Turn Navigation: Optional destination search, map-pin routing, off-route recalculation, and Bluetooth helmet voice cues using privacy-first routing endpoints.
 - Barometer Support: Uses your phone's built-in barometric pressure sensor for relative elevation gain and loss, with automatic GPS altitude fallback.
 
 Garage & Maintenance Logbook
@@ -73,8 +73,8 @@ Speed readings displayed by MotoLog are derived from GPS signals and do not repl
    - *Caption*: "Glanceable Live Speed & Ride Stats"
    - *Visual*: Dark/AMOLED live screen showing 110sp bold speed digits (e.g. 74 km/h or 46 mph), green RECORDING badge, Distance card, Moving Time card, and Moving Avg card.
 2. **Screenshot 2 — Route Map & Elevation**:
-   - *Caption*: "Speed-Colored Maps & Elevation Profiles"
-   - *Visual*: Ride Detail screen showing route polyline colored by speed buckets, speed-over-time canvas graph, and elevation gain cards.
+   - *Caption*: "Speed-Colored Maps & Elevation Metrics"
+   - *Visual*: Ride Detail screen showing route polyline colored by speed buckets, distance/time summary, and elevation gain/loss cards.
 3. **Screenshot 3 — Splits & Ride Details**:
    - *Caption*: "Detailed Per-Kilometer / Per-Mile Splits"
    - *Visual*: Per-km/per-mile splits table showing split times and average speeds with moving vs overall toggle.

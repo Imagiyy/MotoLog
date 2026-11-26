@@ -14,8 +14,8 @@
 | `android.permission.FOREGROUND_SERVICE` | Normal | Allows the app to run `TrackingService` in the foreground so motorcycle ride tracking continues with the screen turned off or in a pocket. | Granted at install time. |
 | `android.permission.FOREGROUND_SERVICE_LOCATION` | Normal (Target 34+) | Required by Android 14+ for foreground services with `foregroundServiceType="location"`. Mandates a persistent ongoing notification and user-visible tracking. | Granted at install time. |
 | `android.permission.POST_NOTIFICATIONS` | Dangerous (Runtime, Android 13+) | Allows MotoLog to post the persistent ongoing notification during active tracking. Critical for motorcycle rider safety: provides lock-screen speed display and Pause/Stop controls without unlocking the phone or navigating menus with gloves. | Requested in-context before starting a ride on Android 13+ (API 33+). |
-| `android.permission.VIBRATE` | Normal | Provides non-blocking haptic feedback when triggering speed alerts and when confirming the 2-second Hold-to-Stop gesture. | Granted at install time. |
-| `android.permission.INTERNET` | Normal | Allows MapLibre to fetch public vector map tiles, styles, glyphs, and sprites from OpenFreeMap CDN servers over HTTPS to render route maps. | Granted at install time. |
+| `android.permission.VIBRATE` | Normal | Provides non-blocking haptic feedback when triggering speed alerts and tactile ride status cues. | Granted at install time. |
+| `android.permission.INTERNET` | Normal | Allows MapLibre to fetch public vector map tiles, glyphs, and sprites from OpenFreeMap CDN over HTTPS, and executes user-initiated destination geocoding or route calculation requests. | Granted at install time. |
 | `android.permission.ACCESS_NETWORK_STATE` | Normal | Used by MapLibre and the app to check network availability before initiating map tile downloads, preventing unnecessary battery drain when offline. | Granted at install time. |
 
 ---

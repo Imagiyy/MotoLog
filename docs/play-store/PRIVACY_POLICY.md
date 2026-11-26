@@ -38,7 +38,7 @@ All personal and ride data recorded by MotoLog is stored locally in an encrypted
 
 ### 3. Network Connections & Third-Party Services
 
-MotoLog does not send your ride coordinates, statistics, or personal data to any developer servers. The **only** network activity initiated by the app is for downloading public map display assets:
+MotoLog does not send your ride coordinates, statistics, or personal data to any developer servers. The **only** network activity initiated by the app is for public map display tiles and explicit user-initiated destination/route lookups:
 
 1. **Vector Map Tiles (OpenFreeMap / OpenMapTiles)**:
    - When you view a route map on the Live Map or Ride Detail screen, MotoLog connects over secure HTTPS to OpenFreeMap CDN servers to download static vector map tiles, map fonts (glyphs), and map icons (sprites).

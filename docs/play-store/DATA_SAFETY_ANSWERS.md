@@ -18,7 +18,7 @@
 
 ### Question 2: Is all of the user data collected by your app encrypted in transit?
 - **Answer**: **Yes** (or N/A if "No data collected" is selected).
-- **Reasoning**: All network requests made by MotoLog (specifically HTTPS tile downloads from OpenFreeMap and links to OpenStreetMap copyright pages) use TLS/HTTPS encryption. Cleartext HTTP traffic is explicitly blocked (`android:usesCleartextTraffic="false"`).
+- **Reasoning**: All network requests made by MotoLog (specifically HTTPS map tile downloads from OpenFreeMap, explicit user-initiated routing/geocoding lookups over HTTPS, and external OpenStreetMap copyright links) use TLS/HTTPS encryption. Cleartext HTTP traffic is blocked (`android:usesCleartextTraffic="false"`), with localhost exceptions limited strictly to self-hosted testing endpoints if configured by the user.
 
 ---
 

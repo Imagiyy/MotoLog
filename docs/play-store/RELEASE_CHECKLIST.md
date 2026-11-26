@@ -29,7 +29,7 @@
 
 ### 3. Versioning
 - [ ] Confirm `applicationId = "com.abrar.motolog"` in `app/build.gradle.kts`.
-- [ ] Set `versionCode = 1` and `versionName = "1.0.0"`.
+- [ ] Verify release version alignment (`versionCode = 2` and `versionName = "2.0.0"` in `app/build.gradle.kts`, matching `BackupManager.APP_VERSION`).
 
 ### 4. Verification & Testing
 - [ ] Run automated unit tests:
@@ -68,7 +68,7 @@
   - Verify connection timeouts (10s connect, 15s read) and maximum response size bounded (5MB limit).
 - [ ] **Offline Autonomy**:
   - Confirm active route progress matching continues offline using on-device GPS matching.
-  - Verify route snapshot is saved locally in Room database (Room migration 8 -> 9).
+  - Verify route snapshot is saved locally in Room database (Room migrations 8 -> 9 -> 10).
   - Confirm ride recording and telemetry continue without interruption during network loss.
 - [ ] **Observability & Diagnostics**:
   - Verify `NavigationDiagnostics` collects aggregated counters with zero PII, zero coordinates, and zero API tokens.

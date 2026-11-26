@@ -966,9 +966,25 @@
   - **Responsive Dual-Orientation Support**: Seamless adaptive layouts for portrait and landscape handlebar phone mounts.
 - **Emulator GPX Simulation Script**:
   - Created `scripts/simulate_ride.py` supporting real-time and accelerated playback (`--speed`) of test fixtures (`city_ride`, `highway_ride`, `stop_and_go`, etc.) into running emulators via `adb emu geo fix`.
-- **Verification**:
-  - Unit tests in `LiveViewModelTest` covering stopped state transitions, stats, and geocoded location resolution.
-  - All 172 tests passed (`./gradlew testDebugUnitTest`), `./gradlew assembleDebug` and `./gradlew lintDebug` (0 errors).
+### Verified
+- [x] Unit tests in `LiveViewModelTest` covering stopped state transitions, stats, and geocoded location resolution.
+- [x] All 172 tests passed (`./gradlew testDebugUnitTest`), `./gradlew assembleDebug` and `./gradlew lintDebug` (0 errors).
+
+---
+
+### Codebase Cleanup, Security Audit & Hardening
+**Status:** COMPLETED & VERIFIED
+- **Dead Code & Obsolete UI Removal**:
+  - Removed Stage 0 placeholder (`service/package-info.kt`), unused launcher drawables (`ic_launcher_apex_bg`, `ic_launcher_piston_route`, `ic_launcher_retro_jewel`, `ic_launcher_velocity_streak`), and orphaned speed/elevation graph classes (`GraphDataPreparer`, `GraphDataPreparerTest`, `LineGraph`, `GraphData`, plus unused `RideDetailUiState` graph fields).
+  - Cleaned unused colors/palette properties in `Color.kt`/`Theme.kt`, dead `CockpitSharedComponents` helpers (`LandscapeTelemetryDrawer`, `LandscapeTelemetryPullTab`, `ThemedIdleTopBar`, `ThemedTopRightMapButton`), stale `HoldToStop` progress callbacks (`RetroHoldToStopButton`, `RetroLiveMap`), unused `RacingTftDashboard` drawables/imports, duplicate `RidePointDao` wrapper, and fixed ProGuard `MaintenanceCheckWorker` keep rule.
+- **Security & Data-Integrity Hardening**:
+  - **GPX Importer**: Enforced non-fail-open XXE/DTD disabling, disabled XInclude, added empty `resolveEntity`, capped `textBuffer` and warnings, emitted single total-limit warnings, and added `OffsetDateTime` timezone-offset parsing.
+  - **Backup Manager**: Closed missing-checksum bypasses in both directions, capped `manifest.json` size and streamed `points.json` restore batches via temp file, rejected `ACTIVE` rides/duplicate IDs/invalid numeric fields, backed up/restored `SavedDestinationEntity`, cleared stale `NavigationSessionEntity`, normalized legacy v1 theme modes to `RACING_TFT`, and explicitly reset nullable dashboard colors to defaults.
+  - **Routing & Settings**: Enforced `http`/`https` schemes in `HttpTransport`, required `https://` for non-localhost routing URLs, prevented silent OSRM coordinate leaks on custom non-localhost `IOException`, fixed OSRM `maneuver.location` `pointIndex` mapping, extracted `GraphHopperErrorParser`, and enforced `Locale.US` formatting.
+- **Lifecycle, Concurrency & UI Fixes**:
+  - Fixed synchronous foreground promotion & error cleanup in `TrackingService`, lock-free/non-delicate `pointChannel` draining via `ChannelResult.isClosed`, non-singleton-destroying `HelmetVoiceAnnouncer.stop()`, atomic callback handling in `FusedLocationSource` and `AndroidBarometerSource`, transactional `GarageRepositoryImpl.resetMileage`, reactive `HistoryViewModel` paging + `NonCancellable` pending deletion, `RideDetailViewModel` `loadJob`/`splitJob` cancellation and dispatcher constructor injection, `RouteMap` imperial `mph` legend formatting, and regression tests across backup, GPX, CSV, polyline, routing, speed alert, and ViewModel suites.
+- **Verified**:
+  - `./gradlew build test lint lintDebug --console=plain` passed (`app/build/test-results/testDebugUnitTest`: 181 tests passing across 22 suites; `shared/build/test-results/testAndroidHostTest`: 148 tests passing across 22 suites; 0 lint errors; release R8 build succeeded).
 
 
 
