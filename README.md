@@ -71,3 +71,5 @@ MotoLog/
 
 Maintained privately by **[@Imagiyy](https://github.com/Imagiyy)** — **All Rights Reserved © 2026**.  
 Public release APKs are published at [**Imagiyy/MotoLog-Android**](https://github.com/Imagiyy/MotoLog-Android).
+
+- **Direct Contact:** [zuwiabrar@gmail.com](mailto:zuwiabrar@gmail.com)
