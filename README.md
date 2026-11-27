@@ -2,18 +2,12 @@
 
 Offline-first **Kotlin Multiplatform (KMP)** motorcycle telemetry, GPS ride tracker, garage maintenance logbook, and turn-by-turn navigation app built for handlebar mounts and gloved hands.
 
-[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20(Shared)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](app/build.gradle.kts)
+[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20Shared-3DDC84?style=for-the-badge&logo=android&logoColor=white)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin%20Multiplatform-2.4.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](shared)
 [![UI](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2B%20MapLibre-2563eb?style=for-the-badge)](#architecture--modules)
 [![Releases](https://img.shields.io/badge/Public%20APKs-MotoLog--Android-15803d?style=for-the-badge)](https://github.com/Imagiyy/MotoLog-Android/releases)
 
-```mermaid
-flowchart LR
-    GPS["Fused GPS (1 Hz) +<br/>Barometer Sensor"] --> KMP["KMP Domain Engine (:shared)<br/>Filter · Auto-Pause · Fuel · Nav"]
-    KMP --> DB["Room DB v10 + DataStore<br/>(100% On-Device)"]
-    KMP --> UI["Jetpack Compose UI (:app)<br/>RACING_TFT Cockpit & MapLibre"]
-    KMP --> Voice["Bluetooth Helmet TTS<br/>& Foreground Controls"]
-```
+![MotoLog Telemetry & KMP Architecture](docs/architecture.png)
 
 ---
 
