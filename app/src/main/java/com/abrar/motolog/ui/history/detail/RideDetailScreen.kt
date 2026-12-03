@@ -68,6 +68,7 @@ import com.abrar.motolog.shared.domain.engine.UnitConverter
 import com.abrar.motolog.shared.domain.model.RideSplit
 import com.abrar.motolog.shared.domain.model.RouteMapData
 import com.abrar.motolog.shared.domain.util.RideNameGenerator
+import com.abrar.motolog.ui.theme.JewelAmber
 import com.abrar.motolog.ui.util.FormatUtils
 import androidx.compose.foundation.isSystemInDarkTheme
 
@@ -284,8 +285,8 @@ private fun RideDetailContent(
 
                 if (ride.status == RideStatus.RECOVERED) {
                     Surface(
-                        color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-                        contentColor = Color(0xFFF59E0B),
+                        color = JewelAmber.copy(alpha = 0.2f),
+                        contentColor = JewelAmber,
                         shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(

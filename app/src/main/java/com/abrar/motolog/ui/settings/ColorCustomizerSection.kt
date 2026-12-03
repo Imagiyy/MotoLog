@@ -328,7 +328,28 @@ fun ColorCustomizerCard(
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                ContrastStatusPill(contrastRatio = minContrastRatio)
+                ContrastStatusPill(
+                    contrastRatio = minContrastRatio,
+                    onAutoFix = if (minContrastRatio < 4.5f) {
+                        {
+                            val lightText = 0xFFF5F5F7L
+                            val darkText = 0xFF101318L
+                            val lightRatio = min(
+                                wcagContrastRatio(lightText, previewBgColor),
+                                wcagContrastRatio(lightText, previewComponentColor)
+                            )
+                            val darkRatio = min(
+                                wcagContrastRatio(darkText, previewBgColor),
+                                wcagContrastRatio(darkText, previewComponentColor)
+                            )
+                            val bestText = if (lightRatio >= darkRatio) lightText else darkText
+                            onSelectTextColor(bestText)
+                            if (activeRole == ColorRole.TEXT) {
+                                draftRoleColor = bestText
+                            }
+                        }
+                    } else null
+                )
             }
 
             // Live Mini Cockpit Preview
@@ -552,8 +573,16 @@ fun ColorCustomizerCard(
 }
 
 @Composable
-private fun ContrastStatusPill(contrastRatio: Float) {
-    val isLowContrast = contrastRatio < 3.5f
+private fun ContrastStatusPill(
+    contrastRatio: Float,
+    onAutoFix: (() -> Unit)? = null
+) {
+    val isLowContrast = contrastRatio < 4.5f
+    val gradeLabel = when {
+        contrastRatio >= 7.0f -> "AAA ${String.format(Locale.US, "%.1f", contrastRatio)}:1"
+        contrastRatio >= 4.5f -> "AA ${String.format(Locale.US, "%.1f", contrastRatio)}:1"
+        else -> "Low ${String.format(Locale.US, "%.1f", contrastRatio)}:1"
+    }
     val pillBg = if (isLowContrast) {
         Color(0x33FFA726)
     } else {
@@ -564,33 +593,49 @@ private fun ContrastStatusPill(contrastRatio: Float) {
     } else {
         MaterialTheme.colorScheme.primary
     }
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = pillBg
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = pillBg
         ) {
-            if (isLowContrast) {
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = pillFg,
-                    modifier = Modifier.size(12.dp)
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (isLowContrast) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = pillFg,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Text(
+                    text = gradeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = pillFg
                 )
             }
-            Text(
-                text = if (isLowContrast) {
-                    "Low ${String.format(Locale.US, "%.1f", contrastRatio)}:1"
-                } else {
-                    "${String.format(Locale.US, "%.1f", contrastRatio)}:1"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = pillFg
-            )
+        }
+        if (isLowContrast && onAutoFix != null) {
+            Surface(
+                onClick = onAutoFix,
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "Fix",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }

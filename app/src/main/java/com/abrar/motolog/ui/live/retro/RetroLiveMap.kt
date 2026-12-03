@@ -28,10 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Navigation
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.draw.rotate
 import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.shared.domain.model.MapThemePreference
@@ -218,7 +222,7 @@ fun RetroLiveMap(
         LineLayer(
             id = "planned-route-line",
             source = plannedRouteSource,
-            color = const(Color(0xFF00E5FF)),
+            color = const(if (isDarkMap) palette.primaryAccent else Color(0xFF0066CC)),
             width = const(6.dp)
         )
 
@@ -1134,7 +1138,7 @@ private fun RetroCompactMinimizedHudPill(
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = String.format(java.util.Locale.US, "%.0f", displaySpeed),
-                            color = if (isSpeedAlert) palette.needle else palette.dialText,
+                            color = if (isSpeedAlert) JewelRed else palette.dialText,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace
@@ -1321,8 +1325,8 @@ fun NavigationTurnGuidanceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF00E5FF).copy(alpha = 0.18f))
-                        .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .background(palette.primaryAccent.copy(alpha = 0.18f))
+                        .border(1.dp, palette.primaryAccent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1330,11 +1334,11 @@ fun NavigationTurnGuidanceCard(
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
-                        color = Color(0xFF00E5FF)
+                        color = palette.primaryAccent
                     )
                     Text(
                         text = "REROUTING... CALCULATING FASTEST PATH",
-                        color = Color(0xFF00E5FF),
+                        color = palette.primaryAccent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
@@ -1357,7 +1361,12 @@ fun NavigationTurnGuidanceCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text = "⚠️", fontSize = 14.sp)
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Off route",
+                            tint = JewelAmber,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
                             text = "OFF ROUTE ($devDist)",
                             color = JewelAmber,
@@ -1398,7 +1407,12 @@ fun NavigationTurnGuidanceCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(text = "📡", fontSize = 14.sp)
+                    Icon(
+                        imageVector = Icons.Default.GpsOff,
+                        contentDescription = "GPS Signal Lost",
+                        tint = JewelRed,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
                         text = "GPS SIGNAL LOST — HOLDING POSITION",
                         color = JewelRed,
@@ -1415,17 +1429,17 @@ fun NavigationTurnGuidanceCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Maneuver Icon in high-contrast neon badge
+                // Maneuver Icon in high-contrast theme accent badge
                 Surface(
                     modifier = Modifier.size(52.dp),
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF00E5FF).copy(alpha = 0.18f),
-                    border = BorderStroke(1.5.dp, Color(0xFF00E5FF).copy(alpha = 0.8f))
+                    color = palette.primaryAccent.copy(alpha = 0.18f),
+                    border = BorderStroke(1.5.dp, palette.primaryAccent.copy(alpha = 0.8f))
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         ManeuverIcon(
                             maneuverType = navState.currentInstruction?.maneuverType ?: ManeuverType.CONTINUE,
-                            tint = Color(0xFF00E5FF),
+                            tint = palette.primaryAccent,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -1439,7 +1453,7 @@ fun NavigationTurnGuidanceCard(
                     val formattedDist = CockpitUtils.formatDistance(navState.distanceToNextManeuverMeters, isMetric)
                     Text(
                         text = formattedDist,
-                        color = Color.White,
+                        color = palette.dialText,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
@@ -1462,16 +1476,18 @@ fun NavigationTurnGuidanceCard(
                         .clip(RoundedCornerShape(12.dp))
                         .border(
                             1.5.dp,
-                            if (navState.isMuted) JewelAmber.copy(alpha = 0.8f) else Color(0xFF00E5FF).copy(alpha = 0.7f),
+                            if (navState.isMuted) JewelAmber.copy(alpha = 0.8f) else palette.primaryAccent.copy(alpha = 0.7f),
                             RoundedCornerShape(12.dp)
                         )
                         .clickable { onToggleMute() },
-                    color = if (navState.isMuted) JewelAmber.copy(alpha = 0.2f) else Color(0xFF00E5FF).copy(alpha = 0.15f)
+                    color = if (navState.isMuted) JewelAmber.copy(alpha = 0.2f) else palette.primaryAccent.copy(alpha = 0.15f)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (navState.isMuted) "🔇" else "🔊",
-                            fontSize = 20.sp
+                        Icon(
+                            imageVector = if (navState.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (navState.isMuted) "Unmute voice guidance" else "Mute voice guidance",
+                            tint = if (navState.isMuted) JewelAmber else palette.primaryAccent,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -1569,7 +1585,7 @@ fun NavigationBottomBar(
                         } else {
                             "$minutesRemaining min"
                         },
-                        color = Color(0xFF00E5FF),
+                        color = palette.primaryAccent,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
@@ -1578,13 +1594,24 @@ fun NavigationBottomBar(
             }
 
             // Destination display label
-            Text(
-                text = "📍 ${navState.destinationName}",
-                color = palette.dialText.copy(alpha = 0.88f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Place,
+                    contentDescription = null,
+                    tint = palette.primaryAccent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = navState.destinationName,
+                    color = palette.dialText.copy(alpha = 0.88f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
 
             // Controls row: Camera Mode toggle, Recenter, and END NAV button
             Row(
@@ -1609,7 +1636,7 @@ fun NavigationBottomBar(
                         Icon(
                             imageVector = Icons.Default.Explore,
                             contentDescription = "Toggle Camera Mode",
-                            tint = if (navState.cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP) Color(0xFF00E5FF) else palette.dialText,
+                            tint = if (navState.cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP) palette.primaryAccent else palette.dialText,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(

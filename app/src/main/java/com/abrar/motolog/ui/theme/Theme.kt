@@ -12,10 +12,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * MotoLog single unified Racing TFT theme.
@@ -25,6 +28,19 @@ enum class ThemeMode {
     RACING_TFT
 }
 
+private fun contrastRatio(foreground: Color, background: Color): Float {
+    val l1 = foreground.luminance()
+    val l2 = background.luminance()
+    return (max(l1, l2) + 0.05f) / (min(l1, l2) + 0.05f)
+}
+
+private fun bestReadableOnColor(background: Color, preferred: Color): Color {
+    if (contrastRatio(preferred, background) >= 4.5f) return preferred
+    val whiteRatio = contrastRatio(Color.White, background)
+    val blackRatio = contrastRatio(Color.Black, background)
+    return if (whiteRatio >= blackRatio) Color.White else Color.Black
+}
+
 fun createDynamicColorScheme(
     textColor: Color = Color(0xFFFFFFFF),
     backgroundColor: Color = RacingTftBackground,
@@ -32,54 +48,64 @@ fun createDynamicColorScheme(
     componentColor: Color = RacingTftSurface
 ): ColorScheme {
     val isLight = backgroundColor.luminance() > 0.5f
-    val onAccent = if (accentColor.luminance() > 0.5f) Color.Black else Color.White
-    val onComponent = if (componentColor.luminance() > 0.5f) Color.Black else textColor
+    val onAccent = bestReadableOnColor(accentColor, if (accentColor.luminance() > 0.5f) Color.Black else Color.White)
+    val onBackground = bestReadableOnColor(backgroundColor, textColor)
+    val onSurface = bestReadableOnColor(componentColor, textColor)
+
+    val derivedSurfaceVariant = lerp(componentColor, onSurface, if (isLight) 0.06f else 0.08f)
+    val onSurfaceVariant = lerp(derivedSurfaceVariant, onSurface, 0.72f)
+    val derivedPrimaryContainer = lerp(componentColor, accentColor, if (isLight) 0.16f else 0.22f)
+    val onPrimaryContainer = bestReadableOnColor(derivedPrimaryContainer, onSurface)
+    val derivedSecondary = lerp(accentColor, onSurface, 0.30f)
+    val onSecondary = bestReadableOnColor(derivedSecondary, onAccent)
+    val derivedSecondaryContainer = lerp(componentColor, derivedSecondary, 0.16f)
+    val onSecondaryContainer = bestReadableOnColor(derivedSecondaryContainer, onSurface)
 
     return if (isLight) {
         lightColorScheme(
             primary = accentColor,
             onPrimary = onAccent,
-            primaryContainer = componentColor,
-            onPrimaryContainer = onComponent,
-            secondary = accentColor,
-            onSecondary = onAccent,
-            secondaryContainer = componentColor,
-            onSecondaryContainer = onComponent,
-            tertiary = accentColor,
-            onTertiary = onAccent,
+            primaryContainer = derivedPrimaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = derivedSecondary,
+            onSecondary = onSecondary,
+            secondaryContainer = derivedSecondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = lerp(accentColor, RacingTftRed, 0.35f),
+            onTertiary = Color.White,
             error = RacingTftRed,
             onError = Color.White,
             background = backgroundColor,
-            onBackground = textColor,
+            onBackground = onBackground,
             surface = componentColor,
-            onSurface = textColor,
-            surfaceVariant = componentColor,
-            onSurfaceVariant = textColor.copy(alpha = 0.75f),
-            outline = accentColor.copy(alpha = 0.5f),
-            outlineVariant = accentColor.copy(alpha = 0.25f)
+            onSurface = onSurface,
+            surfaceVariant = derivedSurfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            outline = accentColor.copy(alpha = 0.55f),
+            outlineVariant = onSurface.copy(alpha = 0.16f)
         )
     } else {
         darkColorScheme(
             primary = accentColor,
             onPrimary = onAccent,
-            primaryContainer = componentColor,
-            onPrimaryContainer = onComponent,
-            secondary = accentColor,
-            onSecondary = onAccent,
-            secondaryContainer = componentColor,
-            onSecondaryContainer = onComponent,
-            tertiary = accentColor,
-            onTertiary = onAccent,
+            primaryContainer = derivedPrimaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = derivedSecondary,
+            onSecondary = onSecondary,
+            secondaryContainer = derivedSecondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = lerp(accentColor, RacingTftRed, 0.35f),
+            onTertiary = Color.White,
             error = RacingTftRed,
             onError = Color.White,
             background = backgroundColor,
-            onBackground = textColor,
+            onBackground = onBackground,
             surface = componentColor,
-            onSurface = textColor,
-            surfaceVariant = componentColor,
-            onSurfaceVariant = textColor.copy(alpha = 0.75f),
-            outline = accentColor.copy(alpha = 0.5f),
-            outlineVariant = accentColor.copy(alpha = 0.25f)
+            onSurface = onSurface,
+            surfaceVariant = derivedSurfaceVariant,
+            onSurfaceVariant = onSurfaceVariant,
+            outline = accentColor.copy(alpha = 0.55f),
+            outlineVariant = onSurface.copy(alpha = 0.18f)
         )
     }
 }
@@ -104,14 +130,15 @@ fun getCockpitThemePalette(
     accentColor: Color = RacingTftCyan,
     componentColor: Color = RacingTftSurface
 ): CockpitThemePalette {
+    val readableText = bestReadableOnColor(backgroundColor, textColor)
     return CockpitThemePalette(
         background = backgroundColor,
         surface = componentColor,
-        surfaceBorder = accentColor,
-        dialText = textColor,
+        surfaceBorder = lerp(accentColor, componentColor, 0.25f),
+        dialText = readableText,
         needle = accentColor,
         primaryAccent = accentColor,
-        secondaryAccent = accentColor,
+        secondaryAccent = lerp(accentColor, readableText, 0.35f),
         isLight = backgroundColor.luminance() > 0.5f
     )
 }

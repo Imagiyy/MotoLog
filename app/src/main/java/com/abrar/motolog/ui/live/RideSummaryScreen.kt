@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -66,6 +68,7 @@ import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 import com.abrar.motolog.shared.domain.model.RideStats
+import com.abrar.motolog.ui.theme.TABULAR_NUMERIC_FEATURE
 import kotlinx.coroutines.CancellationException
 import org.maplibre.compose.camera.CameraAnimation
 import org.maplibre.compose.camera.CameraPosition
@@ -89,21 +92,11 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
-// ============================================================
-// Signature Color Constants for Drive/Ride Summary
-// ============================================================
-private val SummaryElectricLime = Color(0xFFD4FF00)      // Signature neon yellow-lime accent
-private val SummaryDarkBg = Color(0xFF0C0E12)            // Deep AMOLED background
-private val SummaryCardBg = Color(0xFF14171E)            // Dark route preview surface
-private val SummaryCardBorder = Color(0xFF262C3A)        // Subtle card border
-private val SummaryMutedLabel = Color(0xFFA0A5B5)        // Muted gray labels
-private val SummaryHaloGlow = Color(0x55D4FF00)          // Soft glowing aura for end marker
-
 private const val EMPTY_GEOJSON = "{\"type\":\"FeatureCollection\",\"features\":[]}"
 
 /**
  * High-contrast, glanceable ride summary screen presented when a ride is completed.
- * Features a real dark vector map route preview card with neon route path, start & finish
+ * Features a themed vector map route preview card with start & finish
  * location tags, start-to-finish route title, and 3 glanceable telemetry metrics.
  */
 @Composable
@@ -115,14 +108,15 @@ fun RideSummaryView(
     mapStyleProvider: MapStyleProvider = remember { OpenFreeMapStyleProvider() },
     onViewDetails: () -> Unit = {}
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     BoxWithConstraints(
         modifier = modifier
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF141720),
-                        SummaryDarkBg,
-                        Color(0xFF07080A)
+                        colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        colorScheme.background,
+                        colorScheme.background
                     )
                 )
             )
@@ -302,6 +296,7 @@ private fun LandscapeRideSummaryContent(
 // ============================================================
 @Composable
 private fun SummaryHeader() {
+    val colorScheme = MaterialTheme.colorScheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -309,12 +304,12 @@ private fun SummaryHeader() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            // Stylized Road Ribbon Emblem matching Trip360 aesthetic
+            // Stylized Road Ribbon Emblem
             Canvas(modifier = Modifier.size(36.dp)) {
                 val strokeW = 3.dp.toPx()
                 // Outer circle border
                 drawCircle(
-                    color = Color.White,
+                    color = colorScheme.onBackground,
                     radius = size.minDimension / 2f - strokeW / 2f,
                     style = Stroke(width = strokeW)
                 )
@@ -329,7 +324,7 @@ private fun SummaryHeader() {
                 }
                 drawPath(
                     path = ribbonPath,
-                    color = SummaryElectricLime,
+                    color = colorScheme.primary,
                     style = Stroke(
                         width = 3.dp.toPx(),
                         cap = StrokeCap.Round,
@@ -342,7 +337,7 @@ private fun SummaryHeader() {
 
             Text(
                 text = "MotoLog",
-                color = Color.White,
+                color = colorScheme.onBackground,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-0.5).sp
@@ -353,7 +348,7 @@ private fun SummaryHeader() {
 
         Text(
             text = "RIDE SUMMARY",
-            color = SummaryElectricLime,
+            color = colorScheme.primary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 2.5.sp
@@ -373,12 +368,13 @@ private fun RideSummaryRouteCard(
     modifier: Modifier = Modifier
 ) {
     val isNativeSupported = remember { MapSupport.isNativeSupported }
+    val colorScheme = MaterialTheme.colorScheme
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(SummaryCardBg)
-            .border(1.dp, SummaryCardBorder, RoundedCornerShape(20.dp))
+            .background(colorScheme.surface)
+            .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(20.dp))
     ) {
         if (isNativeSupported && coordinates.size >= 2) {
             MapLibreRouteSummaryCard(
@@ -407,8 +403,10 @@ private fun MapLibreRouteSummaryCard(
     endLabel: String,
     mapStyleProvider: MapStyleProvider
 ) {
-    val styleUrl = remember(mapStyleProvider) {
-        mapStyleProvider.getStyleUrl(isDarkTheme = true)
+    val colorScheme = MaterialTheme.colorScheme
+    val isDarkSurface = colorScheme.background.luminance() < 0.5f
+    val styleUrl = remember(mapStyleProvider, isDarkSurface) {
+        mapStyleProvider.getStyleUrl(isDarkTheme = isDarkSurface)
     }
 
     val sanitizedCoords = remember(coordinates) {
@@ -458,24 +456,29 @@ private fun MapLibreRouteSummaryCard(
 
     var styleLoaded by remember { mutableStateOf(false) }
 
+    val routeAccent = colorScheme.primary
+    val routeHalo = routeAccent.copy(alpha = 0.35f)
+    val startInner = colorScheme.surface
+    val startRing = colorScheme.onSurface
+
     val mapState = rememberMapState(
         baseStyle = BaseStyle.Uri(styleUrl),
         initialCameraPosition = initialCameraPosition
     ) {
-        // 1. Neon glowing aura for route
+        // 1. Glowing aura for route
         if (sanitizedCoords.size >= 2) {
             val routeSource = rememberGeoJsonSource(GeoJsonData.JsonString(routeGeoJson))
             LineLayer(
                 id = "summary-route-glow",
                 source = routeSource,
-                color = const(Color(0x66D4FF00)),
+                color = const(routeHalo),
                 width = const(9.dp)
             )
-            // 2. High-contrast solid electric lime core line
+            // 2. High-contrast solid core line
             LineLayer(
                 id = "summary-route-core",
                 source = routeSource,
-                color = const(SummaryElectricLime),
+                color = const(routeAccent),
                 width = const(4.5.dp)
             )
         }
@@ -486,13 +489,13 @@ private fun MapLibreRouteSummaryCard(
             CircleLayer(
                 id = "summary-start-ring",
                 source = startSource,
-                color = const(Color.White),
+                color = const(startRing),
                 radius = const(6.5.dp)
             )
             CircleLayer(
                 id = "summary-start-inner",
                 source = startSource,
-                color = const(SummaryCardBg),
+                color = const(startInner),
                 radius = const(3.dp)
             )
         }
@@ -503,13 +506,13 @@ private fun MapLibreRouteSummaryCard(
             CircleLayer(
                 id = "summary-end-halo",
                 source = endSource,
-                color = const(Color(0x66D4FF00)),
+                color = const(routeHalo),
                 radius = const(14.dp)
             )
             CircleLayer(
                 id = "summary-end-core",
                 source = endSource,
-                color = const(SummaryElectricLime),
+                color = const(routeAccent),
                 radius = const(6.dp)
             )
         }
@@ -572,8 +575,8 @@ private fun MapLibreRouteSummaryCard(
         // Overlay Badge: Top Right "Inspect" pill
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xCC14171E),
-            border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+            color = colorScheme.surface.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(12.dp)
@@ -586,12 +589,12 @@ private fun MapLibreRouteSummaryCard(
                 Icon(
                     imageVector = Icons.Default.CropFree,
                     contentDescription = null,
-                    tint = SummaryElectricLime,
+                    tint = routeAccent,
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
                     text = "Tap to inspect",
-                    color = Color.White,
+                    color = colorScheme.onSurface,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -601,8 +604,8 @@ private fun MapLibreRouteSummaryCard(
         // Overlay Badge: Bottom Location Chip
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xDD14171E),
-            border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+            color = colorScheme.surface.copy(alpha = 0.90f),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(12.dp)
@@ -616,11 +619,11 @@ private fun MapLibreRouteSummaryCard(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
-                            .background(SummaryElectricLime, CircleShape)
+                            .background(routeAccent, CircleShape)
                     )
                     Text(
                         text = startLabel.ifBlank { "Round Trip" },
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -630,11 +633,11 @@ private fun MapLibreRouteSummaryCard(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
-                            .border(1.5.dp, Color.White, CircleShape)
+                            .border(1.5.dp, colorScheme.onSurface, CircleShape)
                     )
                     Text(
                         text = startLabel,
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -643,17 +646,17 @@ private fun MapLibreRouteSummaryCard(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
-                        tint = SummaryMutedLabel,
+                        tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(11.dp)
                     )
                     Box(
                         modifier = Modifier
                             .size(7.dp)
-                            .background(SummaryElectricLime, CircleShape)
+                            .background(routeAccent, CircleShape)
                     )
                     Text(
                         text = endLabel,
-                        color = SummaryElectricLime,
+                        color = routeAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -676,12 +679,18 @@ private fun FallbackRouteCardCanvas(
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val colorScheme = MaterialTheme.colorScheme
+    val routeAccent = colorScheme.primary
+    val haloGlow = routeAccent.copy(alpha = 0.28f)
+    val cardBg = colorScheme.surface
+    val cardFg = colorScheme.onSurface
+    val gridColor = cardFg.copy(alpha = 0.10f)
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val width = size.width
         val height = size.height
 
-        drawAbstractGridLines(width, height)
+        drawAbstractGridLines(width, height, gridColor)
 
         val padH = 48.dp.toPx()
         val padV = 44.dp.toPx()
@@ -790,7 +799,7 @@ private fun FallbackRouteCardCanvas(
         // Draw Ambient Glow
         drawPath(
             path = routePath,
-            color = Color(0x35D4FF00),
+            color = haloGlow,
             style = Stroke(
                 width = 8.dp.toPx(),
                 cap = StrokeCap.Round,
@@ -798,10 +807,10 @@ private fun FallbackRouteCardCanvas(
             )
         )
 
-        // Draw Neon Yellow-Lime Dashed Route Line
+        // Draw Primary Route Line
         drawPath(
             path = routePath,
-            color = SummaryElectricLime,
+            color = routeAccent,
             style = Stroke(
                 width = 3.5.dp.toPx(),
                 cap = StrokeCap.Round,
@@ -818,7 +827,7 @@ private fun FallbackRouteCardCanvas(
                 startLabel.trim().equals(endLabel.trim(), ignoreCase = true)
 
         val labelStyle = TextStyle(
-            color = Color.White,
+            color = cardFg,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.SansSerif
@@ -828,18 +837,18 @@ private fun FallbackRouteCardCanvas(
             val pinCenter = Offset((startPt.x + endPt.x) / 2f, (startPt.y + endPt.y) / 2f)
 
             drawCircle(
-                color = SummaryHaloGlow,
+                color = haloGlow,
                 radius = 16.dp.toPx(),
                 center = pinCenter
             )
             drawCircle(
-                color = Color.White,
+                color = cardFg,
                 radius = 8.dp.toPx(),
                 center = pinCenter,
                 style = Stroke(width = 2.5.dp.toPx())
             )
             drawCircle(
-                color = SummaryElectricLime,
+                color = routeAccent,
                 radius = 4.5.dp.toPx(),
                 center = pinCenter
             )
@@ -863,24 +872,24 @@ private fun FallbackRouteCardCanvas(
         } else {
             val ringRadius = 7.5.dp.toPx()
             drawCircle(
-                color = Color.White,
+                color = cardFg,
                 radius = ringRadius,
                 center = startPt,
                 style = Stroke(width = 2.5.dp.toPx())
             )
             drawCircle(
-                color = SummaryCardBg,
+                color = cardBg,
                 radius = ringRadius - 1.5.dp.toPx(),
                 center = startPt
             )
 
             drawCircle(
-                color = SummaryHaloGlow,
+                color = haloGlow,
                 radius = 16.dp.toPx(),
                 center = endPt
             )
             drawCircle(
-                color = SummaryElectricLime,
+                color = routeAccent,
                 radius = 6.5.dp.toPx(),
                 center = endPt
             )
@@ -974,8 +983,7 @@ private fun smoothPointsChaikin(points: List<Offset>, iterations: Int = 2): List
     return current
 }
 
-private fun DrawScope.drawAbstractGridLines(width: Float, height: Float) {
-    val gridColor = Color(0x18FFFFFF)
+private fun DrawScope.drawAbstractGridLines(width: Float, height: Float, gridColor: Color) {
     val gridStroke = 1.2.dp.toPx()
     val lines = listOf(
         Offset(0f, height * 0.32f) to Offset(width, height * 0.30f),
@@ -1029,7 +1037,7 @@ private fun SummaryRouteTitle(
 
     Text(
         text = titleText,
-        color = Color.White,
+        color = MaterialTheme.colorScheme.onBackground,
         fontSize = 25.sp,
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center,
@@ -1040,7 +1048,7 @@ private fun SummaryRouteTitle(
 }
 
 // ============================================================
-// 3-Column Metrics Row: Distance | Drive time | Avg speed
+// 3-Column Metrics Row: Distance | Moving time | Avg speed
 // ============================================================
 @Composable
 private fun SummaryMetricsRow(
@@ -1048,6 +1056,7 @@ private fun SummaryMetricsRow(
     useMetricUnits: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val totalKm = stats.totalDistanceMeters / 1000.0
     val displayDist = if (useMetricUnits) totalKm else totalKm * 0.621371
     val distUnit = if (useMetricUnits) "km" else "mi"
@@ -1065,6 +1074,7 @@ private fun SummaryMetricsRow(
     val hours = totalSec / 3600
     val minutes = (totalSec % 3600) / 60
     val seconds = totalSec % 60
+    val numberStyle = TextStyle(fontFeatureSettings = TABULAR_NUMERIC_FEATURE)
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -1082,16 +1092,17 @@ private fun SummaryMetricsRow(
             ) {
                 Text(
                     text = formattedDist,
-                    color = Color.White,
+                    color = colorScheme.onBackground,
                     fontSize = 35.sp,
                     lineHeight = 36.sp,
                     fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.SansSerif
+                    fontFamily = FontFamily.SansSerif,
+                    style = numberStyle
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = distUnit,
-                    color = Color.White,
+                    color = colorScheme.onBackground,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.SansSerif,
@@ -1100,9 +1111,9 @@ private fun SummaryMetricsRow(
             }
         }
 
-        // 2. Drive Time Column
+        // 2. Moving Time Column
         MetricColumn(
-            label = "Drive time",
+            label = "Moving time",
             modifier = Modifier.weight(1.1f)
         ) {
             Row(
@@ -1112,15 +1123,16 @@ private fun SummaryMetricsRow(
                 if (hours > 0) {
                     Text(
                         text = "$hours",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 35.sp,
                         lineHeight = 36.sp,
                         fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.SansSerif
+                        fontFamily = FontFamily.SansSerif,
+                        style = numberStyle
                     )
                     Text(
                         text = "h ",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.SansSerif,
@@ -1128,15 +1140,16 @@ private fun SummaryMetricsRow(
                     )
                     Text(
                         text = "$minutes",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 35.sp,
                         lineHeight = 36.sp,
                         fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.SansSerif
+                        fontFamily = FontFamily.SansSerif,
+                        style = numberStyle
                     )
                     Text(
                         text = "m",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.SansSerif,
@@ -1145,15 +1158,16 @@ private fun SummaryMetricsRow(
                 } else {
                     Text(
                         text = "$minutes",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 35.sp,
                         lineHeight = 36.sp,
                         fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.SansSerif
+                        fontFamily = FontFamily.SansSerif,
+                        style = numberStyle
                     )
                     Text(
                         text = "m ",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.SansSerif,
@@ -1161,15 +1175,16 @@ private fun SummaryMetricsRow(
                     )
                     Text(
                         text = "$seconds",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 35.sp,
                         lineHeight = 36.sp,
                         fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.SansSerif
+                        fontFamily = FontFamily.SansSerif,
+                        style = numberStyle
                     )
                     Text(
                         text = "s",
-                        color = Color.White,
+                        color = colorScheme.onBackground,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.SansSerif,
@@ -1196,16 +1211,17 @@ private fun SummaryMetricsRow(
             ) {
                 Text(
                     text = avgSpeedFormatted,
-                    color = Color.White,
+                    color = colorScheme.onBackground,
                     fontSize = 35.sp,
                     lineHeight = 36.sp,
                     fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.SansSerif
+                    fontFamily = FontFamily.SansSerif,
+                    style = numberStyle
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = speedUnit,
-                    color = Color.White,
+                    color = colorScheme.onBackground,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.SansSerif,
@@ -1228,7 +1244,7 @@ private fun MetricColumn(
     ) {
         Text(
             text = label,
-            color = SummaryMutedLabel,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
@@ -1247,6 +1263,7 @@ private fun SummaryActionButtons(
     onViewDetails: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1259,8 +1276,8 @@ private fun SummaryActionButtons(
                 .height(56.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = SummaryElectricLime,
-                contentColor = Color.Black
+                containerColor = colorScheme.primary,
+                contentColor = colorScheme.onPrimary
             )
         ) {
             Icon(
@@ -1271,7 +1288,7 @@ private fun SummaryActionButtons(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "START NEW RIDE",
-                color = Color.Black,
+                color = colorScheme.onPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 1.sp
@@ -1283,24 +1300,24 @@ private fun SummaryActionButtons(
                 onClick = onViewDetails,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(52.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color(0xFF141720),
-                    contentColor = Color.White
+                    containerColor = colorScheme.surface,
+                    contentColor = colorScheme.onSurface
                 ),
-                border = BorderStroke(1.dp, Color(0xFF262C3A))
+                border = BorderStroke(1.dp, colorScheme.outlineVariant)
             ) {
                 Icon(
                     imageVector = Icons.Default.Assessment,
                     contentDescription = null,
-                    tint = SummaryMutedLabel,
+                    tint = colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "VIEW FULL DETAILS & EXPORT",
-                    color = Color.White,
+                    color = colorScheme.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.5.sp

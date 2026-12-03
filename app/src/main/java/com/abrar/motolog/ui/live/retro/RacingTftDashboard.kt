@@ -979,7 +979,7 @@ private fun TftPortraitView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .border(1.dp, customColors.accentColor.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                         .clickable { onSwitchToMap() },
                     color = customColors.componentColor.copy(alpha = 0.9f)
                 ) {
@@ -990,13 +990,13 @@ private fun TftPortraitView(
                     ) {
                         ManeuverIcon(
                             maneuverType = navState.currentInstruction?.maneuverType ?: ManeuverType.CONTINUE,
-                            tint = Color(0xFF00E5FF),
+                            tint = customColors.accentColor,
                             modifier = Modifier.size(18.dp)
                         )
                         val distFormatted = CockpitUtils.formatDistance(navState.distanceToNextManeuverMeters, isMetric)
                         Text(
                             text = distFormatted,
-                            color = Color.White,
+                            color = customColors.textColor,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace
@@ -1012,9 +1012,9 @@ private fun TftPortraitView(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "MAP ➔",
-                            color = Color(0xFF00E5FF),
-                            fontSize = 10.sp,
+                            text = "MAP",
+                            color = customColors.accentColor,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
