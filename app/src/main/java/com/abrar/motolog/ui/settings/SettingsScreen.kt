@@ -2,6 +2,7 @@ package com.abrar.motolog.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,16 +32,20 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Brightness4
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PauseCircleOutline
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
@@ -85,6 +91,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +111,15 @@ import java.util.Date
 import java.util.Locale
 
 const val PRIVACY_POLICY_URL = "https://github.com/abrar/motolog/blob/main/docs/play-store/PRIVACY_POLICY.md"
+
+private enum class SettingsCategory(val title: String) {
+    UNITS("Units & Regional"),
+    TRACKING("Tracking, GPS & Alerts"),
+    DISPLAY("Display & Theme"),
+    NAVIGATION("Navigation & Routing"),
+    DATA("Data Ownership & Backup"),
+    ABOUT("About & Compliance")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,6 +144,18 @@ fun SettingsScreen(
     val thermalEcoMode by viewModel.thermalEcoMode.collectAsStateWithLifecycle()
     val activeBikes by viewModel.activeBikes.collectAsStateWithLifecycle()
     val gpxImportAddToOdoDefault by viewModel.gpxImportAddToOdoDefault.collectAsStateWithLifecycle()
+    val routingMode by viewModel.routingMode.collectAsStateWithLifecycle()
+    val routingApiKey by viewModel.routingApiKey.collectAsStateWithLifecycle()
+    val routingSelfHostedUrl by viewModel.routingSelfHostedUrl.collectAsStateWithLifecycle()
+    val nearbySearchEnabled by viewModel.nearbySearchEnabled.collectAsStateWithLifecycle()
+    val initialSearchRadiusKm by viewModel.initialSearchRadiusKm.collectAsStateWithLifecycle()
+    val globalSearchFallback by viewModel.globalSearchFallback.collectAsStateWithLifecycle()
+    val routingAvoidTolls by viewModel.routingAvoidTolls.collectAsStateWithLifecycle()
+    val routingAvoidFerries by viewModel.routingAvoidFerries.collectAsStateWithLifecycle()
+    val routingAvoidHighways by viewModel.routingAvoidHighways.collectAsStateWithLifecycle()
+    val routingAvoidUnpaved by viewModel.routingAvoidUnpaved.collectAsStateWithLifecycle()
+    val routingAutoRerouteEnabled by viewModel.routingAutoRerouteEnabled.collectAsStateWithLifecycle()
+    val navigationFeatureEnabled by viewModel.navigationFeatureEnabled.collectAsStateWithLifecycle()
 
     val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
     val pendingRestore by viewModel.pendingRestoreManifest.collectAsStateWithLifecycle()
@@ -135,6 +163,16 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var showLicensesScreen by remember { mutableStateOf(false) }
+    var activeCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    val scrollState = rememberScrollState()
+
+    BackHandler(enabled = activeCategory != null && !showLicensesScreen) {
+        activeCategory = null
+    }
+
+    LaunchedEffect(activeCategory) {
+        scrollState.scrollTo(0)
+    }
 
     if (showLicensesScreen) {
         LicensesScreen(onNavigateBack = { showLicensesScreen = false })
@@ -189,13 +227,21 @@ fun SettingsScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Settings",
+                        text = activeCategory?.title ?: "Settings",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            if (activeCategory != null) {
+                                activeCategory = null
+                            } else {
+                                onNavigateBack()
+                            }
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Navigate back"
@@ -213,15 +259,56 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            when (activeCategory) {
+                null -> {
+                    SettingsCategoryCard(
+                        icon = Icons.Default.Straighten,
+                        title = SettingsCategory.UNITS.title,
+                        summary = "${if (useMetricUnits) "Metric (km, km/h)" else "Imperial (mi, mph)"} • ${fuelUnit.displayName} • $currencySymbol",
+                        onClick = { activeCategory = SettingsCategory.UNITS }
+                    )
+                    SettingsCategoryCard(
+                        icon = Icons.Default.GpsFixed,
+                        title = SettingsCategory.TRACKING.title,
+                        summary = "${trackingMode.displayName} • Auto-Pause ${if (autoPauseEnabled) "ON" else "OFF"} • Speed Alert ${if (speedAlertEnabled) "ON" else "OFF"}",
+                        onClick = { activeCategory = SettingsCategory.TRACKING }
+                    )
+                    SettingsCategoryCard(
+                        icon = Icons.Default.Palette,
+                        title = SettingsCategory.DISPLAY.title,
+                        summary = "Keep Screen ${if (keepScreenOn) "Awake" else "Auto"} • Thermal Saver ${if (thermalEcoMode) "ON" else "OFF"} • Custom Theme",
+                        onClick = { activeCategory = SettingsCategory.DISPLAY }
+                    )
+                    SettingsCategoryCard(
+                        icon = Icons.Default.Navigation,
+                        title = SettingsCategory.NAVIGATION.title,
+                        summary = if (navigationFeatureEnabled) {
+                            "${routingMode.displayName} • Auto-Reroute ${if (routingAutoRerouteEnabled) "ON" else "OFF"}"
+                        } else {
+                            "Navigation subsystem disabled"
+                        },
+                        onClick = { activeCategory = SettingsCategory.NAVIGATION }
+                    )
+                    SettingsCategoryCard(
+                        icon = Icons.Default.Save,
+                        title = SettingsCategory.DATA.title,
+                        summary = "Export GPX/CSV • Import GPX • Local Backup & Restore",
+                        onClick = { activeCategory = SettingsCategory.DATA }
+                    )
+                    SettingsCategoryCard(
+                        icon = Icons.Default.Info,
+                        title = SettingsCategory.ABOUT.title,
+                        summary = "Version, safety disclaimer, privacy policy & licenses",
+                        onClick = { activeCategory = SettingsCategory.ABOUT }
+                    )
+                }
 
-            // ============================================================
-            // 1. UNITS & REGIONAL
-            // ============================================================
-            SettingsSectionHeader(title = "UNITS & REGIONAL")
+                SettingsCategory.UNITS -> {
+                    SettingsSectionHeader(title = "UNITS & REGIONAL")
 
             // Distance & Speed Units
             Card(
@@ -354,10 +441,10 @@ fun SettingsScreen(
                 }
             }
 
-            // ============================================================
-            // 2. TRACKING MODE & GPS
-            // ============================================================
-            SettingsSectionHeader(title = "TRACKING & GPS")
+                }
+
+                SettingsCategory.TRACKING -> {
+                    SettingsSectionHeader(title = "TRACKING & GPS")
 
             // Tracking Mode (Accuracy vs Battery)
             Card(
@@ -610,10 +697,10 @@ fun SettingsScreen(
                 }
             }
 
-            // ============================================================
-            // 4. DISPLAY & THEME
-            // ============================================================
-            SettingsSectionHeader(title = "DISPLAY & THEME")
+                }
+
+                SettingsCategory.DISPLAY -> {
+                    SettingsSectionHeader(title = "DISPLAY & THEME")
 
             // Keep Screen On Card
             Card(
@@ -719,25 +806,12 @@ fun SettingsScreen(
                 onResetDefaults = { viewModel.resetDashboardColors() }
             )
 
-            // ============================================================
-            // 5. NAVIGATION & ROUTING
-            // ============================================================
-            SettingsSectionHeader(title = "NAVIGATION & ROUTING")
+                }
 
-            val routingMode by viewModel.routingMode.collectAsStateWithLifecycle()
-            val routingApiKey by viewModel.routingApiKey.collectAsStateWithLifecycle()
-            val routingSelfHostedUrl by viewModel.routingSelfHostedUrl.collectAsStateWithLifecycle()
-            val nearbySearchEnabled by viewModel.nearbySearchEnabled.collectAsStateWithLifecycle()
-            val initialSearchRadiusKm by viewModel.initialSearchRadiusKm.collectAsStateWithLifecycle()
-            val globalSearchFallback by viewModel.globalSearchFallback.collectAsStateWithLifecycle()
-            val routingAvoidTolls by viewModel.routingAvoidTolls.collectAsStateWithLifecycle()
-            val routingAvoidFerries by viewModel.routingAvoidFerries.collectAsStateWithLifecycle()
-            val routingAvoidHighways by viewModel.routingAvoidHighways.collectAsStateWithLifecycle()
-            val routingAvoidUnpaved by viewModel.routingAvoidUnpaved.collectAsStateWithLifecycle()
-            val routingAutoRerouteEnabled by viewModel.routingAutoRerouteEnabled.collectAsStateWithLifecycle()
-            val navigationFeatureEnabled by viewModel.navigationFeatureEnabled.collectAsStateWithLifecycle()
+                SettingsCategory.NAVIGATION -> {
+                    SettingsSectionHeader(title = "NAVIGATION & ROUTING")
 
-            Card(
+                    Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             ) {
@@ -1008,10 +1082,10 @@ fun SettingsScreen(
                 }
             }
 
-            // ============================================================
-            // 6. DATA OWNERSHIP & BACKUP
-            // ============================================================
-            SettingsSectionHeader(title = "DATA OWNERSHIP & BACKUP")
+                }
+
+                SettingsCategory.DATA -> {
+                    SettingsSectionHeader(title = "DATA OWNERSHIP & BACKUP")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -1130,10 +1204,10 @@ fun SettingsScreen(
                 }
             }
 
-            // ============================================================
-            // 6. ABOUT & COMPLIANCE
-            // ============================================================
-            SettingsSectionHeader(title = "ABOUT & COMPLIANCE")
+                }
+
+                SettingsCategory.ABOUT -> {
+                    SettingsSectionHeader(title = "ABOUT & COMPLIANCE")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -1226,6 +1300,8 @@ fun SettingsScreen(
                     ) {
                         Text("Open Source Licenses")
                     }
+                }
+            }
                 }
             }
 
@@ -1487,6 +1563,54 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsCategoryCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    summary: String,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
@@ -1509,7 +1633,7 @@ private fun SelectablePill(
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
-            .height(44.dp)
+            .height(48.dp)
             .clickable(onClick = onClick)
     ) {
         Row(

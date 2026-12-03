@@ -2,6 +2,7 @@ package com.abrar.motolog.ui.history
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,24 +11,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TwoWheeler
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -41,11 +53,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +68,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.shared.domain.util.RideNameGenerator
+import com.abrar.motolog.ui.theme.JewelAmber
 import com.abrar.motolog.ui.util.FormatUtils
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Ride history screen showing list of completed and recovered rides.
@@ -92,6 +109,12 @@ fun HistoryScreen(
     }
 
     val useMetricUnits by viewModel.useMetricUnits.collectAsStateWithLifecycle()
+
+    var ridePendingConfirmation by remember { mutableStateOf<RideEntity?>(null) }
+    val bikeNamesById = remember(uiState.bikes) {
+        uiState.bikes.associate { it.id to it.name }
+    }
+    val monthFormatter = remember { SimpleDateFormat("MMMM yyyy", Locale.US) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -130,6 +153,15 @@ fun HistoryScreen(
                     EmptyHistoryView()
                 }
                 else -> {
+                    val visibleRides = uiState.filteredRides
+                    val groupedRides = remember(visibleRides, uiState.sortOption) {
+                        if (uiState.sortOption == HistorySortOption.RECENT) {
+                            visibleRides.groupBy { monthFormatter.format(Date(it.startTime)) }
+                        } else {
+                            mapOf("" to visibleRides)
+                        }
+                    }
+
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -140,21 +172,117 @@ fun HistoryScreen(
 
                         item {
                             RiderStatsOverviewCard(
-                                rides = uiState.rides,
+                                rides = visibleRides,
                                 useMetricUnits = useMetricUnits
                             )
                         }
 
-                        items(
-                            items = uiState.rides,
-                            key = { it.id }
-                        ) { ride ->
-                            RideCard(
-                                ride = ride,
-                                useMetricUnits = useMetricUnits,
-                                onClick = { onNavigateToRideDetail(ride.id) },
-                                onDeleteClick = { viewModel.deleteRide(ride) }
-                            )
+                        // Search Bar + Bike & Sort Filters
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = uiState.searchQuery,
+                                    onValueChange = viewModel::onSearchQueryChanged,
+                                    placeholder = { Text("Search rides or bike...") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Search, contentDescription = null)
+                                    },
+                                    trailingIcon = {
+                                        if (uiState.searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                if (uiState.bikes.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = uiState.selectedBikeId == null,
+                                            onClick = { viewModel.onSelectBikeFilter(null) },
+                                            label = { Text("All Bikes") }
+                                        )
+                                        uiState.bikes.forEach { bike ->
+                                            FilterChip(
+                                                selected = uiState.selectedBikeId == bike.id,
+                                                onClick = { viewModel.onSelectBikeFilter(bike.id) },
+                                                label = { Text(bike.name) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Sort:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    HistorySortOption.entries.forEach { option ->
+                                        FilterChip(
+                                            selected = uiState.sortOption == option,
+                                            onClick = { viewModel.onSelectSortOption(option) },
+                                            label = { Text(option.label) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (visibleRides.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "No rides match the current filter.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 24.dp)
+                                )
+                            }
+                        } else {
+                            groupedRides.forEach { (monthHeader, monthRides) ->
+                                if (monthHeader.isNotEmpty()) {
+                                    item(key = "header_$monthHeader") {
+                                        Text(
+                                            text = monthHeader.uppercase(Locale.US),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                items(
+                                    items = monthRides,
+                                    key = { it.id }
+                                ) { ride ->
+                                    RideCard(
+                                        ride = ride,
+                                        bikeName = ride.bikeId?.let { bikeNamesById[it] },
+                                        useMetricUnits = useMetricUnits,
+                                        onClick = { onNavigateToRideDetail(ride.id) },
+                                        onRequestDelete = { ridePendingConfirmation = ride }
+                                    )
+                                }
+                            }
                         }
 
                         if (uiState.canLoadMore) {
@@ -179,19 +307,51 @@ fun HistoryScreen(
             }
         }
     }
+
+    ridePendingConfirmation?.let { rideToDelete ->
+        val rideLabel = rideToDelete.name.ifBlank {
+            RideNameGenerator.defaultNameForTimestamp(rideToDelete.startTime)
+        }
+        AlertDialog(
+            onDismissRequest = { ridePendingConfirmation = null },
+            title = { Text("Delete Ride?") },
+            text = { Text("Remove \"$rideLabel\" from your ride history?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteRide(rideToDelete)
+                        ridePendingConfirmation = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { ridePendingConfirmation = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun RideCard(
     ride: RideEntity,
+    bikeName: String? = null,
     useMetricUnits: Boolean = true,
     onClick: () -> Unit,
-    onDeleteClick: () -> Unit,
+    onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val displayName = ride.name.ifBlank {
         RideNameGenerator.defaultNameForTimestamp(ride.startTime)
     }
+    var menuExpanded by remember { mutableStateOf(false) }
 
     Card(
         modifier = modifier
@@ -208,7 +368,7 @@ private fun RideCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Header: Name, optional Recovered badge, Delete button
+            // Header: Name, optional Bike / Recovered badge, Overflow menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -235,22 +395,52 @@ private fun RideCard(
 
                     Spacer(modifier = Modifier.height(2.dp))
 
+                    val subtitle = if (!bikeName.isNullOrBlank()) {
+                        "${FormatUtils.formatDateTime(ride.startTime)} • $bikeName"
+                    } else {
+                        FormatUtils.formatDateTime(ride.startTime)
+                    }
                     Text(
-                        text = FormatUtils.formatDateTime(ride.startTime),
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Delete ride",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Ride actions",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Open Details") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete Ride") },
+                            leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onRequestDelete()
+                            }
+                        )
+                    }
                 }
 
                 Icon(
@@ -337,8 +527,8 @@ private fun MetricColumn(
 @Composable
 private fun RecoveredBadge() {
     Surface(
-        color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-        contentColor = Color(0xFFF59E0B),
+        color = JewelAmber.copy(alpha = 0.2f),
+        contentColor = JewelAmber,
         shape = RoundedCornerShape(4.dp)
     ) {
         Text(

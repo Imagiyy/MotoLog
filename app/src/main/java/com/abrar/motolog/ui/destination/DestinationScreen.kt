@@ -255,37 +255,26 @@ private fun DestinationPortraitLayout(
             onToggleMapPinMode = { onToggleMapPinMode(!uiState.isMapPinMode) }
         )
 
-        // API Key prompt banner
-        if (uiState.isApiKeyMissing || showApiKeyInput) {
-            ApiKeyPromptCard(
-                palette = palette,
-                onSaveKey = { key ->
-                    onSaveApiKey(key)
-                    showApiKeyInput = false
-                },
-                onSwitchToKeylessMode = {
-                    onSwitchToKeylessMode()
-                    showApiKeyInput = false
-                },
-                onDismiss = { showApiKeyInput = false },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            )
-        }
-
-        // Error message banner
-        if (uiState.errorMessage != null && !uiState.isApiKeyMissing) {
-            ErrorMessageCard(
-                message = uiState.errorMessage,
-                palette = palette,
-                onConfigureApiKey = { showApiKeyInput = true },
-                onSwitchToKeylessMode = onSwitchToKeylessMode,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-            )
-        }
+        // Compact Routing Setup / Error Banner (keeps search viewport clear)
+        DestinationSetupAndErrorBanner(
+            isApiKeyMissing = uiState.isApiKeyMissing,
+            showApiKeyInput = showApiKeyInput,
+            errorMessage = uiState.errorMessage,
+            palette = palette,
+            onExpandApiKeyInput = { showApiKeyInput = true },
+            onSaveApiKey = { key ->
+                onSaveApiKey(key)
+                showApiKeyInput = false
+            },
+            onSwitchToKeylessMode = {
+                onSwitchToKeylessMode()
+                showApiKeyInput = false
+            },
+            onDismissApiKeyInput = { showApiKeyInput = false },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+        )
 
         when {
             // MAP PIN SELECTION MODE
@@ -583,37 +572,26 @@ private fun DestinationLandscapeLayout(
                 onToggleMapPinMode = { onToggleMapPinMode(!uiState.isMapPinMode) }
             )
 
-            // API Key prompt banner
-            if (uiState.isApiKeyMissing || showApiKeyInput) {
-                ApiKeyPromptCard(
-                    palette = palette,
-                    onSaveKey = { key ->
-                        onSaveApiKey(key)
-                        showApiKeyInput = false
-                    },
-                    onSwitchToKeylessMode = {
-                        onSwitchToKeylessMode()
-                        showApiKeyInput = false
-                    },
-                    onDismiss = { showApiKeyInput = false },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                )
-            }
-
-            // Error message banner
-            if (uiState.errorMessage != null && !uiState.isApiKeyMissing) {
-                ErrorMessageCard(
-                    message = uiState.errorMessage,
-                    palette = palette,
-                    onConfigureApiKey = { showApiKeyInput = true },
-                    onSwitchToKeylessMode = onSwitchToKeylessMode,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                )
-            }
+            // Compact Routing Setup / Error Banner (keeps search viewport clear)
+            DestinationSetupAndErrorBanner(
+                isApiKeyMissing = uiState.isApiKeyMissing,
+                showApiKeyInput = showApiKeyInput,
+                errorMessage = uiState.errorMessage,
+                palette = palette,
+                onExpandApiKeyInput = { showApiKeyInput = true },
+                onSaveApiKey = { key ->
+                    onSaveApiKey(key)
+                    showApiKeyInput = false
+                },
+                onSwitchToKeylessMode = {
+                    onSwitchToKeylessMode()
+                    showApiKeyInput = false
+                },
+                onDismissApiKeyInput = { showApiKeyInput = false },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+            )
 
             Spacer(Modifier.height(8.dp))
 
@@ -1577,6 +1555,83 @@ private fun FloatingMapControlButton(
                 contentDescription = contentDescription,
                 tint = palette.primaryAccent,
                 modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DestinationSetupAndErrorBanner(
+    isApiKeyMissing: Boolean,
+    showApiKeyInput: Boolean,
+    errorMessage: String?,
+    palette: CockpitThemePalette,
+    onExpandApiKeyInput: () -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onSwitchToKeylessMode: () -> Unit,
+    onDismissApiKeyInput: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when {
+        showApiKeyInput -> {
+            ApiKeyPromptCard(
+                palette = palette,
+                onSaveKey = onSaveApiKey,
+                onSwitchToKeylessMode = onSwitchToKeylessMode,
+                onDismiss = onDismissApiKeyInput,
+                modifier = modifier
+            )
+        }
+        isApiKeyMissing -> {
+            Surface(
+                modifier = modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(1.dp, Color(0xFFFF9100).copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onExpandApiKeyInput),
+                color = palette.surface
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = null,
+                            tint = Color(0xFFFF9100),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Routing API key not set",
+                            color = palette.dialText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = "SETUP",
+                        color = palette.primaryAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+        errorMessage != null -> {
+            ErrorMessageCard(
+                message = errorMessage,
+                palette = palette,
+                onConfigureApiKey = onExpandApiKeyInput,
+                onSwitchToKeylessMode = onSwitchToKeylessMode,
+                modifier = modifier
             )
         }
     }

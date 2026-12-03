@@ -164,4 +164,62 @@ class HistoryViewModelTest {
         assertEquals(205, viewModel.uiState.value.rides.size)
         assertTrue(!viewModel.uiState.value.canLoadMore)
     }
+
+    @Test
+    fun searchFilterAndSort_updatesFilteredRidesCorrectly() = runTest(testDispatcher) {
+        val ride1 = RideEntity(
+            id = 1L,
+            bikeId = 10L,
+            name = "Canyon Dawn",
+            startTime = 1_000L,
+            distanceMeters = 50_000.0,
+            movingTimeMs = 2_400_000L,
+            maxSpeedMs = 30.0,
+            status = RideStatus.COMPLETED
+        )
+        val ride2 = RideEntity(
+            id = 2L,
+            bikeId = 20L,
+            name = "City Commute",
+            startTime = 3_000L,
+            distanceMeters = 12_000.0,
+            movingTimeMs = 1_200_000L,
+            maxSpeedMs = 18.0,
+            status = RideStatus.COMPLETED
+        )
+        val ride3 = RideEntity(
+            id = 3L,
+            bikeId = 10L,
+            name = "Highway Sprint",
+            startTime = 2_000L,
+            distanceMeters = 80_000.0,
+            movingTimeMs = 3_000_000L,
+            maxSpeedMs = 40.0,
+            status = RideStatus.COMPLETED
+        )
+
+        fakeRepository.seedRides(listOf(ride1, ride2, ride3))
+        viewModel = HistoryViewModel(fakeRepository, settingsRepository)
+        advanceUntilIdle()
+
+        // Default RECENT order: ride2 (3000), ride3 (2000), ride1 (1000)
+        assertEquals(listOf(2L, 3L, 1L), viewModel.uiState.value.filteredRides.map { it.id })
+
+        // Sort LONGEST: ride3 (80km), ride1 (50km), ride2 (12km)
+        viewModel.onSelectSortOption(HistorySortOption.LONGEST)
+        assertEquals(listOf(3L, 1L, 2L), viewModel.uiState.value.filteredRides.map { it.id })
+
+        // Bike filter (bikeId = 10L): ride3, ride1
+        viewModel.onSelectBikeFilter(10L)
+        assertEquals(listOf(3L, 1L), viewModel.uiState.value.filteredRides.map { it.id })
+
+        // Search query narrows further
+        viewModel.onSearchQueryChanged("canyon")
+        assertEquals(listOf(1L), viewModel.uiState.value.filteredRides.map { it.id })
+
+        // Clearing search & tapping same bike toggles filter off
+        viewModel.onSearchQueryChanged("")
+        viewModel.onSelectBikeFilter(10L)
+        assertEquals(3, viewModel.uiState.value.filteredRides.size)
+    }
 }

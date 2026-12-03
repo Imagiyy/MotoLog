@@ -1,6 +1,7 @@
 package com.abrar.motolog.ui.garage.detail
 
 import com.abrar.motolog.domain.engine.toEntity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Speed
@@ -155,7 +158,9 @@ fun BikeDetailScreen(
                 }
                 else -> {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Top Odometer & Overview card
+                        var isOdometerExpanded by rememberSaveable { mutableStateOf(true) }
+
+                        // Collapsible Top Odometer & Overview card so logs get full viewport height
                         OdometerHeaderCard(
                             currentOdometerKm = uiState.currentOdometerKm,
                             makeModel = bike.makeModel,
@@ -165,9 +170,11 @@ fun BikeDetailScreen(
                             unloggedDistanceKm = bike.odometerOffsetKm,
                             useMetricUnits = uiState.useMetricUnits,
                             isCurrentBike = uiState.isCurrentBike,
+                            isExpanded = isOdometerExpanded,
+                            onToggleExpanded = { isOdometerExpanded = !isOdometerExpanded },
                             onToggleActive = { viewModel.toggleActiveBike() },
                             onAdjustOdometer = { viewModel.openSetOdometerDialog() },
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                         )
 
                         // Tabs: Fuel Log vs Maintenance (Fuel Log first)
@@ -398,6 +405,8 @@ private fun OdometerHeaderCard(
     unloggedDistanceKm: Double = 0.0,
     useMetricUnits: Boolean,
     isCurrentBike: Boolean = false,
+    isExpanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {},
     onToggleActive: () -> Unit = {},
     onAdjustOdometer: () -> Unit,
     modifier: Modifier = Modifier
@@ -407,13 +416,15 @@ private fun OdometerHeaderCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpanded),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "CURRENT ODOMETER",
                         style = MaterialTheme.typography.labelSmall,
@@ -423,83 +434,95 @@ private fun OdometerHeaderCard(
                     val unitStr = UnitConverter.distanceUnit(useMetricUnits)
                     Text(
                         text = String.format(Locale.US, "%,.1f %s", userOdo, unitStr),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = if (isExpanded) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
 
-                OutlinedButton(onClick = onAdjustOdometer) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Calibrate")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = if (makeModel.isNotBlank()) makeModel else "MotoLog Registered",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (registrationNumber.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        RegistrationPlateBadge(registrationNumber = registrationNumber)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = onAdjustOdometer) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Calibrate")
+                    }
+                    IconButton(onClick = onToggleExpanded) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isExpanded) "Collapse overview" else "Expand overview"
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                val userRidesDist = UnitConverter.kmToUserDistance(ridesDistanceKm, useMetricUnits)
-                val userUnloggedDist = UnitConverter.kmToUserDistance(unloggedDistanceKm, useMetricUnits)
-                val unitStr = UnitConverter.distanceUnit(useMetricUnits)
-                val ridesSummary = if (userUnloggedDist > 0.05) {
-                    "$ridesCount rides (${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr logged • +${String.format(Locale.US, "%.1f", userUnloggedDist)} $unitStr unlogged)"
-                } else {
-                    "$ridesCount rides (${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr in app)"
-                }
-                Text(
-                    text = ridesSummary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
             }
 
-            if (isCurrentBike) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.clickable(onClick = onToggleActive)
-                ) {
+            AnimatedVisibility(visible = isExpanded) {
+                Column {
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = if (makeModel.isNotBlank()) makeModel else "MotoLog Registered",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (registrationNumber.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                RegistrationPlateBadge(registrationNumber = registrationNumber)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val userRidesDist = UnitConverter.kmToUserDistance(ridesDistanceKm, useMetricUnits)
+                        val userUnloggedDist = UnitConverter.kmToUserDistance(unloggedDistanceKm, useMetricUnits)
+                        val unitStr = UnitConverter.distanceUnit(useMetricUnits)
+                        val ridesSummary = if (userUnloggedDist > 0.05) {
+                            "$ridesCount rides (${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr logged • +${String.format(Locale.US, "%.1f", userUnloggedDist)} $unitStr unlogged)"
+                        } else {
+                            "$ridesCount rides (${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr in app)"
+                        }
                         Text(
-                            text = "ACTIVE BIKE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold
+                            text = ridesSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Remove as active bike",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(12.dp)
-                        )
+                    }
+
+                    if (isCurrentBike) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable(onClick = onToggleActive)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "ACTIVE BIKE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Remove as active bike",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

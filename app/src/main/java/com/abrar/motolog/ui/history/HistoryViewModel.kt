@@ -2,9 +2,12 @@ package com.abrar.motolog.ui.history
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.data.local.entity.RideEntity
+import com.abrar.motolog.domain.repository.GarageRepository
 import com.abrar.motolog.domain.repository.RideRepository
 import com.abrar.motolog.data.settings.SettingsRepository
+import com.abrar.motolog.shared.domain.util.RideNameGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +33,8 @@ import javax.inject.Inject
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     private val rideRepository: RideRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val garageRepository: GarageRepository? = null
 ) : ViewModel() {
 
     private companion object {
@@ -51,6 +55,25 @@ class HistoryViewModel @Inject constructor(
     private val pageLimitFlow = MutableStateFlow(PAGE_SIZE)
 
     init {
+        garageRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.activeBikes.collect { bikes ->
+                    _uiState.update { current ->
+                        current.copy(
+                            bikes = bikes,
+                            filteredRides = computeFilteredRides(
+                                rides = current.rides,
+                                bikes = bikes,
+                                searchQuery = current.searchQuery,
+                                selectedBikeId = current.selectedBikeId,
+                                sortOption = current.sortOption
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
         viewModelScope.launch {
             pageLimitFlow.flatMapLatest { limit ->
                 rideRepository.getFinishedRidesPage(offset = 0, limit = limit + 1)
@@ -59,16 +82,100 @@ class HistoryViewModel @Inject constructor(
                 val hasMore = rows.size > limit
                 val visibleRides = if (hasMore) rows.take(limit) else rows
                 val pendingId = _recentlyDeletedRide.value?.id
+                val activeList = if (pendingId != null) visibleRides.filterNot { r -> r.id == pendingId } else visibleRides
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        rides = if (pendingId != null) visibleRides.filterNot { r -> r.id == pendingId } else visibleRides,
+                        rides = activeList,
+                        filteredRides = computeFilteredRides(
+                            rides = activeList,
+                            bikes = it.bikes,
+                            searchQuery = it.searchQuery,
+                            selectedBikeId = it.selectedBikeId,
+                            sortOption = it.sortOption
+                        ),
                         canLoadMore = hasMore,
                         isLoadingMore = false,
                         recentlyDeletedRide = _recentlyDeletedRide.value
                     )
                 }
             }
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        _uiState.update { current ->
+            current.copy(
+                searchQuery = query,
+                filteredRides = computeFilteredRides(
+                    rides = current.rides,
+                    bikes = current.bikes,
+                    searchQuery = query,
+                    selectedBikeId = current.selectedBikeId,
+                    sortOption = current.sortOption
+                )
+            )
+        }
+    }
+
+    fun onSelectBikeFilter(bikeId: Long?) {
+        _uiState.update { current ->
+            val nextBikeId = if (current.selectedBikeId == bikeId) null else bikeId
+            current.copy(
+                selectedBikeId = nextBikeId,
+                filteredRides = computeFilteredRides(
+                    rides = current.rides,
+                    bikes = current.bikes,
+                    searchQuery = current.searchQuery,
+                    selectedBikeId = nextBikeId,
+                    sortOption = current.sortOption
+                )
+            )
+        }
+    }
+
+    fun onSelectSortOption(sortOption: HistorySortOption) {
+        _uiState.update { current ->
+            current.copy(
+                sortOption = sortOption,
+                filteredRides = computeFilteredRides(
+                    rides = current.rides,
+                    bikes = current.bikes,
+                    searchQuery = current.searchQuery,
+                    selectedBikeId = current.selectedBikeId,
+                    sortOption = sortOption
+                )
+            )
+        }
+    }
+
+    private fun computeFilteredRides(
+        rides: List<RideEntity>,
+        bikes: List<BikeEntity>,
+        searchQuery: String,
+        selectedBikeId: Long?,
+        sortOption: HistorySortOption
+    ): List<RideEntity> {
+        val bikeNamesById = bikes.associate { it.id to it.name }
+        val normalizedQuery = searchQuery.trim().lowercase()
+
+        val filtered = rides.filter { ride ->
+            val matchesBike = selectedBikeId == null || ride.bikeId == selectedBikeId
+            if (!matchesBike) return@filter false
+            if (normalizedQuery.isEmpty()) return@filter true
+
+            val rideTitle = ride.name.ifBlank {
+                RideNameGenerator.defaultNameForTimestamp(ride.startTime)
+            }.lowercase()
+            val bikeName = ride.bikeId?.let { bikeNamesById[it]?.lowercase() }.orEmpty()
+            rideTitle.contains(normalizedQuery) || bikeName.contains(normalizedQuery)
+        }
+
+        return when (sortOption) {
+            HistorySortOption.RECENT -> filtered.sortedByDescending { it.startTime }
+            HistorySortOption.LONGEST -> filtered.sortedByDescending { it.distanceMeters }
+            HistorySortOption.FASTEST -> filtered.sortedByDescending { it.maxSpeedMs }
+            HistorySortOption.DURATION -> filtered.sortedByDescending { it.movingTimeMs }
         }
     }
 
@@ -92,9 +199,17 @@ class HistoryViewModel @Inject constructor(
 
         _recentlyDeletedRide.value = ride
         _uiState.update {
+            val updated = it.rides.filterNot { visibleRide -> visibleRide.id == ride.id }
             it.copy(
                 recentlyDeletedRide = ride,
-                rides = it.rides.filterNot { visibleRide -> visibleRide.id == ride.id }
+                rides = updated,
+                filteredRides = computeFilteredRides(
+                    rides = updated,
+                    bikes = it.bikes,
+                    searchQuery = it.searchQuery,
+                    selectedBikeId = it.selectedBikeId,
+                    sortOption = it.sortOption
+                )
             )
         }
         viewModelScope.launch {
@@ -116,9 +231,17 @@ class HistoryViewModel @Inject constructor(
         pendingDeleteJob?.cancel()
         _recentlyDeletedRide.value = null
         _uiState.update { state ->
+            val restored = (state.rides + rideToRestore).sortedByDescending { it.startTime }
             state.copy(
                 recentlyDeletedRide = null,
-                rides = (state.rides + rideToRestore).sortedByDescending { it.startTime }
+                rides = restored,
+                filteredRides = computeFilteredRides(
+                    rides = restored,
+                    bikes = state.bikes,
+                    searchQuery = state.searchQuery,
+                    selectedBikeId = state.selectedBikeId,
+                    sortOption = state.sortOption
+                )
             )
         }
         viewModelScope.launch {
