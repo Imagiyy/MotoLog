@@ -164,7 +164,18 @@ fun RetroLiveMap(
     var followRider by remember { mutableStateOf(true) }
     val isDarkMap = defaultMapTheme == MapThemePreference.DARK
     var isHudMinimized by rememberSaveable { mutableStateOf(false) }
+    var wasNavigating by rememberSaveable { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+
+    val navState = navigationUiState as? NavigationUiState.Navigating
+    LaunchedEffect(navState != null) {
+        if (navState != null && !wasNavigating) {
+            isHudMinimized = true
+            wasNavigating = true
+        } else if (navState == null) {
+            wasNavigating = false
+        }
+    }
 
     val initialCameraPosition = remember {
         if (latitude != null && longitude != null) {
@@ -184,7 +195,6 @@ fun RetroLiveMap(
         }
     }
 
-    val navState = navigationUiState as? NavigationUiState.Navigating
     val cameraFollowMode = navState?.cameraFollowMode ?: CameraFollowMode.FOLLOW_HEAD_UP
 
     val styleUrl = mapStyleProvider.getStyleUrl(isDarkTheme = isDarkMap)
@@ -752,6 +762,7 @@ private fun RetroMiniCockpitCluster(
     onStartClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var showOverallStats by rememberSaveable { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -778,6 +789,32 @@ private fun RetroMiniCockpitCluster(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (!isIdle && (isGpsLost || pauseState.isPaused)) {
+                val bannerColor = if (isGpsLost) JewelRed else JewelAmber
+                val bannerText = when {
+                    isGpsLost -> "GPS SIGNAL LOST — DISTANCE PAUSED"
+                    pauseState == PauseState.AUTO_PAUSED -> "AUTO-PAUSED (STATIONARY)"
+                    else -> "RIDE PAUSED"
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(bannerColor.copy(alpha = 0.2f))
+                        .border(1.dp, bannerColor, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = bannerText,
+                        color = bannerColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
             // Row 1: Status Lights & Live Speed
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -793,7 +830,7 @@ private fun RetroMiniCockpitCluster(
                         size = 22.dp
                     )
                     RetroJewelLamp(
-                        label = "PAUSE",
+                        label = if (pauseState == PauseState.AUTO_PAUSED) "AUTO" else "PAUSE",
                         isActive = pauseState.isPaused,
                         color = JewelColor.AMBER,
                         size = 22.dp,
@@ -831,16 +868,20 @@ private fun RetroMiniCockpitCluster(
                 }
             }
 
-            // Row 2: Distance, Moving Time, Avg Speed
+            // Row 2: Distance, Moving/Total Time, Moving/Overall Avg Speed (tap to toggle)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showOverallStats = !showOverallStats },
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val totalDistKm = stats.totalDistanceMeters / 1000.0
                 val distanceDisplay = if (isMetric) totalDistKm else totalDistKm * 0.621371
                 val distanceUnit = if (isMetric) "km" else "mi"
-                val avgSpeedDisplay = if (isMetric) stats.avgMovingSpeedKmh else stats.avgMovingSpeedKmh * 0.621371
+                val selectedAvgKmh = if (showOverallStats) stats.avgOverallSpeedKmh else stats.avgMovingSpeedKmh
+                val avgSpeedDisplay = if (isMetric) selectedAvgKmh else selectedAvgKmh * 0.621371
                 val speedUnit = if (isMetric) "km/h" else "mph"
+                val timeDisplayMs = if (showOverallStats) stats.elapsedTimeMs else stats.movingTimeMs
 
                 Box(
                     modifier = Modifier
@@ -848,21 +889,21 @@ private fun RetroMiniCockpitCluster(
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (palette.isLight) Color(0xFFECEFF1) else Color(0xFF151210))
                         .border(1.dp, palette.surfaceBorder.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             "TRIP",
                             color = palette.secondaryAccent,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             "${String.format(java.util.Locale.US, "%.1f", distanceDisplay)} $distanceUnit",
                             color = palette.dialText,
-                            fontSize = 13.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -875,21 +916,21 @@ private fun RetroMiniCockpitCluster(
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (palette.isLight) Color(0xFFECEFF1) else Color(0xFF151210))
                         .border(1.dp, palette.surfaceBorder.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            "TIME",
+                            if (showOverallStats) "TOT TIME" else "MOV TIME",
                             color = palette.secondaryAccent,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            CockpitUtils.formatDurationMs(stats.movingTimeMs),
+                            CockpitUtils.formatDurationMs(timeDisplayMs),
                             color = palette.dialText,
-                            fontSize = 13.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -902,21 +943,21 @@ private fun RetroMiniCockpitCluster(
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (palette.isLight) Color(0xFFECEFF1) else Color(0xFF151210))
                         .border(1.dp, palette.surfaceBorder.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            "AVG",
+                            if (showOverallStats) "OVR AVG" else "MOV AVG",
                             color = palette.secondaryAccent,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             "${avgSpeedDisplay.toInt()} $speedUnit",
                             color = palette.dialText,
-                            fontSize = 13.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -1077,30 +1118,51 @@ private fun RetroCompactMinimizedHudPill(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 RetroJewelLamp(
-                    label = if (isGpsLost) "GPS" else if (pauseState.isPaused) "PAUSE" else "REC",
+                    label = when {
+                        isGpsLost -> "GPS"
+                        pauseState == PauseState.AUTO_PAUSED -> "AUTO"
+                        pauseState.isPaused -> "PAUSE"
+                        else -> "REC"
+                    },
                     isActive = true,
                     color = if (isGpsLost) JewelColor.RED else if (pauseState.isPaused) JewelColor.AMBER else JewelColor.GREEN,
                     size = 18.dp,
                     shouldBlink = pauseState.isPaused || isGpsLost
                 )
 
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = String.format(java.util.Locale.US, "%.0f", displaySpeed),
-                        color = if (isSpeedAlert) palette.needle else palette.dialText,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = speedUnit,
-                        color = palette.secondaryAccent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = String.format(java.util.Locale.US, "%.0f", displaySpeed),
+                            color = if (isSpeedAlert) palette.needle else palette.dialText,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = speedUnit,
+                            color = palette.secondaryAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
+                    if (!isIdle && (isGpsLost || pauseState.isPaused)) {
+                        val badgeColor = if (isGpsLost) JewelRed else JewelAmber
+                        Text(
+                            text = when {
+                                isGpsLost -> "GPS LOST"
+                                pauseState == PauseState.AUTO_PAUSED -> "AUTO-PAUSED"
+                                else -> "PAUSED"
+                            },
+                            color = badgeColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
 
@@ -1425,14 +1487,14 @@ fun NavigationTurnGuidanceCard(
                     Text(
                         text = "THEN",
                         color = palette.secondaryAccent,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
                         text = next.instructionText,
-                        color = palette.dialText.copy(alpha = 0.8f),
-                        fontSize = 11.sp,
+                        color = palette.dialText.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
                         maxLines = 1
                     )
                 }
@@ -1477,7 +1539,7 @@ fun NavigationBottomBar(
                     Text(
                         text = "REMAINING",
                         color = palette.secondaryAccent,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -1497,7 +1559,7 @@ fun NavigationBottomBar(
                     Text(
                         text = "ETA • $etaFormatted",
                         color = palette.secondaryAccent,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -1518,8 +1580,8 @@ fun NavigationBottomBar(
             // Destination display label
             Text(
                 text = "📍 ${navState.destinationName}",
-                color = palette.dialText.copy(alpha = 0.85f),
-                fontSize = 11.sp,
+                color = palette.dialText.copy(alpha = 0.88f),
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1
             )

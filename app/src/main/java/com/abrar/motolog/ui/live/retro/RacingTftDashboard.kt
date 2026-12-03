@@ -37,19 +37,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Battery2Bar
 import androidx.compose.material.icons.filled.Battery4Bar
 import androidx.compose.material.icons.filled.Battery5Bar
-import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.PauseCircle
 import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.ui.navigation.NavigationUiState
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Terrain
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
@@ -102,7 +107,6 @@ private val TftGreen = Color(0xFF00E676)
 private val TftYellow = Color(0xFFFFEA00)
 private val TftRed = Color(0xFFFF1744)
 private val TftGray = Color(0xFF6B7280)
-private val TftBlue = Color(0xFF2979FF)
 
 /**
  * Custom theme colors for the Racing TFT cockpit dashboard.
@@ -312,6 +316,7 @@ fun RacingTftDashboard(
     onNavigateToSettings: () -> Unit = {},
     onNavigateToDestination: () -> Unit = {},
     isNavigationEnabled: Boolean = true,
+    onSelectBikeClick: (() -> Unit)? = null,
     navigationUiState: NavigationUiState = NavigationUiState.Idle,
     palette: CockpitThemePalette = getCockpitThemePalette(),
     customColors: DashboardCustomColors = DashboardCustomColors()
@@ -324,6 +329,8 @@ fun RacingTftDashboard(
             delay(1000)
         }
     }
+
+    var showOverallStats by rememberSaveable { mutableStateOf(false) }
 
     val batteryState = rememberBatteryState()
     val compass = rememberCompassHeading(bearingDegrees = bearingDegrees, speedKmh = speedKmh)
@@ -349,10 +356,20 @@ fun RacingTftDashboard(
     val maxScale = if (isMetric) 240.0 else 150.0
 
     val avgMovingSpeedDisplay = if (isMetric) stats.avgMovingSpeedKmh else stats.avgMovingSpeedKmh * 0.621371
+    val avgOverallSpeedDisplay = if (isMetric) stats.avgOverallSpeedKmh else stats.avgOverallSpeedKmh * 0.621371
     val maxSpeedDisplay = if (isMetric) stats.maxSpeedKmh else stats.maxSpeedKmh * 0.621371
-    val totalElapsedTimeDisplay = remember(stats.elapsedTimeMs) {
+    val movingTimeDisplay = remember(stats.movingTimeMs) {
+        CockpitUtils.formatDurationMs(stats.movingTimeMs)
+    }
+    val overallTimeDisplay = remember(stats.elapsedTimeMs) {
         CockpitUtils.formatDurationMs(stats.elapsedTimeMs)
     }
+    val activeAvgSpeedDisplay = if (showOverallStats) avgOverallSpeedDisplay else avgMovingSpeedDisplay
+    val activeAvgLabel = if (showOverallStats) "OVERALL AVG" else "MOVING AVG"
+    val activeTimeDisplay = if (showOverallStats) overallTimeDisplay else movingTimeDisplay
+    val activeTimeLabel = if (showOverallStats) "TOTAL TIME" else "MOVING TIME"
+    val statsModeLabel = if (showOverallStats) "OVERALL" else "MOVING"
+    val onToggleStatsMode = { showOverallStats = !showOverallStats }
 
     BoxWithConstraints(
         modifier = modifier
@@ -367,9 +384,13 @@ fun RacingTftDashboard(
                 speedUnit = speedUnit,
                 displayDistance = displayDistance,
                 distanceUnit = distanceUnit,
-                avgSpeedDisplay = avgMovingSpeedDisplay,
+                avgSpeedDisplay = activeAvgSpeedDisplay,
+                avgLabel = activeAvgLabel,
                 maxSpeedDisplay = maxSpeedDisplay,
-                timeDisplay = totalElapsedTimeDisplay,
+                timeDisplay = activeTimeDisplay,
+                timeLabel = activeTimeLabel,
+                statsModeLabel = statsModeLabel,
+                onToggleStatsMode = onToggleStatsMode,
                 speedKmh = speedKmh,
                 maxScale = maxScale,
                 currentTimeString = currentTimeString,
@@ -377,6 +398,7 @@ fun RacingTftDashboard(
                 isGpsLost = isGpsLost,
                 pauseState = pauseState,
                 bikeName = bikeName,
+                onSelectBikeClick = onSelectBikeClick,
                 accuracyMeters = accuracyMeters,
                 isMetric = isMetric,
                 isIdle = isIdle,
@@ -403,9 +425,13 @@ fun RacingTftDashboard(
                 speedUnit = speedUnit,
                 displayDistance = displayDistance,
                 distanceUnit = distanceUnit,
-                avgSpeedDisplay = avgMovingSpeedDisplay,
+                avgSpeedDisplay = activeAvgSpeedDisplay,
+                avgLabel = activeAvgLabel,
                 maxSpeedDisplay = maxSpeedDisplay,
-                timeDisplay = totalElapsedTimeDisplay,
+                timeDisplay = activeTimeDisplay,
+                timeLabel = activeTimeLabel,
+                statsModeLabel = statsModeLabel,
+                onToggleStatsMode = onToggleStatsMode,
                 speedKmh = speedKmh,
                 maxScale = maxScale,
                 currentTimeString = currentTimeString,
@@ -413,6 +439,7 @@ fun RacingTftDashboard(
                 isGpsLost = isGpsLost,
                 pauseState = pauseState,
                 bikeName = bikeName,
+                onSelectBikeClick = onSelectBikeClick,
                 accuracyMeters = accuracyMeters,
                 isMetric = isMetric,
                 isIdle = isIdle,
@@ -447,8 +474,12 @@ private fun TftLandscapeView(
     displayDistance: Double,
     distanceUnit: String,
     avgSpeedDisplay: Double,
+    avgLabel: String,
     maxSpeedDisplay: Double,
     timeDisplay: String,
+    timeLabel: String,
+    statsModeLabel: String,
+    onToggleStatsMode: () -> Unit,
     speedKmh: Double,
     maxScale: Double,
     currentTimeString: String,
@@ -456,6 +487,7 @@ private fun TftLandscapeView(
     isGpsLost: Boolean,
     pauseState: PauseState,
     bikeName: String?,
+    onSelectBikeClick: (() -> Unit)?,
     accuracyMeters: Float,
     isMetric: Boolean,
     isIdle: Boolean,
@@ -497,19 +529,9 @@ private fun TftLandscapeView(
                     .clip(RoundedCornerShape(6.dp))
                     .background(customColors.componentColor)
                     .border(1.dp, customColors.accentColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // LEFT BEZEL COLUMN: Indicator Lamps Stack & Buttons
-                TftLeftIndicatorColumn(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .fillMaxHeight(),
-                    textColor = customColors.textColor.copy(alpha = 0.65f)
-                )
-
-                Spacer(modifier = Modifier.width(6.dp))
-
                 // CENTER-LEFT: Speed Arc Gauge with Large Digital Speedometer at Center
                 BoxWithConstraints(
                     modifier = Modifier
@@ -567,14 +589,24 @@ private fun TftLandscapeView(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // RIGHT: Telemetry Rows (Distance Prominent + Top Speed, Total Time, Moving Avg Row + Altitude/Heading)
+                // RIGHT: Ride Status / Bike Chip + Distance + Tappable Telemetry + Altitude/Heading
                 Column(
                     modifier = Modifier
-                        .weight(1.05f)
+                        .weight(1.1f)
                         .fillMaxHeight()
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 2.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
+                    CockpitRideStatusStrip(
+                        isIdle = isIdle,
+                        isGpsLost = isGpsLost,
+                        pauseState = pauseState,
+                        isSpeedAlert = isSpeedAlert,
+                        bikeName = bikeName,
+                        onSelectBikeClick = onSelectBikeClick,
+                        customColors = customColors
+                    )
+
                     // Prominent Distance
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -604,51 +636,73 @@ private fun TftLandscapeView(
                         }
                         Text(
                             text = "DISTANCE",
-                            color = customColors.textColor.copy(alpha = 0.65f),
-                            fontSize = 9.sp,
+                            color = customColors.textColor.copy(alpha = 0.68f),
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 1.2.sp
                         )
                     }
 
-                    HorizontalDivider(
-                        color = customColors.accentColor.copy(alpha = 0.15f),
-                        thickness = 1.dp
-                    )
-
-                    // Row of values: Top Speed | Total Time | Moving Avg
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    // Tap-to-toggle Moving vs Overall stats cluster
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, customColors.accentColor.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                            .clickable { onToggleStatsMode() }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        TelemetryStatItem(
-                            value = String.format(Locale.US, "%.1f", maxSpeedDisplay),
-                            unit = speedUnit,
-                            label = "TOP SPEED",
-                            textColor = customColors.textColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TelemetryStatItem(
-                            value = timeDisplay,
-                            unit = "",
-                            label = "TOTAL TIME",
-                            textColor = customColors.textColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TelemetryStatItem(
-                            value = String.format(Locale.US, "%.1f", avgSpeedDisplay),
-                            unit = speedUnit,
-                            label = "MOVING AVG",
-                            textColor = customColors.textColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = "Toggle Moving vs Overall stats",
+                                tint = customColors.accentColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = statsModeLabel,
+                                color = customColors.accentColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 0.8.sp
+                            )
+                        }
 
-                    HorizontalDivider(
-                        color = customColors.accentColor.copy(alpha = 0.15f),
-                        thickness = 1.dp
-                    )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TelemetryStatItem(
+                                value = String.format(Locale.US, "%.1f", maxSpeedDisplay),
+                                unit = speedUnit,
+                                label = "TOP SPEED",
+                                textColor = customColors.textColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TelemetryStatItem(
+                                value = timeDisplay,
+                                unit = "",
+                                label = timeLabel,
+                                textColor = customColors.textColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TelemetryStatItem(
+                                value = String.format(Locale.US, "%.1f", avgSpeedDisplay),
+                                unit = speedUnit,
+                                label = avgLabel,
+                                textColor = customColors.textColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
 
                     // Altitude & Compass Heading row
                     Row(
@@ -664,12 +718,12 @@ private fun TftLandscapeView(
                                 imageVector = Icons.Default.Terrain,
                                 contentDescription = "Altitude",
                                 tint = customColors.accentColor,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = altitudeDisplay,
                                 color = customColors.textColor,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -683,12 +737,12 @@ private fun TftLandscapeView(
                                 imageVector = Icons.Default.Explore,
                                 contentDescription = "Heading",
                                 tint = customColors.accentColor,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = headingDisplay,
                                 color = customColors.textColor,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -698,13 +752,16 @@ private fun TftLandscapeView(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // RIGHT BEZEL COLUMN: Warning Lamps & Button markings
-                TftRightWarningColumn(
+                // REAL LIVE STATUS COLUMN: Only live telemetry states (no decorative warnings)
+                TftRealStatusColumn(
+                    isIdle = isIdle,
+                    isGpsLost = isGpsLost,
+                    pauseState = pauseState,
                     isSpeedAlert = isSpeedAlert,
                     modifier = Modifier
-                        .width(42.dp)
+                        .width(48.dp)
                         .fillMaxHeight(),
-                    textColor = customColors.textColor.copy(alpha = 0.65f)
+                    textColor = customColors.textColor.copy(alpha = 0.72f)
                 )
             }
 
@@ -745,8 +802,12 @@ private fun TftPortraitView(
     displayDistance: Double,
     distanceUnit: String,
     avgSpeedDisplay: Double,
+    avgLabel: String,
     maxSpeedDisplay: Double,
     timeDisplay: String,
+    timeLabel: String,
+    statsModeLabel: String,
+    onToggleStatsMode: () -> Unit,
     speedKmh: Double,
     maxScale: Double,
     currentTimeString: String,
@@ -754,6 +815,7 @@ private fun TftPortraitView(
     isGpsLost: Boolean,
     pauseState: PauseState,
     bikeName: String?,
+    onSelectBikeClick: (() -> Unit)?,
     accuracyMeters: Float,
     isMetric: Boolean,
     isIdle: Boolean,
@@ -896,6 +958,18 @@ private fun TftPortraitView(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            CockpitRideStatusStrip(
+                isIdle = isIdle,
+                isGpsLost = isGpsLost,
+                pauseState = pauseState,
+                isSpeedAlert = isSpeedAlert,
+                bikeName = bikeName,
+                onSelectBikeClick = onSelectBikeClick,
+                customColors = customColors
+            )
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -1045,8 +1119,8 @@ private fun TftPortraitView(
                     }
                     Text(
                         text = "DISTANCE",
-                        color = customColors.textColor.copy(alpha = 0.65f),
-                        fontSize = 9.sp,
+                        color = customColors.textColor.copy(alpha = 0.68f),
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 1.5.sp
@@ -1058,32 +1132,72 @@ private fun TftPortraitView(
                     thickness = 1.dp
                 )
 
-                // Row of values below Distance: Top Speed | Total Time | Moving Avg
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                // Tappable Row: Top Speed | Moving/Total Time | Moving/Overall Avg
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onToggleStatsMode() }
+                        .padding(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    TelemetryStatItem(
-                        value = String.format(Locale.US, "%.1f", maxSpeedDisplay),
-                        unit = speedUnit,
-                        label = "TOP SPEED",
-                        textColor = customColors.textColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TelemetryStatItem(
-                        value = timeDisplay,
-                        unit = "",
-                        label = "TOTAL TIME",
-                        textColor = customColors.textColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TelemetryStatItem(
-                        value = String.format(Locale.US, "%.1f", avgSpeedDisplay),
-                        unit = speedUnit,
-                        label = "MOVING AVG",
-                        textColor = customColors.textColor,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "TAP TO SWITCH STATS",
+                            color = customColors.textColor.copy(alpha = 0.45f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = "Toggle Moving vs Overall stats",
+                                tint = customColors.accentColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = statsModeLabel,
+                                color = customColors.accentColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 0.8.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TelemetryStatItem(
+                            value = String.format(Locale.US, "%.1f", maxSpeedDisplay),
+                            unit = speedUnit,
+                            label = "TOP SPEED",
+                            textColor = customColors.textColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryStatItem(
+                            value = timeDisplay,
+                            unit = "",
+                            label = timeLabel,
+                            textColor = customColors.textColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryStatItem(
+                            value = String.format(Locale.US, "%.1f", avgSpeedDisplay),
+                            unit = speedUnit,
+                            label = avgLabel,
+                            textColor = customColors.textColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
@@ -1225,133 +1339,258 @@ private fun TftSpeedArcGauge(
 }
 
 
+// ============================================================
+// RIDE STATUS BANNER / ACTIVE BIKE CHIP
+// ============================================================
 @Composable
-private fun TftLeftIndicatorColumn(
-    textColor: Color = TftGray,
+private fun CockpitRideStatusStrip(
+    isIdle: Boolean,
+    isGpsLost: Boolean,
+    pauseState: PauseState,
+    isSpeedAlert: Boolean,
+    bikeName: String?,
+    onSelectBikeClick: (() -> Unit)?,
+    customColors: DashboardCustomColors,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "MENU\n<<",
-            color = textColor,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            textAlign = TextAlign.Center
-        )
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // TC indicator
-            Text(
-                text = "TC",
-                color = TftYellow,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
-
-            // High Beam (Dim blue)
-            Icon(
-                imageVector = Icons.Default.FlashOn,
-                contentDescription = "Beam",
-                tint = TftBlue.copy(alpha = 0.5f),
-                modifier = Modifier.size(14.dp)
-            )
-
-            // Battery (Red)
-            Icon(
-                imageVector = Icons.Default.BatteryAlert,
-                contentDescription = "Battery",
-                tint = TftRed,
-                modifier = Modifier.size(14.dp)
-            )
-
-            // ABS (Yellow)
-            Text(
-                text = "ABS",
-                color = TftYellow,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
+    when {
+        !isIdle && isGpsLost -> {
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(TftRed.copy(alpha = 0.22f))
+                    .border(1.dp, TftRed, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.GpsOff,
+                    contentDescription = "GPS Signal Lost",
+                    tint = TftRed,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "GPS SIGNAL LOST — DISTANCE PAUSED",
+                    color = TftRed,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
         }
-
-        Text(
-            text = ">>",
-            color = textColor,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
+        !isIdle && pauseState == PauseState.AUTO_PAUSED -> {
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(TftYellow.copy(alpha = 0.18f))
+                    .border(1.dp, TftYellow, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PauseCircle,
+                    contentDescription = "Auto-paused",
+                    tint = TftYellow,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "AUTO-PAUSED (STATIONARY)",
+                    color = TftYellow,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
+        }
+        !isIdle && pauseState == PauseState.MANUALLY_PAUSED -> {
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(TftYellow.copy(alpha = 0.18f))
+                    .border(1.dp, TftYellow, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PauseCircle,
+                    contentDescription = "Ride Paused",
+                    tint = TftYellow,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "RIDE PAUSED — TAP RESUME",
+                    color = TftYellow,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
+        }
+        !isIdle && isSpeedAlert -> {
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(TftRed.copy(alpha = 0.22f))
+                    .border(1.dp, TftRed, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = "Speed alert",
+                    tint = TftRed,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "SPEED ALERT THRESHOLD EXCEEDED",
+                    color = TftRed,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
+        }
+        else -> {
+            val switchBike = if (isIdle) onSelectBikeClick else null
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (switchBike != null) 48.dp else 32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(customColors.componentColor.copy(alpha = 0.85f))
+                    .border(
+                        1.dp,
+                        customColors.accentColor.copy(alpha = if (switchBike != null) 0.4f else 0.18f),
+                        RoundedCornerShape(6.dp)
+                    )
+                    .let { base ->
+                        if (switchBike != null) base.clickable { switchBike() } else base
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.TwoWheeler,
+                        contentDescription = "Motorcycle",
+                        tint = customColors.accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = bikeName ?: "NO MOTORCYCLE SELECTED",
+                        color = if (bikeName != null) customColors.textColor else customColors.textColor.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
+                }
+                if (switchBike != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "SWITCH",
+                            color = customColors.accentColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Switch motorcycle",
+                            tint = customColors.accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 // ============================================================
-// RIGHT BEZEL COLUMN (High Beam, Warning & Button labels)
+// REAL STATUS INDICATOR COLUMN (Landscape Right Strip)
 // ============================================================
 @Composable
-private fun TftRightWarningColumn(
+private fun TftRealStatusColumn(
+    isIdle: Boolean,
+    isGpsLost: Boolean,
+    pauseState: PauseState,
     isSpeedAlert: Boolean,
     textColor: Color = TftGray,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier.padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.SpaceEvenly,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "MEM\nOK",
-            color = textColor,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            textAlign = TextAlign.Center
+        StatusPillDot(
+            label = "REC",
+            isActive = !isIdle && !pauseState.isPaused && !isGpsLost,
+            activeColor = TftGreen,
+            inactiveColor = textColor.copy(alpha = 0.35f)
         )
+        StatusPillDot(
+            label = if (pauseState == PauseState.AUTO_PAUSED) "AUTO" else "PAUSE",
+            isActive = !isIdle && pauseState.isPaused,
+            activeColor = TftYellow,
+            inactiveColor = textColor.copy(alpha = 0.35f)
+        )
+        StatusPillDot(
+            label = "GPS",
+            isActive = !isIdle,
+            activeColor = if (isGpsLost) TftRed else TftGreen,
+            inactiveColor = textColor.copy(alpha = 0.35f)
+        )
+        StatusPillDot(
+            label = "SPD",
+            isActive = isSpeedAlert,
+            activeColor = TftRed,
+            inactiveColor = textColor.copy(alpha = 0.35f)
+        )
+    }
+}
 
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // High Beam (Bright blue)
-            Icon(
-                imageVector = Icons.Default.FlashOn,
-                contentDescription = "High Beam",
-                tint = TftBlue,
-                modifier = Modifier.size(15.dp)
-            )
-
-            // Engine MIL (Yellow)
-            Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = "Engine Check",
-                tint = TftYellow,
-                modifier = Modifier.size(15.dp)
-            )
-
-            // Master Warning (Red)
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(if (isSpeedAlert) TftRed else TftRed.copy(alpha = 0.4f))
-            )
-        }
-
+@Composable
+private fun StatusPillDot(
+    label: String,
+    isActive: Boolean,
+    activeColor: Color,
+    inactiveColor: Color
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(if (isActive) activeColor else inactiveColor.copy(alpha = 0.25f))
+        )
         Text(
-            text = "VIEW\nQUIT",
-            color = textColor,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            textAlign = TextAlign.Center
+            text = label,
+            color = if (isActive) activeColor else inactiveColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Black,
+            fontFamily = FontFamily.Monospace
         )
     }
 }
@@ -1375,17 +1614,18 @@ private fun TelemetryStatItem(
             Text(
                 text = value,
                 color = textColor,
-                fontSize = 18.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Black,
                 fontFamily = FontFamily.Monospace,
-                lineHeight = 18.sp
+                lineHeight = 20.sp,
+                maxLines = 1
             )
             if (unit.isNotEmpty()) {
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = unit,
-                    color = textColor.copy(alpha = 0.75f),
-                    fontSize = 10.sp,
+                    color = textColor.copy(alpha = 0.78f),
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.padding(bottom = 1.dp)
@@ -1394,11 +1634,12 @@ private fun TelemetryStatItem(
         }
         Text(
             text = label,
-            color = textColor.copy(alpha = 0.6f),
-            fontSize = 8.sp,
+            color = textColor.copy(alpha = 0.7f),
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            letterSpacing = 0.8.sp
+            letterSpacing = 0.6.sp,
+            maxLines = 1
         )
     }
 }
@@ -1453,12 +1694,12 @@ private fun TftLandscapeBottomBar(
                         imageVector = Icons.Default.Terrain,
                         contentDescription = "Altitude",
                         tint = customColors.accentColor,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = altitudeDisplay,
                         color = customColors.textColor,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -1473,12 +1714,12 @@ private fun TftLandscapeBottomBar(
                         imageVector = Icons.Default.Explore,
                         contentDescription = "Heading",
                         tint = customColors.accentColor,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = headingDisplay,
                         color = customColors.textColor,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -1584,7 +1825,7 @@ private fun TftLandscapeBottomBar(
 
         Spacer(modifier = Modifier.height(3.dp))
 
-        // Lower strip: GPS Status + AiM Logo + Clock
+        // Lower strip: GPS Status + Clock
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1596,7 +1837,7 @@ private fun TftLandscapeBottomBar(
             Text(
                 text = if (isGpsLost) "GPS: LOST" else "GPS: GOOD (±${accuracyMeters.roundToInt()}M)",
                 color = if (isGpsLost) TftRed else TftGreen,
-                fontSize = 9.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
@@ -1605,8 +1846,8 @@ private fun TftLandscapeBottomBar(
 
             Text(
                 text = currentTimeString,
-                color = customColors.textColor.copy(alpha = 0.65f),
-                fontSize = 9.sp,
+                color = customColors.textColor.copy(alpha = 0.72f),
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
@@ -1628,7 +1869,7 @@ private fun TftPortraitBottomInfo(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
             .background(customColors.componentColor)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1644,12 +1885,12 @@ private fun TftPortraitBottomInfo(
                     imageVector = Icons.Default.Terrain,
                     contentDescription = "Altitude",
                     tint = customColors.accentColor,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = altitudeDisplay,
                     color = customColors.textColor,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -1664,19 +1905,19 @@ private fun TftPortraitBottomInfo(
                     imageVector = Icons.Default.Explore,
                     contentDescription = "Heading",
                     tint = customColors.accentColor,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = headingDisplay,
                     color = customColors.textColor,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(3.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1686,15 +1927,15 @@ private fun TftPortraitBottomInfo(
             Text(
                 text = if (isGpsLost) "GPS: LOST" else "GPS: GOOD (±${accuracyMeters.roundToInt()}M)",
                 color = if (isGpsLost) TftRed else TftGreen,
-                fontSize = 8.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
 
             Text(
                 text = currentTimeString,
-                color = customColors.textColor.copy(alpha = 0.6f),
-                fontSize = 8.sp,
+                color = customColors.textColor.copy(alpha = 0.72f),
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )

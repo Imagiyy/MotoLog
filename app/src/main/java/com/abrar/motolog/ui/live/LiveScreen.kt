@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsNotFixed
 import androidx.compose.material.icons.filled.Navigation
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TwoWheeler
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
@@ -137,6 +139,8 @@ fun LiveScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navState by navigationViewModel.uiState.collectAsStateWithLifecycle()
     val isNavigationFeatureEnabled by viewModel.isNavigationFeatureEnabled.collectAsStateWithLifecycle()
+    val activeBikeName by viewModel.activeBikeName.collectAsStateWithLifecycle()
+    val availableBikes by viewModel.availableBikes.collectAsStateWithLifecycle()
     val isDisclaimerAccepted by viewModel.isDisclaimerAccepted.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val batteryGuidanceSeen by viewModel.batteryGuidanceSeen.collectAsStateWithLifecycle()
@@ -185,7 +189,8 @@ fun LiveScreen(
         }
     }
 
-    // Permission and Disclaimer Dialog States
+    // Permission, Bike Picker and Disclaimer Dialog States
+    var showBikePickerDialog by remember { mutableStateOf(false) }
     var showDisclaimerDialog by remember { mutableStateOf(false) }
     var showBatteryGuidanceDialog by remember { mutableStateOf(false) }
     var showPermissionRationaleDialog by remember { mutableStateOf(false) }
@@ -391,7 +396,7 @@ fun LiveScreen(
                     pauseState = PauseState.RECORDING,
                     isGpsLost = false,
                     isSpeedAlert = false,
-                    bikeName = null,
+                    bikeName = activeBikeName,
                     onPauseClick = {},
                     onResumeClick = {},
                     onStopConfirmed = {},
@@ -402,6 +407,7 @@ fun LiveScreen(
                     onToggleKeepScreenOn = { viewModel.setKeepScreenOn(!keepScreenOn) },
                     onNavigateToSettings = onNavigateToSettings,
                     onNavigateToDestination = onNavigateToDestination,
+                    onSelectBikeClick = if (availableBikes.isNotEmpty()) ({ showBikePickerDialog = true }) else null,
                     navigationUiState = navState,
                     palette = palette,
                     customColors = customColors,
@@ -459,6 +465,129 @@ fun LiveScreen(
             dismissButton = {
                 TextButton(onClick = { showDisclaimerDialog = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Active Bike Picker Dialog (Idle dashboard)
+    if (showBikePickerDialog) {
+        AlertDialog(
+            onDismissRequest = { showBikePickerDialog = false },
+            title = {
+                Text(
+                    text = "Select Active Motorcycle",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                viewModel.selectActiveBike(null)
+                                showBikePickerDialog = false
+                            },
+                        color = if (activeBikeName == null) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "No motorcycle assigned",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (activeBikeName == null) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    availableBikes.forEach { bike ->
+                        val isSelected = bike.name == activeBikeName
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    viewModel.selectActiveBike(bike.id)
+                                    showBikePickerDialog = false
+                                },
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.TwoWheeler,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = bike.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (bike.makeModel.isNotBlank()) {
+                                            Text(
+                                                text = bike.makeModel,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showBikePickerDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Done")
                 }
             }
         )

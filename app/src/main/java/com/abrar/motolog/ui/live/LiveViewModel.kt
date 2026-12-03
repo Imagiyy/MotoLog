@@ -17,10 +17,12 @@ import javax.inject.Inject
 
 import com.abrar.motolog.data.local.dao.RideDao
 import com.abrar.motolog.data.local.dao.RidePointDao
+import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.domain.repository.GarageRepository
 import com.abrar.motolog.shared.domain.repository.GeocodingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.flowOf
 
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 
@@ -53,6 +55,14 @@ class LiveViewModel @Inject constructor(
     private var locationResolutionJob: Job? = null
     var ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
     private val _routePoints = MutableStateFlow<List<Pair<Double, Double>>>(emptyList())
+    private val _activeBikeName = MutableStateFlow<String?>(null)
+    val activeBikeName: StateFlow<String?> = _activeBikeName.asStateFlow()
+    val availableBikes: StateFlow<List<BikeEntity>> = (garageRepository?.activeBikes ?: flowOf(emptyList()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
     private var currentActiveBikeName: String? = null
     private var currentTrackingRideId: Long? = null
     private val rawRoutePoints = mutableListOf<Pair<Double, Double>>()
@@ -139,6 +149,7 @@ class LiveViewModel @Inject constructor(
                 } else {
                     null
                 }
+                _activeBikeName.value = currentActiveBikeName
                 val current = _uiState.value
                 if (current is LiveUiState.Tracking) {
                     _uiState.value = current.copy(bikeName = currentActiveBikeName)
@@ -441,6 +452,13 @@ class LiveViewModel @Inject constructor(
     fun setBatteryGuidanceSeen(seen: Boolean) {
         viewModelScope.launch {
             settingsRepository.setBatteryGuidanceSeen(seen)
+        }
+    }
+
+    fun selectActiveBike(bikeId: Long?) {
+        val repo = garageRepository ?: return
+        viewModelScope.launch {
+            repo.setCurrentBikeId(bikeId)
         }
     }
 
