@@ -37,10 +37,11 @@ object TrackingConstants {
      *  consecutive points are rejected as GPS spikes. */
     const val MAX_ACCELERATION_MS2: Double = 15.0
 
-    /** Distance (meters) of movement required before activating live ride
-     *  metrics, suppressing mounting/driveway drift.
-     *  Once reached, this initial 100m is credited into total distance. */
-    const val START_CONFIRMATION_DISTANCE_METERS: Double = 100.0
+    /** Optional minimum distance (meters) before confirming a ride start.
+     *  Set to 0.0 so distance and live speed begin immediately once an accurate
+     *  GPS fix (<= MIN_GPS_ACCURACY_METERS) is available and movement exceeds
+     *  stationary noise filtering. */
+    const val START_CONFIRMATION_DISTANCE_METERS: Double = 0.0
 
     /** Minimum distance (meters) required for a ride to be saved to history upon stop.
      *  Rides stopped with distance below this and zero moving time/speed are discarded as empty/zero rides. */

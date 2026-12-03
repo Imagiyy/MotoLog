@@ -21,5 +21,6 @@ data class LocationPoint(
     val timestamp: Long = 0L,
     val altitudeMeters: Double? = null,
     val elapsedTimestampMs: Long? = null,
-    val bearingDegrees: Float? = null
+    val bearingDegrees: Float? = null,
+    val speedAccuracyMps: Float? = null
 )

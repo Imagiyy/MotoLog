@@ -188,11 +188,13 @@ class RideCalculator(
             determineSpeed(point, segmentDistance, deltaSec)
         }
 
-        // 6. Acceleration Spike Check - skip across gaps
+        // 6. Acceleration Spike Check - skip across gaps; floor denominator at 1.0s
+        // so sub-second FusedLocation bursts do not amplify minor jitter into false spikes.
         if (!isGap) {
             val lastSpeedMps = lastAcceptedSpeedKmh / 3.6
             val currentSpeedMps = calculatedSpeedKmh / 3.6
-            val impliedAccelMs2 = abs(currentSpeedMps - lastSpeedMps) / deltaSec
+            val accelDeltaSec = max(deltaSec, 1.0)
+            val impliedAccelMs2 = abs(currentSpeedMps - lastSpeedMps) / accelDeltaSec
             if (impliedAccelMs2 > maxAccelerationMs2) {
                 rejectedPointCount++
                 return PointFilterResult.Rejected(RejectionReason.SPIKE_ACCELERATION)

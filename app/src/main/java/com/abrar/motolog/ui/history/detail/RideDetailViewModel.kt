@@ -165,12 +165,8 @@ class RideDetailViewModel internal constructor(
                     )
                 }
 
-                val isMetric = settingsRepository?.useMetricUnits?.firstOrNull() ?: true
-                val baseDistance = if (isMetric) 1000.0 else UnitConverter.METERS_PER_MILE
-                val splitDistanceMeters = baseDistance * _uiState.value.selectedSplitInterval.distanceMultiplier
-
                 Pair(
-                    SplitCalculator.computeSplits(points, splitDistanceMeters = splitDistanceMeters),
+                    computeSplitsForPoints(points, _uiState.value.selectedSplitInterval),
                     RouteMapPreparer.prepare(entities)
                 )
             }
@@ -227,12 +223,30 @@ class RideDetailViewModel internal constructor(
         if (points.isEmpty()) return
         splitJob?.cancel()
         splitJob = viewModelScope.launch(defaultDispatcher) {
-            val isMetric = settingsRepository?.useMetricUnits?.firstOrNull() ?: true
-            val baseDistance = if (isMetric) 1000.0 else UnitConverter.METERS_PER_MILE
-            val splitDistanceMeters = baseDistance * interval.distanceMultiplier
-            val splits = SplitCalculator.computeSplits(points, splitDistanceMeters = splitDistanceMeters)
+            val splits = computeSplitsForPoints(points, interval)
             _uiState.update { it.copy(splits = splits) }
         }
+    }
+
+    private suspend fun computeSplitsForPoints(
+        points: List<com.abrar.motolog.shared.domain.model.GpsPoint>,
+        interval: SplitInterval
+    ): List<com.abrar.motolog.shared.domain.model.RideSplit> {
+        val isMetric = settingsRepository?.useMetricUnits?.firstOrNull() ?: true
+        val trackingMode = settingsRepository?.trackingMode?.firstOrNull()
+            ?: com.abrar.motolog.shared.domain.model.TrackingMode.HIGH_ACCURACY
+        val gapThresholdMs = if (trackingMode == com.abrar.motolog.shared.domain.model.TrackingMode.BATTERY_SAVER) {
+            com.abrar.motolog.shared.domain.TrackingConstants.BATTERY_SAVER_GAP_THRESHOLD_MS
+        } else {
+            com.abrar.motolog.shared.domain.TrackingConstants.GAP_THRESHOLD_MS
+        }
+        val baseDistance = if (isMetric) 1000.0 else UnitConverter.METERS_PER_MILE
+        val splitDistanceMeters = baseDistance * interval.distanceMultiplier
+        return SplitCalculator.computeSplits(
+            points = points,
+            splitDistanceMeters = splitDistanceMeters,
+            gapThresholdMs = gapThresholdMs
+        )
     }
 
     fun toggleStatsMode() {

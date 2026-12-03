@@ -365,7 +365,7 @@ class RideCalculatorTest {
 
     @Test
     fun signalGap_beforeStartConfirmation_resetsOrigin() {
-        val calculator = RideCalculator()
+        val calculator = RideCalculator(startConfirmationDistanceMeters = 100.0)
         // Point 1 at origin
         calculator.process(GpsPoint(1000L, 12.0000, 77.0000, 5f, 3f))
 
@@ -393,5 +393,39 @@ class RideCalculatorTest {
         assertTrue(p2 is PointFilterResult.Accepted)
         // Must remain MANUALLY_PAUSED!
         assertEquals(com.abrar.motolog.shared.domain.model.PauseState.MANUALLY_PAUSED, (p2 as PointFilterResult.Accepted).pauseState)
+    }
+
+    @Test
+    fun defaultCalculator_countsDistanceImmediatelyWithout100mBlackout() {
+        val calculator = RideCalculator()
+        val stepLat = 10.0 / 111_139.0
+
+        calculator.process(GpsPoint(1_000L, 12.0000, 77.0000, 10f, 5f))
+        for (i in 1..4) {
+            val res = calculator.process(
+                GpsPoint(1_000L + i * 1_000L, 12.0000 + i * stepLat, 77.0000, 10f, 5f)
+            )
+            assertTrue(res is PointFilterResult.Accepted)
+        }
+
+        assertEquals(40.0, calculator.stats.totalDistanceMeters, 2.0)
+        assertEquals(36.0, calculator.stats.currentSpeedKmh, 0.5)
+        assertEquals(4_000L, calculator.stats.movingTimeMs)
+    }
+
+    @Test
+    fun subSecondBatchedFixes_doNotFalseTriggerAccelerationSpike() {
+        val calculator = RideCalculator()
+        val dLat = 3.6 / 111_139.0
+
+        calculator.process(GpsPoint(1_000L, 12.0000, 77.0000, 15.0f, 5f))
+        // 200ms later, modest +3.5 m/s delta -> without 1.0s denominator floor this was 17.5 m/s^2 (>15)
+        val burst = calculator.process(
+            GpsPoint(1_200L, 12.0000 + dLat, 77.0000, 18.5f, 5f)
+        )
+
+        assertTrue(burst is PointFilterResult.Accepted)
+        assertEquals(0, calculator.stats.rejectedPointCount)
+        assertTrue(calculator.stats.totalDistanceMeters > 3.0)
     }
 }

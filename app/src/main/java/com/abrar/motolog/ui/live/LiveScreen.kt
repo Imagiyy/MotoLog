@@ -489,8 +489,15 @@ fun LiveScreen(
                     onClick = {
                         showBatteryGuidanceDialog = false
                         viewModel.setBatteryGuidanceSeen(true)
-                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        context.startActivity(intent)
+                        val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        runCatching { context.startActivity(batteryIntent) }
+                            .onFailure {
+                                val appSettings = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                                runCatching { context.startActivity(appSettings) }
+                            }
                     },
                     modifier = Modifier.height(56.dp)
                 ) {

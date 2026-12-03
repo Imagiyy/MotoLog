@@ -96,7 +96,15 @@ class TrackingRepositoryImpl @Inject constructor(
 
     override suspend fun recoverRide(activeRide: RideEntity): RideStats = withContext(Dispatchers.IO) {
         val autoPauseEnabled = settingsRepository?.autoPauseEnabled?.firstOrNull() ?: true
+        val trackingMode = settingsRepository?.trackingMode?.firstOrNull()
+            ?: com.abrar.motolog.shared.domain.model.TrackingMode.HIGH_ACCURACY
+        val gapThresholdMs = if (trackingMode == com.abrar.motolog.shared.domain.model.TrackingMode.BATTERY_SAVER) {
+            TrackingConstants.BATTERY_SAVER_GAP_THRESHOLD_MS
+        } else {
+            TrackingConstants.GAP_THRESHOLD_MS
+        }
         val calculator = RideCalculator(
+            gapThresholdMs = gapThresholdMs,
             autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = autoPauseEnabled)
         )
         val elevationAccumulator = ElevationCalculator.StreamingAccumulator(

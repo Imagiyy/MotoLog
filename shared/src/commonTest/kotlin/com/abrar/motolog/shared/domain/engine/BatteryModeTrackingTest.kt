@@ -1,5 +1,6 @@
 package com.abrar.motolog.shared.domain.engine
 
+import com.abrar.motolog.shared.domain.TrackingConstants
 import com.abrar.motolog.shared.domain.model.GpsPoint
 import com.abrar.motolog.shared.domain.model.PauseState
 import kotlin.math.PI
@@ -111,5 +112,21 @@ class BatteryModeTrackingTest {
         assertEquals(PauseState.RECORDING, sm3s.onSpeedUpdate(0.0, 6000L))
         // t = 9s (exceeds 8s window) -> AUTO_PAUSED
         assertEquals(PauseState.AUTO_PAUSED, sm3s.onSpeedUpdate(0.0, 9000L))
+    }
+
+    @Test
+    fun batterySaverGapThreshold_allowsUpTo15SecondsWithoutDroppingDistance() {
+        val calc = RideCalculator(
+            gapThresholdMs = TrackingConstants.BATTERY_SAVER_GAP_THRESHOLD_MS
+        )
+        calc.process(GpsPoint(1_000L, originLat, originLon, speedMps = 20f, accuracyMeters = 5f))
+        // 12s interval (< 15s Battery Saver gap threshold, 240m at 20 m/s = 72 km/h)
+        val res = calc.process(
+            GpsPoint(13_000L, originLat + 240.0 * latPerMeter, originLon, speedMps = 20f, accuracyMeters = 5f)
+        )
+        assertTrue(res is PointFilterResult.Accepted)
+        assertEquals(false, res.isGap)
+        assertEquals(240.0, res.distanceIncrementMeters, 5.0)
+        assertEquals(240.0, calc.stats.totalDistanceMeters, 5.0)
     }
 }

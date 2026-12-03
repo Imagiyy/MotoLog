@@ -175,9 +175,12 @@ class DestinationViewModel @Inject constructor(
         if (hasFine || hasCoarse) {
             try {
                 client.lastLocation.addOnSuccessListener { loc ->
+                    val isFresh = loc != null &&
+                        (android.os.SystemClock.elapsedRealtime() - (loc.elapsedRealtimeNanos / 1_000_000L)) <= 60_000L
                     if (loc != null) {
                         applyFetchedLocation(loc)
-                    } else {
+                    }
+                    if (!isFresh) {
                         client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                             .addOnSuccessListener { curLoc ->
                                 if (curLoc != null) {
