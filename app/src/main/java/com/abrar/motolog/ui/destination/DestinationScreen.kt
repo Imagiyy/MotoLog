@@ -321,23 +321,24 @@ private fun DestinationPortraitLayout(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Clear destination button over map
+                        // Clear destination button over map (>= 48dp glove hit target)
                         Surface(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(12.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable { onClearSelectedDestination() },
                             color = palette.surface.copy(alpha = 0.9f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear Destination",
-                                tint = palette.dialText,
-                                modifier = Modifier
-                                    .padding(8.dp)
-                                    .size(20.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear Destination",
+                                    tint = palette.dialText,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
 
@@ -387,7 +388,7 @@ private fun DestinationPortraitLayout(
                             onClick = { onToggleMapPinMode(true) },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(56.dp),
                             shape = RoundedCornerShape(8.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, palette.primaryAccent),
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -689,7 +690,7 @@ private fun DestinationTopBar(
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onNavigateBack,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -709,7 +710,7 @@ private fun DestinationTopBar(
 
         IconButton(
             onClick = onToggleMapPinMode,
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
                 imageVector = if (isMapPinMode) Icons.Default.Search else Icons.Default.Map,
@@ -1201,23 +1202,28 @@ private fun AvoidanceChip(
 ) {
     Surface(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
             .border(
                 1.dp,
                 if (isSelected) palette.primaryAccent else palette.surfaceBorder.copy(alpha = 0.5f),
-                RoundedCornerShape(4.dp)
+                RoundedCornerShape(8.dp)
             )
             .clickable { onClick() },
         color = if (isSelected) palette.primaryAccent.copy(alpha = 0.2f) else palette.background
     ) {
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            color = if (isSelected) palette.primaryAccent else palette.dialText.copy(alpha = 0.6f),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = if (isSelected) palette.primaryAccent else palette.dialText.copy(alpha = 0.7f)
+            )
+        }
     }
 }
 

@@ -165,7 +165,7 @@ fun ThemedCockpitControlsRow(
     modifier: Modifier = Modifier,
     pauseLabel: String = "PAUSE",
     resumeLabel: String = "RESUME",
-    stopLabel: String = "STOP",
+    stopLabel: String = "HOLD STOP",
     cornerRadius: Dp = 8.dp
 ) {
     Row(

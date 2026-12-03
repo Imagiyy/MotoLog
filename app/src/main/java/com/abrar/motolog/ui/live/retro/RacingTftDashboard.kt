@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.BroadcastReceiver
@@ -792,7 +794,7 @@ private fun TftPortraitView(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(customColors.componentColor)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -807,35 +809,35 @@ private fun TftPortraitView(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
                         onClick = onToggleKeepScreenOn,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = if (keepScreenOn) Icons.Default.ScreenLockPortrait else Icons.Default.ScreenRotation,
                             contentDescription = "Keep Screen On",
                             tint = if (keepScreenOn) customColors.accentColor else customColors.textColor.copy(alpha = 0.5f),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
                     IconButton(
                         onClick = onNavigateToSettings,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
                             contentDescription = "Settings",
-                            tint = customColors.textColor.copy(alpha = 0.6f),
-                            modifier = Modifier.size(20.dp)
+                            tint = customColors.textColor.copy(alpha = 0.7f),
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
                     Surface(
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .border(1.2.dp, customColors.accentColor.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                             .clickable { onSwitchToMap() },
@@ -850,7 +852,7 @@ private fun TftPortraitView(
                                 imageVector = Icons.Default.Map,
                                 contentDescription = "Map",
                                 tint = customColors.accentColor,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "MAP",
@@ -865,7 +867,7 @@ private fun TftPortraitView(
                     if (isNavigationEnabled) {
                         Surface(
                             modifier = Modifier
-                                .height(36.dp)
+                                .height(48.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .border(1.2.dp, customColors.accentColor.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                                 .clickable { onNavigateToDestination() },
@@ -880,7 +882,7 @@ private fun TftPortraitView(
                                     imageVector = Icons.Default.Navigation,
                                     contentDescription = "Navigation",
                                     tint = customColors.accentColor,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = "NAV",
@@ -1431,8 +1433,9 @@ private fun TftLandscapeBottomBar(
         ) {
             // Telemetry & Device Status: Battery % + Altitude + Compass Heading
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Live Phone Battery %
                 BatteryIndicator(
@@ -1482,14 +1485,14 @@ private fun TftLandscapeBottomBar(
                 }
             }
 
-            // Interactive Controls Row (Glove friendly 56dp targets)
+            // Interactive Controls Row (Glove friendly >= 48dp/56dp targets)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
                     modifier = Modifier
-                        .height(38.dp)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .border(1.2.dp, customColors.accentColor.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                         .clickable { onSwitchToMap() },
@@ -1504,7 +1507,7 @@ private fun TftLandscapeBottomBar(
                             imageVector = Icons.Default.Map,
                             contentDescription = "Map",
                             tint = customColors.accentColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "MAP",
@@ -1519,7 +1522,7 @@ private fun TftLandscapeBottomBar(
                 if (isNavigationEnabled) {
                     Surface(
                         modifier = Modifier
-                            .height(38.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .border(1.2.dp, customColors.accentColor.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                             .clickable { onNavigateToDestination() },
@@ -1534,7 +1537,7 @@ private fun TftLandscapeBottomBar(
                                 imageVector = Icons.Default.Navigation,
                                 contentDescription = "Navigate",
                                 tint = customColors.accentColor,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "NAV",
@@ -1550,14 +1553,16 @@ private fun TftLandscapeBottomBar(
                 if (isIdle) {
                     Button(
                         onClick = onStartClick,
-                        modifier = Modifier.height(36.dp),
-                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier
+                            .height(56.dp)
+                            .widthIn(min = 112.dp),
+                        shape = RoundedCornerShape(6.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = customColors.accentColor)
                     ) {
                         Text(
                             text = "START",
                             color = if (customColors.accentColor.luminance() > 0.5f) Color.Black else Color.White,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace
                         )
@@ -1569,8 +1574,9 @@ private fun TftLandscapeBottomBar(
                         onResumeClick = onResumeClick,
                         onStopConfirmed = onStopConfirmed,
                         palette = palette,
-                        cornerRadius = 4.dp,
-                        modifier = Modifier.width(220.dp)
+                        stopLabel = "HOLD STOP",
+                        cornerRadius = 6.dp,
+                        modifier = Modifier.width(256.dp)
                     )
                 }
             }

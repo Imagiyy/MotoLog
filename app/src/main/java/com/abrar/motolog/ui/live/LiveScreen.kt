@@ -762,7 +762,7 @@ private fun TftWaitingForGpsView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onToggleKeepScreenOn,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = if (keepScreenOn) Icons.Default.ScreenLockPortrait else Icons.Default.ScreenRotation,
@@ -773,7 +773,7 @@ private fun TftWaitingForGpsView(
                     if (isNavigationEnabled) {
                         IconButton(
                             onClick = onNavigateToDestination,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Navigation,
@@ -784,7 +784,7 @@ private fun TftWaitingForGpsView(
                     }
                     IconButton(
                         onClick = onNavigateToSettings,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.SettingsIcon,
@@ -854,7 +854,9 @@ private fun TftWaitingForGpsView(
 
             RetroHoldToStopButton(
                 onStopConfirmed = onStopConfirmed,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
             )
         }
     }

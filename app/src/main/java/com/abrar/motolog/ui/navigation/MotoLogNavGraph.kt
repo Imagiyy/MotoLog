@@ -31,6 +31,7 @@ import kotlinx.serialization.Serializable
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TwoWheeler
@@ -92,7 +93,8 @@ enum class TopLevelDestination(
 @Composable
 fun MotoLogNavGraph(
     navEvent: NavIntentEvent? = null,
-    onNavEventConsumed: () -> Unit = {}
+    onNavEventConsumed: () -> Unit = {},
+    isRideActive: Boolean = false
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -122,6 +124,10 @@ fun MotoLogNavGraph(
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val isLiveScreen = currentDestination?.hasRoute(LiveRoute::class) == true
+    val isTopLevel = currentDestination?.let { dest ->
+        TopLevelDestination.entries.any { dest.hasRoute(it.route::class) }
+    } == true
+    val showBottomBar = isTopLevel && (!isLiveScreen || (!isLandscape && !isRideActive))
     val hapticFeedback = LocalHapticFeedback.current
 
     Scaffold(
@@ -129,13 +135,13 @@ fun MotoLogNavGraph(
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         bottomBar = {
-            if (!isLandscape || !isLiveScreen) {
+            if (showBottomBar) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
                     TopLevelDestination.entries.forEach { destination ->
-                        val isSelected = currentDestination?.hasRoute(destination.route::class) == true
+                        val isSelected = currentDestination.hasRoute(destination.route::class)
                         NavigationBarItem(
                             icon = {
                                 Icon(
@@ -183,10 +189,15 @@ fun MotoLogNavGraph(
             }
         }
     ) { innerPadding ->
+        val navHostModifier = if (showBottomBar) {
+            Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+        } else {
+            Modifier.navigationBarsPadding()
+        }
         NavHost(
             navController = navController,
             startDestination = LiveRoute,
-            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+            modifier = navHostModifier,
             enterTransition = { EnterTransition.None },
             exitTransition = { ExitTransition.None },
             popEnterTransition = { EnterTransition.None },

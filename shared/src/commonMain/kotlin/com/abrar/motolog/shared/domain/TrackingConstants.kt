@@ -249,4 +249,11 @@ object TrackingConstants {
 
     /** Minimum interval (seconds) between general voice announcements to avoid helmet chatter. */
     const val NAV_VOICE_MIN_INTERVAL_SECONDS: Long = 4L
+
+    // ============================================================
+    // Rider Safety UI
+    // ============================================================
+
+    /** Required continuous press duration (milliseconds) to confirm stopping a ride. */
+    const val HOLD_TO_STOP_DURATION_MS: Long = 2_000L
 }

@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -351,16 +353,17 @@ fun RetroLiveMap(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Switch to Full Cockpit button
+                // Switch to Full Cockpit button (>= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(24.dp))
                         .clickable { onSwitchToCockpit() },
                     color = palette.surface.copy(alpha = 0.92f)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -373,7 +376,7 @@ fun RetroLiveMap(
                         Text(
                             text = "COCKPIT",
                             color = palette.dialText,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 1.sp
@@ -381,16 +384,17 @@ fun RetroLiveMap(
                     }
                 }
 
-                // Destination / Navigation button
+                // Destination / Navigation button (>= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(24.dp))
                         .clickable { onNavigateToDestination() },
                     color = palette.surface.copy(alpha = 0.92f)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -403,7 +407,7 @@ fun RetroLiveMap(
                         Text(
                             text = "NAV",
                             color = palette.dialText,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 1.sp
@@ -412,10 +416,10 @@ fun RetroLiveMap(
                 }
             }
 
-            // Top Right Action: Recenter / Follow GPS Button
+            // Top Right Action: Recenter / Follow GPS Button (>= 48dp glove hit target)
             Surface(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .border(
                         1.5.dp,
@@ -468,7 +472,7 @@ fun RetroLiveMap(
                 onToggleMute = onToggleMute,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 64.dp, start = 12.dp, end = 12.dp)
+                    .padding(top = 68.dp, start = 12.dp, end = 12.dp)
             )
         }
 
@@ -515,16 +519,17 @@ fun RetroLiveMap(
                     mapUnavailable = mapUnavailable
                 )
 
-                // Minimize / Maximize HUD Toggle Button (Hide / Show Telemetry Values)
+                // Minimize / Maximize HUD Toggle Button (>= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.2.dp, palette.surfaceBorder.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .border(1.2.dp, palette.surfaceBorder.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
                         .clickable { isHudMinimized = !isHudMinimized },
                     color = palette.surface.copy(alpha = 0.92f)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -532,12 +537,12 @@ fun RetroLiveMap(
                             imageVector = if (isHudMinimized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = if (isHudMinimized) "Show Telemetry Values" else "Hide Telemetry Values",
                             tint = palette.primaryAccent,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = if (isHudMinimized) "SHOW VALUES" else "HIDE VALUES",
                             color = palette.dialText,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 0.5.sp
@@ -978,9 +983,10 @@ private fun RetroMiniCockpitCluster(
                         )
                     }
 
-                    // Stop Button (56dp min height)
+                    // Stop Button (56dp min height, 2s hold-to-stop)
                     RetroHoldToStopButton(
                         onStopConfirmed = onStopConfirmed,
+                        label = "HOLD STOP",
                         modifier = Modifier
                             .weight(1.2f)
                             .height(56.dp)
@@ -1098,18 +1104,18 @@ private fun RetroCompactMinimizedHudPill(
                 }
             }
 
-            // Right: Pause/Resume + Stop (or START in Idle)
+            // Right: Pause/Resume + Hold-to-Stop (or START in Idle)
             if (isIdle) {
                 Button(
                     onClick = onStartClick,
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.height(56.dp)
                 ) {
                     Text(
                         text = "START RIDE",
                         color = Color.Black,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
                     )
@@ -1123,12 +1129,15 @@ private fun RetroCompactMinimizedHudPill(
                         onClick = {
                             if (pauseState.isPaused) onResumeClick() else onPauseClick()
                         },
+                        modifier = Modifier
+                            .height(56.dp)
+                            .widthIn(min = 80.dp),
                         shape = RoundedCornerShape(8.dp),
                         color = if (pauseState.isPaused) JewelAmber.copy(alpha = 0.2f) else palette.surfaceBorder.copy(alpha = 0.4f),
                         border = BorderStroke(1.dp, if (pauseState.isPaused) JewelAmber else palette.primaryAccent)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -1136,12 +1145,12 @@ private fun RetroCompactMinimizedHudPill(
                                 imageVector = if (pauseState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                                 contentDescription = null,
                                 tint = if (pauseState.isPaused) JewelAmber else palette.primaryAccent,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = if (pauseState.isPaused) "RESUME" else "PAUSE",
                                 color = if (pauseState.isPaused) JewelAmber else palette.dialText,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -1150,9 +1159,10 @@ private fun RetroCompactMinimizedHudPill(
 
                     RetroHoldToStopButton(
                         onStopConfirmed = onStopConfirmed,
+                        label = "HOLD STOP",
                         modifier = Modifier
-                            .width(110.dp)
-                            .height(36.dp)
+                            .widthIn(min = 122.dp)
+                            .height(56.dp)
                     )
                 }
             }
@@ -1207,33 +1217,40 @@ fun NavigationTurnGuidanceCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .border(1.dp, JewelRed.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, JewelRed.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
                                 .clickable { onManualReroute() },
                             color = JewelRed.copy(alpha = 0.25f)
                         ) {
-                            Text(
-                                text = "RETRY",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    text = "RETRY",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
                         }
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { onDismissRerouteError() },
                             color = palette.surfaceBorder.copy(alpha = 0.3f)
                         ) {
-                            Text(
-                                text = "✕",
-                                color = palette.dialText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "✕",
+                                    color = palette.dialText,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -1289,19 +1306,24 @@ fun NavigationTurnGuidanceCard(
                     }
                     Surface(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(1.dp, JewelAmber.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, JewelAmber.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
                             .clickable { onManualReroute() },
                         color = JewelAmber.copy(alpha = 0.25f)
                     ) {
-                        Text(
-                            text = "REROUTE",
-                            color = JewelAmber,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                text = "REROUTE",
+                                color = JewelAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
             } else if (navState.isGpsLost) {
@@ -1508,10 +1530,10 @@ fun NavigationBottomBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Camera Mode button (Head-Up 3D vs North-Up 2D)
+                // Camera Mode button (Head-Up 3D vs North-Up 2D, >= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
-                        .height(44.dp)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .border(1.dp, palette.surfaceBorder, RoundedCornerShape(8.dp))
                         .clickable { onToggleCameraMode() },
@@ -1531,7 +1553,7 @@ fun NavigationBottomBar(
                         Text(
                             text = if (navState.cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP) "3D HEAD-UP" else "2D NORTH",
                             color = palette.dialText,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -1539,10 +1561,10 @@ fun NavigationBottomBar(
                 }
 
                 if (navState.cameraFollowMode == CameraFollowMode.FREE) {
-                    // Recenter button
+                    // Recenter button (>= 48dp glove hit target)
                     Surface(
                         modifier = Modifier
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .border(1.5.dp, palette.primaryAccent, RoundedCornerShape(8.dp))
                             .clickable { onRecenterCamera() },
@@ -1562,7 +1584,7 @@ fun NavigationBottomBar(
                             Text(
                                 text = "RECENTER",
                                 color = palette.primaryAccent,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -1572,17 +1594,17 @@ fun NavigationBottomBar(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // END NAVIGATION button (Glove-friendly, distinct red tone)
+                // END NAVIGATION button (Glove-friendly >= 52dp target, distinct red tone)
                 Button(
                     onClick = onEndNavigation,
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = JewelRed),
-                    modifier = Modifier.height(44.dp)
+                    modifier = Modifier.height(52.dp)
                 ) {
                     Text(
                         text = "END NAV",
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 1.sp

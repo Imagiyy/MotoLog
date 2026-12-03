@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abrar.motolog.data.settings.DashboardThemeConfig
 import com.abrar.motolog.data.settings.SettingsRepository
+import com.abrar.motolog.domain.repository.TrackingRepository
+import com.abrar.motolog.shared.domain.repository.TrackingSessionState
 import com.abrar.motolog.ui.navigation.MotoLogNavGraph
 import com.abrar.motolog.ui.navigation.NavIntentEvent
 import com.abrar.motolog.ui.startup.StartupLoadingScreen
@@ -40,6 +42,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var settingsRepository: SettingsRepository
+
+    @Inject
+    lateinit var trackingRepository: TrackingRepository
 
     private val navEventChannel = Channel<NavIntentEvent>(Channel.BUFFERED)
 
@@ -67,6 +72,10 @@ class MainActivity : ComponentActivity() {
 
             val resolvedTheme = themeConfigOrNull ?: DashboardThemeConfig()
             val showLoadingOverlay = themeConfigOrNull == null || !minSplashElapsed
+            val sessionState by trackingRepository.sessionState
+                .collectAsStateWithLifecycle(initialValue = TrackingSessionState.Idle)
+            val isRideActive = sessionState is TrackingSessionState.WaitingForGps ||
+                sessionState is TrackingSessionState.Tracking
 
             MotoLogTheme(
                 textColor = Color(resolvedTheme.textColor),
@@ -78,7 +87,8 @@ class MainActivity : ComponentActivity() {
                     if (themeConfigOrNull != null) {
                         MotoLogNavGraph(
                             navEvent = activeNavEvent,
-                            onNavEventConsumed = { activeNavEvent = null }
+                            onNavEventConsumed = { activeNavEvent = null },
+                            isRideActive = isRideActive
                         )
                     }
 

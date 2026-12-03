@@ -112,5 +112,6 @@ class TrackingConstantsTest {
             TrackingConstants.NAV_VOICE_MIN_INTERVAL_SECONDS > 0,
             "Minimum interval must be positive"
         )
+        assertEquals(2_000L, TrackingConstants.HOLD_TO_STOP_DURATION_MS)
     }
 }
