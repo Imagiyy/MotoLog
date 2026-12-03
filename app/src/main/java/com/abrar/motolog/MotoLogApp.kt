@@ -7,6 +7,9 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -19,18 +22,26 @@ import javax.inject.Inject
 class MotoLogApp : Application() {
     @Inject lateinit var backupManager: BackupManager
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _isStartupReady = MutableStateFlow(false)
+    val isStartupReady: StateFlow<Boolean> = _isStartupReady.asStateFlow()
+
     override fun onCreate() {
         super.onCreate()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        appScope.launch {
             try {
-                com.abrar.motolog.service.MaintenanceCheckWorker.schedule(this@MotoLogApp)
-            } catch (e: Exception) {
-                Log.e("MotoLogApp", "Could not schedule maintenance worker", e)
-            }
-            try {
-                backupManager.recoverPendingRestore()
-            } catch (e: Exception) {
-                Log.e("MotoLogApp", "Pending backup restore could not finish; it will be retried", e)
+                try {
+                    com.abrar.motolog.service.MaintenanceCheckWorker.schedule(this@MotoLogApp)
+                } catch (e: Exception) {
+                    Log.e("MotoLogApp", "Could not schedule maintenance worker", e)
+                }
+                try {
+                    backupManager.recoverPendingRestore()
+                } catch (e: Exception) {
+                    Log.e("MotoLogApp", "Pending backup restore could not finish; it will be retried", e)
+                }
+            } finally {
+                _isStartupReady.value = true
             }
         }
     }

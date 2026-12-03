@@ -256,4 +256,7 @@ object TrackingConstants {
 
     /** Required continuous press duration (milliseconds) to confirm stopping a ride. */
     const val HOLD_TO_STOP_DURATION_MS: Long = 2_000L
+
+    /** Minimum visible duration (milliseconds) for the startup loading screen. */
+    const val STARTUP_MIN_LOADING_DURATION_MS: Long = 1_000L
 }

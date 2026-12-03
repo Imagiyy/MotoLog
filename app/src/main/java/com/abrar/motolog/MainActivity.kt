@@ -2,6 +2,7 @@ package com.abrar.motolog
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,11 +26,13 @@ import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
 import com.abrar.motolog.ui.navigation.MotoLogNavGraph
 import com.abrar.motolog.ui.navigation.NavIntentEvent
+import com.abrar.motolog.ui.startup.StartupLoadingPolicy
 import com.abrar.motolog.ui.startup.StartupLoadingScreen
 import com.abrar.motolog.ui.theme.MotoLogTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 
 /**
@@ -55,6 +58,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeConfigOrNull by settingsRepository.dashboardThemeConfig
                 .collectAsStateWithLifecycle(initialValue = null)
+            val appStartupFlow = remember(application) {
+                (application as? MotoLogApp)?.isStartupReady ?: flowOf(true)
+            }
+            val appStartupReady by appStartupFlow.collectAsStateWithLifecycle(
+                initialValue = (application as? MotoLogApp)?.isStartupReady?.value ?: true
+            )
             var activeNavEvent by remember { androidx.compose.runtime.mutableStateOf<NavIntentEvent?>(null) }
             LaunchedEffect(activeNavEvent) {
                 if (activeNavEvent == null) {
@@ -63,15 +72,26 @@ class MainActivity : ComponentActivity() {
             }
 
             var minSplashElapsed by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
+            val splashStartElapsedMs = rememberSaveable { SystemClock.elapsedRealtime() }
+            LaunchedEffect(minSplashElapsed) {
                 if (!minSplashElapsed) {
-                    delay(450L)
+                    val remainingMs = StartupLoadingPolicy.remainingMinDisplayMs(
+                        startedElapsedMs = splashStartElapsedMs,
+                        nowElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                    if (remainingMs > 0L) {
+                        delay(remainingMs)
+                    }
                     minSplashElapsed = true
                 }
             }
 
+            val isStartupReady = appStartupReady && themeConfigOrNull != null
             val resolvedTheme = themeConfigOrNull ?: DashboardThemeConfig()
-            val showLoadingOverlay = themeConfigOrNull == null || !minSplashElapsed
+            val showLoadingOverlay = StartupLoadingPolicy.shouldShowLoadingOverlay(
+                isMinDurationElapsed = minSplashElapsed,
+                isStartupReady = isStartupReady
+            )
             val sessionState by trackingRepository.sessionState
                 .collectAsStateWithLifecycle(initialValue = TrackingSessionState.Idle)
             val isRideActive = sessionState is TrackingSessionState.WaitingForGps ||
@@ -84,7 +104,7 @@ class MainActivity : ComponentActivity() {
                 componentColor = Color(resolvedTheme.componentColor)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (themeConfigOrNull != null) {
+                    if (isStartupReady) {
                         MotoLogNavGraph(
                             navEvent = activeNavEvent,
                             onNavEventConsumed = { activeNavEvent = null },

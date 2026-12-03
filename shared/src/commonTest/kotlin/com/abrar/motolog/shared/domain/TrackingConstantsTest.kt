@@ -113,5 +113,6 @@ class TrackingConstantsTest {
             "Minimum interval must be positive"
         )
         assertEquals(2_000L, TrackingConstants.HOLD_TO_STOP_DURATION_MS)
+        assertEquals(1_000L, TrackingConstants.STARTUP_MIN_LOADING_DURATION_MS)
     }
 }
