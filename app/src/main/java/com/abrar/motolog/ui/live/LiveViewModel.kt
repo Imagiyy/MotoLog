@@ -15,14 +15,18 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+import android.content.Context
+import com.abrar.motolog.data.io.RideShareHelper
 import com.abrar.motolog.data.local.dao.RideDao
 import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.domain.repository.GarageRepository
 import com.abrar.motolog.shared.domain.repository.GeocodingRepository
+import com.abrar.motolog.shared.domain.util.RideNameGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 
@@ -407,6 +411,15 @@ class LiveViewModel @Inject constructor(
                         }
                         if (computedTitle != null) {
                             rideDao.update(existingRide.copy(name = computedTitle))
+                            val afterNameState = _uiState.value
+                            if (afterNameState is LiveUiState.Stopped && afterNameState.rideId == rideId) {
+                                _uiState.value = afterNameState.copy(rideName = computedTitle)
+                            }
+                        }
+                    } else if (existingRide != null && existingRide.name.isNotBlank()) {
+                        val afterNameState = _uiState.value
+                        if (afterNameState is LiveUiState.Stopped && afterNameState.rideId == rideId) {
+                            _uiState.value = afterNameState.copy(rideName = existingRide.name)
                         }
                     }
                 } catch (_: Exception) {}
@@ -459,6 +472,59 @@ class LiveViewModel @Inject constructor(
         val repo = garageRepository ?: return
         viewModelScope.launch {
             repo.setCurrentBikeId(bikeId)
+        }
+    }
+
+    fun renameStoppedRide(rideId: Long, newName: String) {
+        if (rideId <= 0L) return
+        val dao = rideDao ?: return
+        viewModelScope.launch(ioDispatcher) {
+            val existing = dao.getRideById(rideId) ?: return@launch
+            val fallback = RideNameGenerator.defaultNameForTimestamp(existing.startTime)
+            val sanitized = RideNameGenerator.sanitizeRideName(newName, fallback, maxLength = 50)
+            dao.update(existing.copy(name = sanitized))
+            val current = _uiState.value
+            if (current is LiveUiState.Stopped && current.rideId == rideId) {
+                _uiState.value = current.copy(rideName = sanitized)
+            }
+        }
+    }
+
+    fun assignBikeToStoppedRide(rideId: Long, bikeId: Long?) {
+        if (rideId <= 0L) return
+        val dao = rideDao ?: return
+        viewModelScope.launch(ioDispatcher) {
+            dao.updateRideBike(rideId, bikeId)
+            val assignedName = bikeId?.let { garageRepository?.getBikeById(it)?.name }
+            val current = _uiState.value
+            if (current is LiveUiState.Stopped && current.rideId == rideId) {
+                _uiState.value = current.copy(bikeName = assignedName)
+            }
+        }
+    }
+
+    fun shareStoppedRideGpx(context: Context, rideId: Long) {
+        if (rideId <= 0L) return
+        val dao = rideDao ?: return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val ride = dao.getRideById(rideId) ?: return@launch
+                RideShareHelper.buildAndLaunchGpxShareIntent(
+                    context = context,
+                    ride = ride,
+                    ridePointDao = ridePointDao,
+                    fallbackPointsProvider = { emptyList() },
+                    useMetricUnits = useMetricUnits.value
+                )
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Failed to share GPX: ${e.localizedMessage ?: "Unknown error"}",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 

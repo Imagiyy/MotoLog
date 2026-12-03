@@ -94,6 +94,7 @@ sealed interface LiveUiState {
         val routeCoordinates: List<Pair<Double, Double>> = emptyList(),
         val startLocationName: String? = null,
         val endLocationName: String? = null,
-        val bikeName: String? = null
+        val bikeName: String? = null,
+        val rideName: String? = null
     ) : LiveUiState
 }

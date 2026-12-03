@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,15 +28,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TwoWheeler
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
@@ -106,9 +115,16 @@ fun RideSummaryView(
     onStartNewRide: () -> Unit,
     modifier: Modifier = Modifier,
     mapStyleProvider: MapStyleProvider = remember { OpenFreeMapStyleProvider() },
-    onViewDetails: () -> Unit = {}
+    onViewDetails: () -> Unit = {},
+    availableBikes: List<BikeEntity> = emptyList(),
+    onRenameRide: ((String) -> Unit)? = null,
+    onAssignBike: ((Long?) -> Unit)? = null,
+    onShareGpx: (() -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showAssignBikeDialog by remember { mutableStateOf(false) }
+
     BoxWithConstraints(
         modifier = modifier
             .background(
@@ -131,7 +147,14 @@ fun RideSummaryView(
                 useMetricUnits = useMetricUnits,
                 mapStyleProvider = mapStyleProvider,
                 onStartNewRide = onStartNewRide,
-                onViewDetails = onViewDetails
+                onViewDetails = onViewDetails,
+                showQuickActions = state.rideId > 0L,
+                canRename = onRenameRide != null,
+                canAssignBike = onAssignBike != null && availableBikes.isNotEmpty(),
+                canShareGpx = onShareGpx != null,
+                onOpenRename = { showRenameDialog = true },
+                onOpenAssignBike = { showAssignBikeDialog = true },
+                onShareGpx = { onShareGpx?.invoke() }
             )
         } else {
             PortraitRideSummaryContent(
@@ -139,9 +162,135 @@ fun RideSummaryView(
                 useMetricUnits = useMetricUnits,
                 mapStyleProvider = mapStyleProvider,
                 onStartNewRide = onStartNewRide,
-                onViewDetails = onViewDetails
+                onViewDetails = onViewDetails,
+                showQuickActions = state.rideId > 0L,
+                canRename = onRenameRide != null,
+                canAssignBike = onAssignBike != null && availableBikes.isNotEmpty(),
+                canShareGpx = onShareGpx != null,
+                onOpenRename = { showRenameDialog = true },
+                onOpenAssignBike = { showAssignBikeDialog = true },
+                onShareGpx = { onShareGpx?.invoke() }
             )
         }
+    }
+
+    if (showRenameDialog && onRenameRide != null) {
+        var draftName by remember(state.rideId, state.rideName) {
+            mutableStateOf(state.rideName ?: resolveSummaryRouteTitle(state))
+        }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Rename Ride") },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { if (it.length <= 50) draftName = it },
+                    label = { Text("Ride Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRenameRide(draftName)
+                        showRenameDialog = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showRenameDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showAssignBikeDialog && onAssignBike != null) {
+        AlertDialog(
+            onDismissRequest = { showAssignBikeDialog = false },
+            title = { Text("Assign Motorcycle") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            onAssignBike(null)
+                            showAssignBikeDialog = false
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (state.bikeName == null) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("No motorcycle assigned")
+                            if (state.bikeName == null) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = colorScheme.primary)
+                            }
+                        }
+                    }
+
+                    availableBikes.forEach { bike ->
+                        val selected = bike.name == state.bikeName
+                        Surface(
+                            onClick = {
+                                onAssignBike(bike.id)
+                                showAssignBikeDialog = false
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(bike.name, fontWeight = FontWeight.Bold)
+                                    if (bike.makeModel.isNotBlank()) {
+                                        Text(
+                                            bike.makeModel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showAssignBikeDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Done")
+                }
+            }
+        )
     }
 }
 
@@ -154,7 +303,14 @@ private fun PortraitRideSummaryContent(
     useMetricUnits: Boolean,
     mapStyleProvider: MapStyleProvider,
     onStartNewRide: () -> Unit,
-    onViewDetails: () -> Unit
+    onViewDetails: () -> Unit,
+    showQuickActions: Boolean,
+    canRename: Boolean,
+    canAssignBike: Boolean,
+    canShareGpx: Boolean,
+    onOpenRename: () -> Unit,
+    onOpenAssignBike: () -> Unit,
+    onShareGpx: () -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -187,21 +343,33 @@ private fun PortraitRideSummaryContent(
 
         // 3. Start -> End Route Title
         SummaryRouteTitle(
-            startLocation = state.startLocationName,
-            endLocation = state.endLocationName,
-            bikeName = state.bikeName
+            state = state
         )
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        // 4. Primary 3-Column Metrics Row (Distance, Drive Time, Avg Speed)
+        // 4. Primary 3-Column Metrics Row (Distance, Moving Time, Avg Speed)
         SummaryMetricsRow(
             stats = state.stats,
             useMetricUnits = useMetricUnits,
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(modifier = Modifier.height(36.dp))
+        if (showQuickActions && (canRename || canAssignBike || canShareGpx)) {
+            Spacer(modifier = Modifier.height(20.dp))
+            SummaryQuickActionsRow(
+                bikeName = state.bikeName,
+                canRename = canRename,
+                canAssignBike = canAssignBike,
+                canShareGpx = canShareGpx,
+                onRenameClick = onOpenRename,
+                onAssignBikeClick = onOpenAssignBike,
+                onShareGpxClick = onShareGpx,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
 
         // 5. Glove-Friendly Action Buttons
         SummaryActionButtons(
@@ -224,7 +392,14 @@ private fun LandscapeRideSummaryContent(
     useMetricUnits: Boolean,
     mapStyleProvider: MapStyleProvider,
     onStartNewRide: () -> Unit,
-    onViewDetails: () -> Unit
+    onViewDetails: () -> Unit,
+    showQuickActions: Boolean,
+    canRename: Boolean,
+    canAssignBike: Boolean,
+    canShareGpx: Boolean,
+    onOpenRename: () -> Unit,
+    onOpenAssignBike: () -> Unit,
+    onShareGpx: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -252,7 +427,7 @@ private fun LandscapeRideSummaryContent(
             )
         }
 
-        // Right Column: Header, Title, Metrics, Buttons
+        // Right Column: Header, Title, Metrics, Quick Actions, Buttons
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -266,9 +441,7 @@ private fun LandscapeRideSummaryContent(
             Spacer(modifier = Modifier.height(10.dp))
 
             SummaryRouteTitle(
-                startLocation = state.startLocationName,
-                endLocation = state.endLocationName,
-                bikeName = state.bikeName
+                state = state
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -279,7 +452,21 @@ private fun LandscapeRideSummaryContent(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            if (showQuickActions && (canRename || canAssignBike || canShareGpx)) {
+                Spacer(modifier = Modifier.height(14.dp))
+                SummaryQuickActionsRow(
+                    bikeName = state.bikeName,
+                    canRename = canRename,
+                    canAssignBike = canAssignBike,
+                    canShareGpx = canShareGpx,
+                    onRenameClick = onOpenRename,
+                    onAssignBikeClick = onOpenAssignBike,
+                    onShareGpxClick = onShareGpx,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             SummaryActionButtons(
                 rideId = state.rideId,
@@ -1009,30 +1196,35 @@ private fun DrawScope.drawAbstractGridLines(width: Float, height: Float, gridCol
 // ============================================================
 // Start -> End Title
 // ============================================================
-@Composable
-private fun SummaryRouteTitle(
-    startLocation: String?,
-    endLocation: String?,
-    bikeName: String?,
-    modifier: Modifier = Modifier
-) {
-    val titleText = when {
-        !startLocation.isNullOrBlank() && !endLocation.isNullOrBlank() && startLocation != endLocation -> {
-            "$startLocation → $endLocation"
+private fun resolveSummaryRouteTitle(state: LiveUiState.Stopped): String {
+    if (!state.rideName.isNullOrBlank()) return state.rideName
+    return when {
+        !state.startLocationName.isNullOrBlank() && !state.endLocationName.isNullOrBlank() && state.startLocationName != state.endLocationName -> {
+            "${state.startLocationName} → ${state.endLocationName}"
         }
-        !startLocation.isNullOrBlank() && !endLocation.isNullOrBlank() -> {
-            "$startLocation Loop"
+        !state.startLocationName.isNullOrBlank() && !state.endLocationName.isNullOrBlank() -> {
+            "${state.startLocationName} Loop"
         }
-        !startLocation.isNullOrBlank() -> {
-            "$startLocation Ride"
+        !state.startLocationName.isNullOrBlank() -> {
+            "${state.startLocationName} Ride"
         }
-        !endLocation.isNullOrBlank() -> {
-            "Ride to $endLocation"
+        !state.endLocationName.isNullOrBlank() -> {
+            "Ride to ${state.endLocationName}"
         }
-        !bikeName.isNullOrBlank() -> {
-            "$bikeName Ride"
+        !state.bikeName.isNullOrBlank() -> {
+            "${state.bikeName} Ride"
         }
         else -> "Ride Complete"
+    }
+}
+
+@Composable
+private fun SummaryRouteTitle(
+    state: LiveUiState.Stopped,
+    modifier: Modifier = Modifier
+) {
+    val titleText = remember(state.rideName, state.startLocationName, state.endLocationName, state.bikeName) {
+        resolveSummaryRouteTitle(state)
     }
 
     Text(
@@ -1045,6 +1237,70 @@ private fun SummaryRouteTitle(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun SummaryQuickActionsRow(
+    bikeName: String?,
+    canRename: Boolean,
+    canAssignBike: Boolean,
+    canShareGpx: Boolean,
+    onRenameClick: () -> Unit,
+    onAssignBikeClick: () -> Unit,
+    onShareGpxClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (canRename) {
+            OutlinedButton(
+                onClick = onRenameClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+            ) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Rename", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (canAssignBike) {
+            OutlinedButton(
+                onClick = onAssignBikeClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+            ) {
+                Icon(Icons.Default.TwoWheeler, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(bikeName ?: "Bike", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (canShareGpx) {
+            OutlinedButton(
+                onClick = onShareGpxClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Share", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }
 
 // ============================================================

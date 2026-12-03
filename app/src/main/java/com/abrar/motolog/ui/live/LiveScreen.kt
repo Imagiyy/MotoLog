@@ -427,6 +427,10 @@ fun LiveScreen(
                         onNavigateToRideDetail(state.rideId)
                     }
                 },
+                availableBikes = availableBikes,
+                onRenameRide = { newName -> viewModel.renameStoppedRide(state.rideId, newName) },
+                onAssignBike = { bikeId -> viewModel.assignBikeToStoppedRide(state.rideId, bikeId) },
+                onShareGpx = { viewModel.shareStoppedRideGpx(context, state.rideId) },
                 modifier = modifier.fillMaxSize()
             )
         }

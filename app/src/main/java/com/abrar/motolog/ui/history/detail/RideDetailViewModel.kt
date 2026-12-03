@@ -11,6 +11,7 @@ import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.map.MapLibreMapProvider
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.domain.engine.RouteMapPreparer
+import com.abrar.motolog.shared.domain.engine.RideChartPreparer
 import com.abrar.motolog.shared.domain.engine.SplitCalculator
 import com.abrar.motolog.domain.repository.RideRepository
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
@@ -30,18 +31,15 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
 import com.abrar.motolog.data.io.CsvExporter
 import com.abrar.motolog.data.io.GpxExporter
+import com.abrar.motolog.data.io.RideShareHelper
 import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.shared.domain.engine.UnitConverter
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * ViewModel for the Ride Detail screen.
@@ -165,9 +163,10 @@ class RideDetailViewModel internal constructor(
                     )
                 }
 
-                Pair(
+                Triple(
                     computeSplitsForPoints(points, _uiState.value.selectedSplitInterval),
-                    RouteMapPreparer.prepare(entities)
+                    RouteMapPreparer.prepare(entities),
+                    RideChartPreparer.prepare(points)
                 )
             }
 
@@ -176,7 +175,8 @@ class RideDetailViewModel internal constructor(
                     isSplitsLoading = false,
                     isVisualsLoading = false,
                     splits = visuals.first,
-                    routeMap = visuals.second
+                    routeMap = visuals.second,
+                    profileSeries = visuals.third
                 )
             }
         }
@@ -422,74 +422,15 @@ class RideDetailViewModel internal constructor(
 
     fun shareRideGpx(context: Context) {
         val currentRide = _uiState.value.ride ?: return
-        val appContext = context.applicationContext
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val exportDir = File(appContext.cacheDir, "exports").apply { mkdirs() }
-                val exportFile = File(exportDir, "ride_${currentRide.id}.gpx")
-
-                FileOutputStream(exportFile).use { stream ->
-                    val dao = ridePointDao
-                    if (dao != null) {
-                        GpxExporter.exportRidesPaged(
-                            rides = listOf(currentRide),
-                            pointsProvider = { rideId, offset, limit ->
-                                dao.getPointsForRidePaged(rideId, limit, offset)
-                            },
-                            outputStream = stream
-                        )
-                    } else {
-                        val points = rideRepository.getPointsForRide(currentRide.id)
-                        GpxExporter.exportRide(
-                            currentRide,
-                            points.map { pt ->
-                                RidePointEntity(
-                                    rideId = currentRide.id,
-                                    timestamp = pt.timestampEpochMs,
-                                    latitude = pt.latitude,
-                                    longitude = pt.longitude,
-                                    speedMs = pt.speedMps?.toDouble() ?: 0.0,
-                                    accuracyMeters = pt.accuracyMeters,
-                                    altitudeMeters = pt.altitudeMeters ?: 0.0,
-                                    isPaused = pt.isPaused,
-                                    isGap = pt.isGap
-                                )
-                            },
-                            stream
-                        )
-                    }
-                }
-
-                val contentUri = FileProvider.getUriForFile(
-                    appContext,
-                    "${appContext.packageName}.fileprovider",
-                    exportFile
+                RideShareHelper.buildAndLaunchGpxShareIntent(
+                    context = context,
+                    ride = currentRide,
+                    ridePointDao = ridePointDao,
+                    fallbackPointsProvider = { rideRepository.getPointsForRide(currentRide.id) },
+                    useMetricUnits = useMetricUnits.value
                 )
-
-                val rideName = currentRide.name.ifBlank { "Motorcycle Ride" }
-                val totalDistKm = currentRide.distanceMeters / 1000.0
-                val maxSpeedKmh = currentRide.maxSpeedMs * 3.6
-                val shareSummary = "$rideName • %.1f km • Max %.1f km/h".format(
-                    java.util.Locale.US,
-                    totalDistKm,
-                    maxSpeedKmh
-                )
-
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "*/*"
-                    putExtra(Intent.EXTRA_STREAM, contentUri)
-                    clipData = android.content.ClipData.newRawUri("ride_${currentRide.id}.gpx", contentUri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    putExtra(Intent.EXTRA_SUBJECT, rideName)
-                    putExtra(Intent.EXTRA_TEXT, shareSummary)
-                }
-
-                val chooser = Intent.createChooser(shareIntent, "Share GPX Track").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                withContext(Dispatchers.Main) {
-                    context.startActivity(chooser)
-                }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     android.widget.Toast.makeText(

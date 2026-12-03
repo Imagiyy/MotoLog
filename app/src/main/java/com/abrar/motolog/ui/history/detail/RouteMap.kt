@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import org.maplibre.compose.camera.CameraAnimation
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expressions.dsl.const
+import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.layers.CircleLayer
 import org.maplibre.compose.layers.LineLayer
 import org.maplibre.compose.map.AndroidRenderMode
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
@@ -64,6 +67,9 @@ fun RouteMap(
     mapStyleProvider: MapStyleProvider,
     isDarkTheme: Boolean = true,
     useMetricUnits: Boolean = true,
+    isInteractive: Boolean = true,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isNativeSupported = remember { MapSupport.isNativeSupported }
@@ -89,6 +95,8 @@ fun RouteMap(
                 attribution = mapStyleProvider.getAttribution(),
                 mapUnavailable = true,
                 isDarkMap = isDarkTheme,
+                isFullscreen = isFullscreen,
+                onToggleFullscreen = onToggleFullscreen,
                 onToggleMapTheme = {},
                 onZoomIn = {},
                 onZoomOut = {},
@@ -204,11 +212,20 @@ fun RouteMap(
     }
 
     Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
-        MaplibreMap(
-            state = mapState,
-            uiOptions = uiOptions,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (isInteractive) {
+            MaplibreMap(
+                state = mapState,
+                uiOptions = uiOptions,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            MaplibreMap(
+                state = mapState,
+                uiOptions = uiOptions,
+                interactions = MapInteractions.None,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         RouteMapOverlay(
             minSpeedKmh = route.minSpeedKmh,
             maxSpeedKmh = route.maxSpeedKmh,
@@ -216,6 +233,8 @@ fun RouteMap(
             attribution = mapStyleProvider.getAttribution(),
             mapUnavailable = mapUnavailable,
             isDarkMap = isDarkMap,
+            isFullscreen = isFullscreen,
+            onToggleFullscreen = onToggleFullscreen,
             onToggleMapTheme = { isDarkMap = !isDarkMap },
             onZoomIn = {
                 coroutineScope.launch {
@@ -293,6 +312,8 @@ private fun RouteMapOverlay(
     attribution: String,
     mapUnavailable: Boolean,
     isDarkMap: Boolean,
+    isFullscreen: Boolean,
+    onToggleFullscreen: (() -> Unit)?,
     onToggleMapTheme: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
@@ -305,12 +326,32 @@ private fun RouteMapOverlay(
             .padding(10.dp),
         horizontalAlignment = Alignment.End
     ) {
-        // Floating Controls Column (Theme toggle, Zoom In, Zoom Out, Fit Route)
+        // Floating Controls Column (Fullscreen, Theme toggle, Zoom In, Zoom Out, Fit Route)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(bottom = 6.dp)
         ) {
+            if (onToggleFullscreen != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 3.dp
+                ) {
+                    IconButton(
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = if (isFullscreen) "Exit Fullscreen" else "Fullscreen Map",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -318,13 +359,13 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onToggleMapTheme,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = if (isDarkMap) Icons.Default.LightMode else Icons.Default.DarkMode,
                         contentDescription = if (isDarkMap) "Switch to Light Map" else "Switch to Dark Map",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -336,7 +377,7 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onZoomIn,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -354,7 +395,7 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onZoomOut,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Remove,
@@ -372,13 +413,13 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onFitRoute,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CropFree,
                         contentDescription = "Fit Entire Route",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

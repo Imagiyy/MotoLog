@@ -3,8 +3,11 @@ package com.abrar.motolog.ui.history.detail
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,13 +28,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,16 +54,28 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.filled.TwoWheeler
@@ -64,6 +86,7 @@ import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.ui.garage.RegistrationPlateBadge
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilterChip
+import com.abrar.motolog.shared.domain.engine.RideProfileSeries
 import com.abrar.motolog.shared.domain.engine.UnitConverter
 import com.abrar.motolog.shared.domain.model.RideSplit
 import com.abrar.motolog.shared.domain.model.RouteMapData
@@ -94,6 +117,14 @@ fun RideDetailScreen(
     ) { uri: Uri? ->
         uri?.let { viewModel.exportRideGpx(context, it) }
     }
+
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri: Uri? ->
+        uri?.let { viewModel.exportRideCsv(context, it) }
+    }
+
+    var isOverflowMenuOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -129,17 +160,42 @@ fun RideDetailScreen(
                                 contentDescription = "Share GPX"
                             )
                         }
-                        IconButton(onClick = { gpxExportLauncher.launch("ride_${ride.id}.gpx") }) {
-                            Icon(
-                                imageVector = Icons.Default.FileDownload,
-                                contentDescription = "Export GPX"
-                            )
-                        }
-                        IconButton(onClick = viewModel::openRenameDialog) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Rename ride"
-                            )
+                        Box {
+                            IconButton(onClick = { isOverflowMenuOpen = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More Ride Actions"
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = isOverflowMenuOpen,
+                                onDismissRequest = { isOverflowMenuOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Rename Ride") },
+                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                    onClick = {
+                                        isOverflowMenuOpen = false
+                                        viewModel.openRenameDialog()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export GPX") },
+                                    leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                                    onClick = {
+                                        isOverflowMenuOpen = false
+                                        gpxExportLauncher.launch("ride_${ride.id}.gpx")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export CSV") },
+                                    leadingIcon = { Icon(Icons.Default.TableChart, contentDescription = null) },
+                                    onClick = {
+                                        isOverflowMenuOpen = false
+                                        csvExportLauncher.launch("ride_${ride.id}.csv")
+                                    }
+                                )
+                            }
                         }
                     }
                 },
@@ -184,6 +240,7 @@ fun RideDetailScreen(
                         selectedSplitInterval = uiState.selectedSplitInterval,
                         onSelectSplitInterval = viewModel::setSplitInterval,
                         routeMap = uiState.routeMap,
+                        profileSeries = uiState.profileSeries,
                         isVisualsLoading = uiState.isVisualsLoading,
                         mapStyleProvider = viewModel.mapStyleProvider,
                         isSplitsLoading = uiState.isSplitsLoading,
@@ -226,6 +283,7 @@ private fun RideDetailContent(
     selectedSplitInterval: SplitInterval = SplitInterval.SPLIT_1KM,
     onSelectSplitInterval: (SplitInterval) -> Unit = {},
     routeMap: RouteMapData?,
+    profileSeries: RideProfileSeries?,
     isVisualsLoading: Boolean,
     mapStyleProvider: com.abrar.motolog.shared.domain.map.MapStyleProvider,
     isSplitsLoading: Boolean,
@@ -237,6 +295,28 @@ private fun RideDetailContent(
 ) {
     val stoppedTimeMs = (ride.elapsedTimeMs - ride.movingTimeMs).coerceAtLeast(0L)
     val isMapDark = defaultMapTheme == com.abrar.motolog.shared.domain.model.MapThemePreference.DARK
+    var isMapPanUnlocked by remember { mutableStateOf(false) }
+    var isFullscreenMap by remember { mutableStateOf(false) }
+
+    if (isFullscreenMap && routeMap != null && routeMap.segments.isNotEmpty()) {
+        Dialog(
+            onDismissRequest = { isFullscreenMap = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(modifier = Modifier.fillMaxSize()) {
+                RouteMap(
+                    route = routeMap,
+                    mapStyleProvider = mapStyleProvider,
+                    isDarkTheme = isMapDark,
+                    useMetricUnits = useMetricUnits,
+                    isInteractive = true,
+                    isFullscreen = true,
+                    onToggleFullscreen = { isFullscreenMap = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -263,8 +343,42 @@ private fun RideDetailContent(
                         mapStyleProvider = mapStyleProvider,
                         isDarkTheme = isMapDark,
                         useMetricUnits = useMetricUnits,
+                        isInteractive = isMapPanUnlocked,
+                        isFullscreen = false,
+                        onToggleFullscreen = { isFullscreenMap = true },
                         modifier = Modifier.fillMaxSize()
                     )
+
+                    // Scroll-guard toggle chip so map panning doesn't hijack LazyColumn scrolling
+                    Surface(
+                        onClick = { isMapPanUnlocked = !isMapPanUnlocked },
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .heightIn(min = 44.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isMapPanUnlocked) Icons.Default.OpenWith else Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isMapPanUnlocked) "Map Unlocked (Tap to Lock)" else "Pan / Zoom Locked",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -516,6 +630,52 @@ private fun RideDetailContent(
             }
         }
 
+        // Speed & Elevation Profile Charts (Scrubbable Canvas graphs)
+        if (profileSeries != null && profileSeries.points.size >= 2) {
+            item(contentType = "speed_profile_chart") {
+                val speedSamples = remember(profileSeries, useMetricUnits) {
+                    profileSeries.points.map { pt ->
+                        pt.elapsedSeconds to (if (useMetricUnits) pt.speedKmh else pt.speedKmh * 0.621371)
+                    }
+                }
+                val peakSpeed = speedSamples.maxOf { it.second }
+                val avgSpeed = speedSamples.map { it.second }.average()
+                val speedUnit = UnitConverter.speedUnit(useMetricUnits)
+                RideTelemetryChartCard(
+                    title = "SPEED PROFILE",
+                    summaryText = "Avg ${String.format(java.util.Locale.US, "%.1f", avgSpeed)} • Peak ${String.format(java.util.Locale.US, "%.1f", peakSpeed)} $speedUnit",
+                    samples = speedSamples,
+                    lineColor = MaterialTheme.colorScheme.primary,
+                    formatValue = { "${String.format(java.util.Locale.US, "%.1f", it)} $speedUnit" }
+                )
+            }
+
+            if (profileSeries.hasElevation) {
+                item(contentType = "elevation_profile_chart") {
+                    val altSamples = remember(profileSeries, useMetricUnits) {
+                        profileSeries.points.mapNotNull { pt ->
+                            pt.altitudeMeters?.let { altMeters ->
+                                val valConverted = if (useMetricUnits) altMeters else altMeters * 3.28084
+                                pt.elapsedSeconds to valConverted
+                            }
+                        }
+                    }
+                    if (altSamples.size >= 2) {
+                        val minAlt = altSamples.minOf { it.second }
+                        val maxAlt = altSamples.maxOf { it.second }
+                        val altUnit = if (useMetricUnits) "m" else "ft"
+                        RideTelemetryChartCard(
+                            title = "ELEVATION PROFILE",
+                            summaryText = "Min ${minAlt.toInt()} $altUnit • Max ${maxAlt.toInt()} $altUnit",
+                            samples = altSamples,
+                            lineColor = MaterialTheme.colorScheme.secondary,
+                            formatValue = { "${it.toInt()} $altUnit" }
+                        )
+                    }
+                }
+            }
+        }
+
         // Splits Header & Interval Selector
         item(contentType = "splits_header") {
             Spacer(modifier = Modifier.height(8.dp))
@@ -627,6 +787,185 @@ private fun RideDetailContent(
         }
 
         item(contentType = "footer_spacer") { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun RideTelemetryChartCard(
+    title: String,
+    summaryText: String,
+    samples: List<Pair<Long, Double>>,
+    lineColor: Color,
+    formatValue: (Double) -> String,
+    modifier: Modifier = Modifier
+) {
+    if (samples.size < 2) return
+    var selectedIndex by remember(samples) { mutableStateOf<Int?>(null) }
+
+    val minVal = remember(samples) { samples.minOf { it.second } }
+    val maxVal = remember(samples) { samples.maxOf { it.second } }
+    val valueRange = (maxVal - minVal).coerceAtLeast(1.0)
+    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f)
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val activeSample = selectedIndex?.let { idx -> samples.getOrNull(idx) }
+                Text(
+                    text = if (activeSample != null) {
+                        "${FormatUtils.formatDuration(activeSample.first * 1000L)} • ${formatValue(activeSample.second)}"
+                    } else {
+                        summaryText
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (activeSample != null) lineColor else MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .pointerInput(samples) {
+                        detectTapGestures(
+                            onTap = { offset ->
+                                val fraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val idx = (fraction * (samples.size - 1)).toInt().coerceIn(0, samples.lastIndex)
+                                selectedIndex = if (selectedIndex == idx) null else idx
+                            }
+                        )
+                    }
+                    .pointerInput(samples) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { selectedIndex = null },
+                            onDragCancel = { selectedIndex = null },
+                            onHorizontalDrag = { change, _ ->
+                                val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                selectedIndex = (fraction * (samples.size - 1)).toInt().coerceIn(0, samples.lastIndex)
+                            }
+                        )
+                    }
+            ) {
+                val w = size.width
+                val h = size.height
+                val topPad = 8.dp.toPx()
+                val bottomPad = 8.dp.toPx()
+                val usableH = (h - topPad - bottomPad).coerceAtLeast(1f)
+
+                for (step in 0..3) {
+                    val y = topPad + usableH * (step / 3f)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                    )
+                }
+
+                val coords = samples.mapIndexed { index, pair ->
+                    val x = (index.toFloat() / samples.lastIndex.coerceAtLeast(1)) * w
+                    val normalized = ((pair.second - minVal) / valueRange).toFloat().coerceIn(0f, 1f)
+                    val y = topPad + usableH * (1f - normalized)
+                    Offset(x, y)
+                }
+
+                val linePath = Path().apply {
+                    moveTo(coords.first().x, coords.first().y)
+                    for (i in 1 until coords.size) {
+                        lineTo(coords[i].x, coords[i].y)
+                    }
+                }
+
+                val fillPath = Path().apply {
+                    addPath(linePath)
+                    lineTo(coords.last().x, h)
+                    lineTo(coords.first().x, h)
+                    close()
+                }
+
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            lineColor.copy(alpha = 0.28f),
+                            lineColor.copy(alpha = 0.02f)
+                        ),
+                        startY = 0f,
+                        endY = h
+                    )
+                )
+
+                drawPath(
+                    path = linePath,
+                    color = lineColor,
+                    style = Stroke(
+                        width = 2.5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+
+                selectedIndex?.let { idx ->
+                    coords.getOrNull(idx)?.let { pt ->
+                        drawLine(
+                            color = lineColor.copy(alpha = 0.6f),
+                            start = Offset(pt.x, 0f),
+                            end = Offset(pt.x, h),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                        drawCircle(
+                            color = lineColor,
+                            radius = 5.dp.toPx(),
+                            center = pt
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = FormatUtils.formatDuration(samples.first().first * 1000L),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Drag graph to inspect",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+                Text(
+                    text = FormatUtils.formatDuration(samples.last().first * 1000L),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
