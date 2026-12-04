@@ -93,18 +93,6 @@ class DestinationViewModel @Inject constructor(
     val defaultMapTheme: StateFlow<com.abrar.motolog.shared.domain.model.MapThemePreference> = settingsRepository.defaultMapTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT)
 
-    val dashboardTextColor: StateFlow<Long> = settingsRepository.dashboardTextColor
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR)
-
-    val dashboardBgColor: StateFlow<Long> = settingsRepository.dashboardBgColor
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR)
-
-    val dashboardAccentColor: StateFlow<Long> = settingsRepository.dashboardAccentColor
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR)
-
-    val dashboardComponentColor: StateFlow<Long> = settingsRepository.dashboardComponentColor
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR)
-
     init {
         // Observe saved destinations
         viewModelScope.launch {

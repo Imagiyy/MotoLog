@@ -152,9 +152,9 @@ fun MotoLogNavGraph(
                             label = { Text(destination.label) },
                             selected = isSelected,
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
@@ -210,6 +210,15 @@ fun MotoLogNavGraph(
                         .statusBarsPadding(),
                     onNavigateToSettings = {
                         navController.navigate(SettingsRoute) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onNavigateToGarage = {
+                        navController.navigate(GarageRoute) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true
                             }

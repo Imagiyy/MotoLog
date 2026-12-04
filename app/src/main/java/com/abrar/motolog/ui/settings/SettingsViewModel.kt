@@ -96,7 +96,7 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
     val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ThemeMode.RACING_TFT)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ThemeMode.SUMI_SHU)
 
     val defaultMapTheme: StateFlow<com.abrar.motolog.shared.domain.model.MapThemePreference> = settingsRepository.defaultMapTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT)
@@ -305,12 +305,7 @@ class SettingsViewModel @Inject constructor(
 
     fun applyDashboardColorPreset(preset: DashboardThemePreset) {
         viewModelScope.launch {
-            settingsRepository.setDashboardColors(
-                textColor = preset.textColor,
-                backgroundColor = preset.backgroundColor,
-                accentColor = preset.accentColor,
-                componentColor = preset.componentColor
-            )
+            settingsRepository.setThemeMode(preset.mode)
         }
     }
 

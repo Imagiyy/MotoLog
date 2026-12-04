@@ -74,7 +74,7 @@ data class BackupSettings(
     val speedAlertEnabled: Boolean = false,
     val speedAlertThresholdKmh: Double = 100.0,
     val speedAlertStyle: String = "ALL",
-    val themeMode: String = "RACING_TFT",
+    val themeMode: String = "SUMI_SHU",
     val defaultMapTheme: String = "DARK",
     val autoPauseEnabled: Boolean = true,
     val keepScreenOn: Boolean = true,
@@ -114,7 +114,8 @@ class BackupManager @Inject constructor(
         private const val MAX_ENTRY_COUNT: Int = 20
 
         private val LEGACY_THEME_MODES = setOf(
-            "DARK", "LIGHT", "AMOLED", "SYSTEM", "RETRO", "NEON", "RALLY", "CAFE"
+            "RACING_TFT", "DARK", "LIGHT", "AMOLED", "SYSTEM", "RETRO", "NEON", "RALLY", "CAFE",
+            "HIGH_CONTRAST", "RETRO_MECH", "NIGHT_AMOLED", "TFT"
         )
 
         private val KNOWN_ENTRIES = setOf(
@@ -704,9 +705,9 @@ class BackupManager @Inject constructor(
         val fuelUnit = enumSettingOrError<FuelUnit>(s.fuelUnit, "fuel unit")
         val trackingMode = enumSettingOrError<TrackingMode>(s.trackingMode, "tracking mode")
         val speedAlertStyle = enumSettingOrError<SpeedAlertStyle>(s.speedAlertStyle, "speed alert style")
-        val themeMode = when (s.themeMode) {
-            ThemeMode.RACING_TFT.name -> ThemeMode.RACING_TFT
-            in LEGACY_THEME_MODES -> ThemeMode.RACING_TFT
+        val themeMode = when {
+            ThemeMode.entries.any { it.name == s.themeMode } -> ThemeMode.valueOf(s.themeMode)
+            s.themeMode in LEGACY_THEME_MODES -> ThemeMode.fromSerialized(s.themeMode)
             else -> throw IllegalArgumentException("Invalid theme mode '${s.themeMode}' in backup.")
         }
         val defaultMapTheme = enumSettingOrError<com.abrar.motolog.shared.domain.model.MapThemePreference>(

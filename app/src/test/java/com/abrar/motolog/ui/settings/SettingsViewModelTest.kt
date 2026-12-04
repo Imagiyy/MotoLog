@@ -110,7 +110,7 @@ class SettingsViewModelTest {
             assertTrue(awaitItem())
         }
         viewModel.themeMode.test {
-            assertEquals(ThemeMode.RACING_TFT, awaitItem())
+            assertEquals(ThemeMode.SUMI_SHU, awaitItem())
         }
         viewModel.trackingMode.test {
             assertEquals(TrackingMode.HIGH_ACCURACY, awaitItem())
@@ -160,10 +160,10 @@ class SettingsViewModelTest {
         advanceUntilIdle()
         assertFalse(viewModel.useMetricUnits.value)
 
-        // Change Theme to RACING_TFT
-        viewModel.setThemeMode(ThemeMode.RACING_TFT)
+        // Change Theme to AI_KINCHA
+        viewModel.setThemeMode(ThemeMode.AI_KINCHA)
         advanceUntilIdle()
-        assertEquals(ThemeMode.RACING_TFT, viewModel.themeMode.value)
+        assertEquals(ThemeMode.AI_KINCHA, viewModel.themeMode.value)
 
         // Change Tracking Mode to Battery Saver
         viewModel.setTrackingMode(TrackingMode.BATTERY_SAVER)
@@ -243,16 +243,18 @@ class SettingsViewModelTest {
 
     @Test
     fun applyDashboardColorPreset_updatesAllThemeColorsAtomically() = runTest(testDispatcher) {
+        viewModel.themeMode.launchIn(backgroundScope)
         viewModel.dashboardTextColor.launchIn(backgroundScope)
         viewModel.dashboardBgColor.launchIn(backgroundScope)
         viewModel.dashboardAccentColor.launchIn(backgroundScope)
         viewModel.dashboardComponentColor.launchIn(backgroundScope)
         advanceUntilIdle()
 
-        val preset = DashboardThemePresets.all.first { it.id == "ducati_corsa" }
+        val preset = DashboardThemePresets.all.first { it.mode == ThemeMode.WASHI }
         viewModel.applyDashboardColorPreset(preset)
         advanceUntilIdle()
 
+        assertEquals(ThemeMode.WASHI, viewModel.themeMode.value)
         assertEquals(preset.textColor, viewModel.dashboardTextColor.value)
         assertEquals(preset.backgroundColor, viewModel.dashboardBgColor.value)
         assertEquals(preset.accentColor, viewModel.dashboardAccentColor.value)

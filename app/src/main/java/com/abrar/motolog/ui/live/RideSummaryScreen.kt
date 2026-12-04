@@ -1,9 +1,7 @@
 package com.abrar.motolog.ui.live
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +75,7 @@ import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 import com.abrar.motolog.shared.domain.model.RideStats
+import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
 import com.abrar.motolog.ui.theme.TABULAR_NUMERIC_FEATURE
 import kotlinx.coroutines.CancellationException
 import org.maplibre.compose.camera.CameraAnimation
@@ -127,15 +126,7 @@ fun RideSummaryView(
 
     BoxWithConstraints(
         modifier = modifier
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        colorScheme.background,
-                        colorScheme.background
-                    )
-                )
-            )
+            .background(colorScheme.background)
             .fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
@@ -229,7 +220,7 @@ fun RideSummaryView(
                             showAssignBikeDialog = false
                         },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (state.bikeName == null) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = if (state.bikeName == null) colorScheme.primaryContainer else colorScheme.surfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
@@ -254,7 +245,7 @@ fun RideSummaryView(
                                 showAssignBikeDialog = false
                             },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
@@ -561,7 +552,6 @@ private fun RideSummaryRouteCard(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .background(colorScheme.surface)
-            .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(20.dp))
     ) {
         if (isNativeSupported && coordinates.size >= 2) {
             MapLibreRouteSummaryCard(
@@ -762,8 +752,8 @@ private fun MapLibreRouteSummaryCard(
         // Overlay Badge: Top Right "Inspect" pill
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = colorScheme.surface.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            color = colorScheme.surface,
+            tonalElevation = 2.dp,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(12.dp)
@@ -791,8 +781,8 @@ private fun MapLibreRouteSummaryCard(
         // Overlay Badge: Bottom Location Chip
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = colorScheme.surface.copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            color = colorScheme.surface,
+            tonalElevation = 2.dp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(12.dp)
@@ -820,7 +810,7 @@ private fun MapLibreRouteSummaryCard(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
-                            .border(1.5.dp, colorScheme.onSurface, CircleShape)
+                            .background(colorScheme.primary, CircleShape)
                     )
                     Text(
                         text = startLabel,
@@ -1263,11 +1253,15 @@ private fun SummaryQuickActionsRow(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colorScheme.surface,
+                    contentColor = colorScheme.onSurface
+                ),
+                border = null
             ) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
-                Text("Rename", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Rename", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (canAssignBike) {
@@ -1278,11 +1272,15 @@ private fun SummaryQuickActionsRow(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colorScheme.surface,
+                    contentColor = colorScheme.onSurface
+                ),
+                border = null
             ) {
                 Icon(Icons.Default.TwoWheeler, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
-                Text(bikeName ?: "Bike", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(bikeName ?: "Bike", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (canShareGpx) {
@@ -1293,11 +1291,15 @@ private fun SummaryQuickActionsRow(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colorScheme.surface,
+                    contentColor = colorScheme.onSurface
+                ),
+                border = null
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
-                Text("Share", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Share", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1543,11 +1545,9 @@ private fun SummaryActionButtons(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "START NEW RIDE",
+                text = "Start new ride",
                 color = colorScheme.onPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp
+                style = MotoLogTelemetryTypography.midRideAction
             )
         }
 
@@ -1562,7 +1562,7 @@ private fun SummaryActionButtons(
                     containerColor = colorScheme.surface,
                     contentColor = colorScheme.onSurface
                 ),
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                border = null
             ) {
                 Icon(
                     imageVector = Icons.Default.Assessment,
@@ -1572,11 +1572,9 @@ private fun SummaryActionButtons(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "VIEW FULL DETAILS & EXPORT",
+                    text = "View details & export",
                     color = colorScheme.onSurface,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
+                    style = MotoLogTelemetryTypography.midRideAction.copy(fontSize = 15.sp)
                 )
             }
         }

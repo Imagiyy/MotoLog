@@ -137,6 +137,20 @@ class LiveViewModel @Inject constructor(
             initialValue = SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR
         )
 
+    val speedAlertEnabled: StateFlow<Boolean> = settingsRepository.speedAlertEnabled
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = false
+        )
+
+    val speedAlertThresholdKmh: StateFlow<Double> = settingsRepository.speedAlertThresholdKmh
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = com.abrar.motolog.shared.domain.TrackingConstants.SPEED_ALERT_DEFAULT_THRESHOLD_KMH
+        )
+
     val isNavigationFeatureEnabled: StateFlow<Boolean> = settingsRepository.navigationFeatureEnabled
         .stateIn(
             scope = viewModelScope,

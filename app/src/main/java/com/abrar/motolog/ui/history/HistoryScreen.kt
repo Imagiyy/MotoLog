@@ -68,7 +68,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.shared.domain.util.RideNameGenerator
-import com.abrar.motolog.ui.theme.JewelAmber
+import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
+import com.abrar.motolog.ui.theme.motoColors
 import com.abrar.motolog.ui.util.FormatUtils
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -261,9 +262,9 @@ fun HistoryScreen(
                                 if (monthHeader.isNotEmpty()) {
                                     item(key = "header_$monthHeader") {
                                         Text(
-                                            text = monthHeader.uppercase(Locale.US),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            text = monthHeader,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
                                         )
@@ -360,7 +361,7 @@ private fun RideCard(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Column(
@@ -466,7 +467,7 @@ private fun RideCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MetricColumn(
-                    label = "DISTANCE",
+                    label = "Distance",
                     value = com.abrar.motolog.shared.domain.engine.UnitConverter.formatDistanceWithUnit(ride.distanceMeters, useMetricUnits)
                 )
 
@@ -474,11 +475,11 @@ private fun RideCard(
                     modifier = Modifier
                         .height(28.dp)
                         .width(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        .background(MaterialTheme.colorScheme.outlineVariant)
                 )
 
                 MetricColumn(
-                    label = "MOVING TIME",
+                    label = "Moving time",
                     value = FormatUtils.formatDuration(ride.movingTimeMs)
                 )
 
@@ -486,11 +487,11 @@ private fun RideCard(
                     modifier = Modifier
                         .height(28.dp)
                         .width(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        .background(MaterialTheme.colorScheme.outlineVariant)
                 )
 
                 MetricColumn(
-                    label = "AVG SPEED",
+                    label = "Avg speed",
                     value = com.abrar.motolog.shared.domain.engine.UnitConverter.formatSpeedWithUnit(ride.avgMovingSpeedMs * 3.6, useMetricUnits, decimals = 1)
                 )
             }
@@ -510,29 +511,29 @@ private fun MetricColumn(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            style = MotoLogTelemetryTypography.statValue,
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }
 
 @Composable
 private fun RecoveredBadge() {
+    val themeColors = MaterialTheme.motoColors
     Surface(
-        color = JewelAmber.copy(alpha = 0.2f),
-        contentColor = JewelAmber,
-        shape = RoundedCornerShape(4.dp)
+        color = themeColors.gpsWarning.copy(alpha = 0.18f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(6.dp)
     ) {
         Text(
-            text = "RECOVERED",
+            text = "Recovered",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -555,11 +556,7 @@ private fun RiderStatsOverviewCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        ),
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Column(
@@ -580,27 +577,26 @@ private fun RiderStatsOverviewCard(
                         imageVector = Icons.Default.TwoWheeler,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "RIDER ODYSSEY",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Rider overview",
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                    color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "$rideCount ${if (rideCount == 1) "RIDE" else "RIDES"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        text = "$rideCount ${if (rideCount == 1) "ride" else "rides"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -609,15 +605,14 @@ private fun RiderStatsOverviewCard(
 
             Column {
                 Text(
-                    text = "TOTAL DISTANCE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    fontWeight = FontWeight.SemiBold
+                    text = "Total distance",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = com.abrar.motolog.shared.domain.engine.UnitConverter.formatDistanceWithUnit(totalDistanceMeters, useMetricUnits),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
+                    style = MotoLogTelemetryTypography.distanceHero,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -628,7 +623,7 @@ private fun RiderStatsOverviewCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp)
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -637,16 +632,15 @@ private fun RiderStatsOverviewCard(
             ) {
                 Column {
                     Text(
-                        text = "SADDLE TIME",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        fontWeight = FontWeight.SemiBold
+                        text = "Saddle time",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = FormatUtils.formatDurationDescriptive(totalMovingTimeMs),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MotoLogTelemetryTypography.statValue,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -655,21 +649,20 @@ private fun RiderStatsOverviewCard(
                     modifier = Modifier
                         .height(28.dp)
                         .width(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        .background(MaterialTheme.colorScheme.outlineVariant)
                 )
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "LONGEST RIDE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        fontWeight = FontWeight.SemiBold
+                        text = "Longest ride",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = com.abrar.motolog.shared.domain.engine.UnitConverter.formatDistanceWithUnit(longestRideMeters, useMetricUnits),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MotoLogTelemetryTypography.statValue,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }

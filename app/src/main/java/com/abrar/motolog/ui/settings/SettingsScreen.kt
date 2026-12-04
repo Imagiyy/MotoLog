@@ -136,10 +136,7 @@ fun SettingsScreen(
     val speedAlertStyle by viewModel.speedAlertStyle.collectAsStateWithLifecycle()
     val autoPauseEnabled by viewModel.autoPauseEnabled.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
-    val dashboardTextColor by viewModel.dashboardTextColor.collectAsStateWithLifecycle()
-    val dashboardBgColor by viewModel.dashboardBgColor.collectAsStateWithLifecycle()
-    val dashboardAccentColor by viewModel.dashboardAccentColor.collectAsStateWithLifecycle()
-    val dashboardComponentColor by viewModel.dashboardComponentColor.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val voiceAnnouncementsEnabled by viewModel.voiceAnnouncementsEnabled.collectAsStateWithLifecycle()
     val thermalEcoMode by viewModel.thermalEcoMode.collectAsStateWithLifecycle()
     val activeBikes by viewModel.activeBikes.collectAsStateWithLifecycle()
@@ -280,7 +277,7 @@ fun SettingsScreen(
                     SettingsCategoryCard(
                         icon = Icons.Default.Palette,
                         title = SettingsCategory.DISPLAY.title,
-                        summary = "Keep Screen ${if (keepScreenOn) "Awake" else "Auto"} • Thermal Saver ${if (thermalEcoMode) "ON" else "OFF"} • Custom Theme",
+                        summary = "Keep Screen ${if (keepScreenOn) "Awake" else "Auto"} • Thermal Saver ${if (thermalEcoMode) "ON" else "OFF"} • ${DashboardThemePresets.all.firstOrNull { it.mode == themeMode }?.name ?: "Sumi & Shu"}",
                         onClick = { activeCategory = SettingsCategory.DISPLAY }
                     )
                     SettingsCategoryCard(
@@ -308,12 +305,12 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.UNITS -> {
-                    SettingsSectionHeader(title = "UNITS & REGIONAL")
+                    SettingsSectionHeader(title = "Units & Regional")
 
             // Distance & Speed Units
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -355,7 +352,7 @@ fun SettingsScreen(
             // Fuel Economy Unit
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -390,7 +387,7 @@ fun SettingsScreen(
             // Currency Symbol
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { showCurrencyDialog = true }
@@ -444,12 +441,12 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.TRACKING -> {
-                    SettingsSectionHeader(title = "TRACKING & GPS")
+                    SettingsSectionHeader(title = "Tracking & GPS")
 
             // Tracking Mode (Accuracy vs Battery)
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -501,7 +498,7 @@ fun SettingsScreen(
             // Auto-pause Setting Card
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(
                     modifier = Modifier
@@ -546,11 +543,11 @@ fun SettingsScreen(
             // ============================================================
             // 3. SPEED ALERT
             // ============================================================
-            SettingsSectionHeader(title = "SPEED ALERT")
+            SettingsSectionHeader(title = "Speed Alert")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -655,7 +652,7 @@ fun SettingsScreen(
             // Helmet Voice Announcements Card
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(
                     modifier = Modifier
@@ -700,12 +697,12 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.DISPLAY -> {
-                    SettingsSectionHeader(title = "DISPLAY & THEME")
+                    SettingsSectionHeader(title = "Display & Theme")
 
             // Keep Screen On Card
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(
                     modifier = Modifier
@@ -750,7 +747,7 @@ fun SettingsScreen(
             // Thermal & Battery Saver Mode Card
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(
                     modifier = Modifier
@@ -792,16 +789,9 @@ fun SettingsScreen(
                 }
             }
 
-            // Dashboard Color Customization Card
+            // Dashboard Theme Selector Card (Sanzo Wada palettes)
             ColorCustomizerCard(
-                textColor = dashboardTextColor,
-                bgColor = dashboardBgColor,
-                accentColor = dashboardAccentColor,
-                componentColor = dashboardComponentColor,
-                onSelectTextColor = { viewModel.setDashboardTextColor(it) },
-                onSelectBgColor = { viewModel.setDashboardBgColor(it) },
-                onSelectAccentColor = { viewModel.setDashboardAccentColor(it) },
-                onSelectComponentColor = { viewModel.setDashboardComponentColor(it) },
+                selectedThemeMode = themeMode,
                 onApplyPreset = { viewModel.applyDashboardColorPreset(it) },
                 onResetDefaults = { viewModel.resetDashboardColors() }
             )
@@ -809,11 +799,11 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.NAVIGATION -> {
-                    SettingsSectionHeader(title = "NAVIGATION & ROUTING")
+                    SettingsSectionHeader(title = "Navigation & Routing")
 
                     Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1085,11 +1075,11 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.DATA -> {
-                    SettingsSectionHeader(title = "DATA OWNERSHIP & BACKUP")
+                    SettingsSectionHeader(title = "Data Ownership & Backup")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1207,11 +1197,11 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.ABOUT -> {
-                    SettingsSectionHeader(title = "ABOUT & COMPLIANCE")
+                    SettingsSectionHeader(title = "About & Compliance")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1572,7 +1562,7 @@ private fun SettingsCategoryCard(
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Row(
             modifier = Modifier
@@ -1614,9 +1604,9 @@ private fun SettingsCategoryCard(
 private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold
+        fontWeight = FontWeight.SemiBold
     )
 }
 

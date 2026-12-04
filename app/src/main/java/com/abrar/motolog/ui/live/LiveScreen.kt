@@ -43,47 +43,18 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsNotFixed
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Pause
-import com.abrar.motolog.ui.live.retro.CockpitUtils
-import java.util.Locale
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ScreenLockPortrait
-import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.Settings as SettingsIcon
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.TwoWheeler
-import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
-import com.abrar.motolog.shared.domain.model.PauseState
-import com.abrar.motolog.shared.domain.model.RideStats
-import com.abrar.motolog.ui.live.retro.RacingTftDashboard
-import com.abrar.motolog.ui.live.retro.DashboardCustomColors
-import com.abrar.motolog.ui.live.retro.RetroHoldToStopButton
-import com.abrar.motolog.ui.live.retro.RetroLiveMap
-import com.abrar.motolog.ui.theme.JewelAmber
-import com.abrar.motolog.ui.theme.JewelGreen
-import com.abrar.motolog.ui.theme.JewelRed
-import com.abrar.motolog.ui.theme.RetroAmber
-import com.abrar.motolog.ui.theme.RetroBackground
-import com.abrar.motolog.ui.theme.RetroBrass
-import com.abrar.motolog.ui.theme.RetroIvory
-import com.abrar.motolog.ui.theme.RetroSurface
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material.icons.filled.ScreenLockPortrait
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,20 +64,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -114,14 +80,22 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
+import com.abrar.motolog.shared.domain.model.PauseState
+import com.abrar.motolog.shared.domain.model.RideStats
+import com.abrar.motolog.ui.live.retro.CockpitUtils
+import com.abrar.motolog.ui.live.retro.RacingTftDashboard
+import com.abrar.motolog.ui.live.retro.RetroHoldToStopButton
+import com.abrar.motolog.ui.live.retro.RetroLiveMap
 import com.abrar.motolog.ui.navigation.NavigationUiState
 import com.abrar.motolog.ui.navigation.NavigationViewModel
-import com.abrar.motolog.ui.theme.CockpitThemePalette
-import com.abrar.motolog.ui.theme.getCockpitThemePalette
-import com.abrar.motolog.ui.theme.GpsWaiting
-import com.abrar.motolog.ui.theme.SpeedGreen
+import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
+import com.abrar.motolog.ui.theme.TABULAR_NUMERIC_FEATURE
+import com.abrar.motolog.ui.theme.TelemetryNumericFontFamily
+import com.abrar.motolog.ui.theme.ThemeColors
+import com.abrar.motolog.ui.theme.motoColors
+import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -129,6 +103,7 @@ import kotlin.math.roundToInt
 fun LiveScreen(
     modifier: Modifier = Modifier,
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToGarage: () -> Unit = {},
     onNavigateToDestination: () -> Unit = {},
     onNavigateToRideDetail: (Long) -> Unit = {},
     viewModel: LiveViewModel = hiltViewModel(),
@@ -144,27 +119,10 @@ fun LiveScreen(
     val isDisclaimerAccepted by viewModel.isDisclaimerAccepted.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val batteryGuidanceSeen by viewModel.batteryGuidanceSeen.collectAsStateWithLifecycle()
-    val dashboardTextColor by viewModel.dashboardTextColor.collectAsStateWithLifecycle()
-    val dashboardBgColor by viewModel.dashboardBgColor.collectAsStateWithLifecycle()
-    val dashboardAccentColor by viewModel.dashboardAccentColor.collectAsStateWithLifecycle()
-    val dashboardComponentColor by viewModel.dashboardComponentColor.collectAsStateWithLifecycle()
+    val speedAlertEnabled by viewModel.speedAlertEnabled.collectAsStateWithLifecycle()
+    val speedAlertThresholdKmh by viewModel.speedAlertThresholdKmh.collectAsStateWithLifecycle()
 
-    val customColors = remember(dashboardTextColor, dashboardBgColor, dashboardAccentColor, dashboardComponentColor) {
-        DashboardCustomColors(
-            textColor = Color(dashboardTextColor),
-            backgroundColor = Color(dashboardBgColor),
-            accentColor = Color(dashboardAccentColor),
-            componentColor = Color(dashboardComponentColor)
-        )
-    }
-    val palette = remember(customColors) {
-        getCockpitThemePalette(
-            textColor = customColors.textColor,
-            backgroundColor = customColors.backgroundColor,
-            accentColor = customColors.accentColor,
-            componentColor = customColors.componentColor
-        )
-    }
+    val themeColors = MaterialTheme.motoColors
 
     val haptic = LocalHapticFeedback.current
     val handleStart: () -> Unit = {
@@ -306,7 +264,8 @@ fun LiveScreen(
                     onDismissRerouteError = navigationViewModel::dismissRerouteError,
                     onToggleMute = navigationViewModel::toggleMute,
                     defaultMapTheme = defaultMapTheme,
-                    palette = palette,
+                    bikeName = state.bikeName,
+                    themeColors = themeColors,
                     modifier = modifier.fillMaxSize()
                 )
             } else {
@@ -327,12 +286,12 @@ fun LiveScreen(
                     onSwitchToMap = { currentViewMode = LiveViewMode.MAP },
                     keepScreenOn = keepScreenOn,
                     onToggleKeepScreenOn = { viewModel.setKeepScreenOn(!keepScreenOn) },
-                    onNavigateToSettings = onNavigateToSettings,
                     onNavigateToDestination = onNavigateToDestination,
                     isNavigationEnabled = isNavigationFeatureEnabled,
+                    speedAlertEnabled = speedAlertEnabled,
+                    speedAlertThresholdKmh = speedAlertThresholdKmh,
                     navigationUiState = navState,
-                    palette = palette,
-                    customColors = customColors,
+                    themeColors = themeColors,
                     modifier = modifier.fillMaxSize()
                 )
             }
@@ -344,11 +303,10 @@ fun LiveScreen(
                 useMetricUnits = useMetricUnits,
                 keepScreenOn = keepScreenOn,
                 onToggleKeepScreenOn = { viewModel.setKeepScreenOn(!keepScreenOn) },
-                onNavigateToSettings = onNavigateToSettings,
                 onNavigateToDestination = onNavigateToDestination,
                 isNavigationEnabled = isNavigationFeatureEnabled,
                 onStopConfirmed = { viewModel.stopTracking() },
-                palette = palette,
+                themeColors = themeColors,
                 modifier = modifier.fillMaxSize()
             )
         }
@@ -382,7 +340,9 @@ fun LiveScreen(
                     onDismissRerouteError = navigationViewModel::dismissRerouteError,
                     onToggleMute = navigationViewModel::toggleMute,
                     defaultMapTheme = defaultMapTheme,
-                    palette = palette,
+                    bikeName = activeBikeName,
+                    onSelectBikeClick = { showBikePickerDialog = true },
+                    themeColors = themeColors,
                     isIdle = true,
                     onStartClick = { initiateStart() },
                     modifier = modifier.fillMaxSize()
@@ -405,12 +365,13 @@ fun LiveScreen(
                     onStartClick = { initiateStart() },
                     keepScreenOn = keepScreenOn,
                     onToggleKeepScreenOn = { viewModel.setKeepScreenOn(!keepScreenOn) },
-                    onNavigateToSettings = onNavigateToSettings,
                     onNavigateToDestination = onNavigateToDestination,
-                    onSelectBikeClick = if (availableBikes.isNotEmpty()) ({ showBikePickerDialog = true }) else null,
+                    isNavigationEnabled = isNavigationFeatureEnabled,
+                    onSelectBikeClick = { showBikePickerDialog = true },
+                    speedAlertEnabled = speedAlertEnabled,
+                    speedAlertThresholdKmh = speedAlertThresholdKmh,
                     navigationUiState = navState,
-                    palette = palette,
-                    customColors = customColors,
+                    themeColors = themeColors,
                     modifier = modifier.fillMaxSize()
                 )
             }
@@ -491,95 +452,116 @@ fun LiveScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                viewModel.selectActiveBike(null)
+                    if (availableBikes.isEmpty()) {
+                        Text(
+                            text = "No motorcycles added yet. Add your motorcycle in the Garage to track odometer mileage and service reminders.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = themeColors.mutedText
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = {
                                 showBikePickerDialog = false
+                                onNavigateToGarage()
                             },
-                        color = if (activeBikeName == null) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                        }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(
-                                text = "No motorcycle assigned",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            if (activeBikeName == null) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "Selected",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
+                            Text("Open Garage", style = MotoLogTelemetryTypography.midRideAction)
                         }
-                    }
-
-                    availableBikes.forEach { bike ->
-                        val isSelected = bike.name == activeBikeName
+                    } else {
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    viewModel.selectActiveBike(bike.id)
+                                    viewModel.selectActiveBike(null)
                                     showBikePickerDialog = false
                                 },
-                            color = if (isSelected) {
+                            color = if (activeBikeName == null) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                MaterialTheme.colorScheme.surfaceVariant
                             }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.TwoWheeler,
-                                        contentDescription = null,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = bike.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        if (bike.makeModel.isNotBlank()) {
-                                            Text(
-                                                text = bike.makeModel,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                                if (isSelected) {
+                                Text(
+                                    text = "No motorcycle assigned",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (activeBikeName == null) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = "Selected",
                                         tint = MaterialTheme.colorScheme.primary
                                     )
+                                }
+                            }
+                        }
+
+                        availableBikes.forEach { bike ->
+                            val isSelected = bike.name == activeBikeName
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        viewModel.selectActiveBike(bike.id)
+                                        showBikePickerDialog = false
+                                    },
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.TwoWheeler,
+                                            contentDescription = null,
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = bike.name,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            if (bike.makeModel.isNotBlank()) {
+                                                Text(
+                                                    text = bike.makeModel,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -847,21 +829,15 @@ private fun TftWaitingForGpsView(
     useMetricUnits: Boolean,
     keepScreenOn: Boolean,
     onToggleKeepScreenOn: () -> Unit,
-    onNavigateToSettings: () -> Unit,
     onNavigateToDestination: () -> Unit = {},
     isNavigationEnabled: Boolean = true,
     onStopConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
-    palette: CockpitThemePalette = getCockpitThemePalette()
+    themeColors: ThemeColors = MaterialTheme.motoColors
 ) {
-    val tftAccent = palette.primaryAccent
-    val tftBg = palette.background
-    val tftSurface = palette.surface
-    val tftMuted = palette.dialText.copy(alpha = 0.6f)
-
     Box(
         modifier = modifier
-            .background(tftBg)
+            .background(themeColors.background)
             .padding(14.dp)
     ) {
         Column(
@@ -869,28 +845,22 @@ private fun TftWaitingForGpsView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar
+            // Top bar (Settings moved to main navigation)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(themeColors.surface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(tftSurface)
-                        .border(1.dp, tftAccent.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "MOTO LOG",
-                        color = tftAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 2.sp
-                    )
-                }
+                Text(
+                    text = "MotoLog",
+                    color = themeColors.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
@@ -900,7 +870,7 @@ private fun TftWaitingForGpsView(
                         Icon(
                             imageVector = if (keepScreenOn) Icons.Default.ScreenLockPortrait else Icons.Default.ScreenRotation,
                             contentDescription = if (keepScreenOn) "Screen stay awake enabled" else "Screen stay awake disabled",
-                            tint = if (keepScreenOn) tftAccent else tftMuted
+                            tint = if (keepScreenOn) themeColors.accent else themeColors.mutedText
                         )
                     }
                     if (isNavigationEnabled) {
@@ -911,77 +881,64 @@ private fun TftWaitingForGpsView(
                             Icon(
                                 imageVector = Icons.Default.Navigation,
                                 contentDescription = "Navigate",
-                                tint = tftAccent
+                                tint = themeColors.accent
                             )
                         }
-                    }
-                    IconButton(
-                        onClick = onNavigateToSettings,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SettingsIcon,
-                            contentDescription = "Open Settings",
-                            tint = tftMuted
-                        )
                     }
                 }
             }
 
-            // Large GPS animation area
+            // Calm tonal GPS lock card
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Pulsing GPS icon
-                val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "gpsPulse")
+                val infiniteTransition = rememberInfiniteTransition(label = "gpsPulse")
                 val pulseAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.3f,
+                    initialValue = 0.4f,
                     targetValue = 1f,
                     animationSpec = infiniteRepeatable(
                         animation = tween(durationMillis = 1000),
-                        repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                        repeatMode = RepeatMode.Reverse
                     ),
                     label = "gpsPulseAlpha"
                 )
 
                 Box(
                     modifier = Modifier
-                        .size(80.dp)
+                        .size(88.dp)
                         .clip(CircleShape)
-                        .background(tftAccent.copy(alpha = pulseAlpha * 0.15f))
-                        .border(2.dp, tftAccent.copy(alpha = pulseAlpha * 0.6f), CircleShape),
+                        .background(themeColors.gpsWarning.copy(alpha = pulseAlpha * 0.22f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.GpsNotFixed,
                         contentDescription = "Acquiring GPS",
-                        tint = tftAccent.copy(alpha = pulseAlpha),
-                        modifier = Modifier.size(40.dp)
+                        tint = themeColors.gpsWarning.copy(alpha = pulseAlpha),
+                        modifier = Modifier.size(42.dp)
                     )
                 }
 
                 Text(
-                    text = "ACQUIRING SATELLITE FIX",
-                    color = tftAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
+                    text = "Waiting for GPS lock",
+                    color = themeColors.onSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
                 )
 
                 val accuracyText = if (currentAccuracyMeters != null) {
-                    val acc = if (useMetricUnits) "±${currentAccuracyMeters.toInt()}m" else "±${(currentAccuracyMeters * 3.28084).toInt()}ft"
-                    val target = if (useMetricUnits) "≤25m" else "≤82ft"
-                    "Current: $acc (Target: $target)"
+                    val acc = if (useMetricUnits) "±${currentAccuracyMeters.toInt()} m" else "±${(currentAccuracyMeters * 3.28084).toInt()} ft"
+                    val target = if (useMetricUnits) "≤25 m" else "≤82 ft"
+                    "Current: $acc (target $target)"
                 } else {
                     "Searching satellites..."
                 }
                 Text(
                     text = accuracyText,
-                    color = tftMuted,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
+                    color = themeColors.mutedText,
+                    style = MotoLogTelemetryTypography.midRideLabel.copy(
+                        fontFeatureSettings = TABULAR_NUMERIC_FEATURE
+                    )
                 )
             }
 
@@ -989,29 +946,20 @@ private fun TftWaitingForGpsView(
                 onStopConfirmed = onStopConfirmed,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(58.dp)
             )
         }
     }
 }
 
-// ============================================================
-// TFT-style Stopped / Ride Summary View
-// ============================================================
 @Composable
 private fun TftStoppedView(
     stats: RideStats,
     useMetricUnits: Boolean,
     onResetClick: () -> Unit,
     modifier: Modifier = Modifier,
-    palette: CockpitThemePalette = getCockpitThemePalette()
+    themeColors: ThemeColors = MaterialTheme.motoColors
 ) {
-    val tftAccent = palette.primaryAccent
-    val tftBg = palette.background
-    val tftSurface = palette.surface
-    val tftText = palette.dialText
-    val tftMuted = palette.dialText.copy(alpha = 0.6f)
-
     val totalDistKm = stats.totalDistanceMeters / 1000.0
     val displayDistance = if (useMetricUnits) totalDistKm else totalDistKm * 0.621371
     val distUnit = if (useMetricUnits) "km" else "mi"
@@ -1025,13 +973,13 @@ private fun TftStoppedView(
 
     BoxWithConstraints(
         modifier = modifier
-            .background(tftBg)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .background(themeColors.background)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         val isLandscape = maxWidth > maxHeight
-        val cardHeight = if (isLandscape) 64.dp else 76.dp
-        val spacing = if (isLandscape) 8.dp else 12.dp
+        val cardHeight = if (isLandscape) 68.dp else 80.dp
+        val spacing = if (isLandscape) 10.dp else 12.dp
 
         Column(
             modifier = Modifier
@@ -1042,210 +990,169 @@ private fun TftStoppedView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterVertically)
         ) {
-            // Header Status Tag
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(tftSurface)
-                    .border(1.5.dp, tftAccent.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(themeColors.accentContainer)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = "SESSION COMPLETE",
-                    color = tftAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.5.sp
+                    text = "Ride complete",
+                    color = themeColors.onAccentContainer,
+                    style = MotoLogTelemetryTypography.midRideStatus
                 )
             }
 
-            // Trip Distance
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(tftSurface)
-                    .border(1.dp, tftAccent.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                    .padding(vertical = 10.dp, horizontal = 16.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(themeColors.surface)
+                    .padding(vertical = 14.dp, horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "TOTAL DISTANCE",
-                        color = tftAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
+                        text = "Total distance",
+                        color = themeColors.mutedText,
+                        style = MotoLogTelemetryTypography.midRideLabel
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
                             text = String.format(Locale.US, "%.1f", displayDistance),
-                            color = tftText,
-                            fontSize = 34.sp,
-                            lineHeight = 36.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace
+                            color = themeColors.onSurface,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = TelemetryNumericFontFamily,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMERIC_FEATURE)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = distUnit.uppercase(),
-                            color = tftMuted,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(bottom = 3.dp)
+                            text = distUnit,
+                            color = themeColors.mutedText,
+                            style = MotoLogTelemetryTypography.midRideUnit,
+                            modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
                 }
             }
 
-            // Telemetry Cards Row 1
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(cardHeight),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TftSummaryCard(
-                    label = "Moving Time",
+                    label = "Moving time",
                     value = movingTimeStr,
-                    surfaceColor = tftSurface,
-                    textColor = tftText,
-                    accentColor = tftAccent,
+                    themeColors = themeColors,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 TftSummaryCard(
-                    label = "Moving Avg",
+                    label = "Moving avg",
                     value = String.format(Locale.US, "%.1f", avgSpeedDisplay),
                     unit = spdUnit,
-                    surfaceColor = tftSurface,
-                    textColor = tftText,
-                    accentColor = tftAccent,
+                    themeColors = themeColors,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
 
-            // Telemetry Cards Row 2
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(cardHeight),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TftSummaryCard(
-                    label = "Max Speed",
+                    label = "Max speed",
                     value = String.format(Locale.US, "%.1f", maxSpeedDisplay),
                     unit = spdUnit,
-                    surfaceColor = tftSurface,
-                    textColor = tftText,
-                    accentColor = tftAccent,
+                    themeColors = themeColors,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 TftSummaryCard(
-                    label = "Total Time",
+                    label = "Total time",
                     value = totalTimeStr,
-                    surfaceColor = tftSurface,
-                    textColor = tftText,
-                    accentColor = tftAccent,
+                    themeColors = themeColors,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
 
-            // Telemetry Cards Row 3
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(cardHeight),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TftSummaryCard(
-                    label = "Overall Avg",
+                    label = "Overall avg",
                     value = String.format(Locale.US, "%.1f", overallAvgSpeed),
                     unit = spdUnit,
-                    surfaceColor = tftSurface,
-                    textColor = tftText,
-                    accentColor = tftAccent,
+                    themeColors = themeColors,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 TftSummaryCard(
-                    label = "GPS Hits",
+                    label = "GPS fixes",
                     value = "${stats.acceptedPointCount}",
-                    subtitle = "Recorded Fixes",
-                    surfaceColor = tftSurface,
-                    textColor = tftText,
-                    accentColor = tftMuted,
+                    themeColors = themeColors,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Start New Ride Button
-            val onButtonText = if (tftAccent.luminance() > 0.5f) Color.Black else Color.White
             Button(
                 onClick = onResetClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp),
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = tftAccent
+                    containerColor = themeColors.accent,
+                    contentColor = themeColors.onAccent
                 )
             ) {
                 Text(
-                    text = "START NEW RIDE",
-                    color = onButtonText,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
+                    text = "Start new ride",
+                    style = MotoLogTelemetryTypography.midRideAction.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 )
             }
         }
     }
 }
 
-/**
- * Summary card for the stopped/completed ride screen, matching TFT aesthetic.
- */
 @Composable
 private fun TftSummaryCard(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
     unit: String? = null,
-    subtitle: String? = null,
-    surfaceColor: Color = Color(0xFF0E1118),
-    textColor: Color = Color(0xFFF5F5F7),
-    accentColor: Color = Color(0xFF00D4E5)
+    themeColors: ThemeColors = MaterialTheme.motoColors
 ) {
-    val tftMuted = textColor.copy(alpha = 0.6f)
-
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(surfaceColor)
-            .border(0.8.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(themeColors.surface)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = label.uppercase(),
-                color = accentColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
+                text = label,
+                color = themeColors.mutedText,
+                style = MotoLogTelemetryTypography.midRideLabel,
+                maxLines = 1
             )
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -1253,30 +1160,18 @@ private fun TftSummaryCard(
             ) {
                 Text(
                     text = value,
-                    color = textColor,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace
+                    color = themeColors.onSurface,
+                    style = MotoLogTelemetryTypography.statValue
                 )
                 if (unit != null) {
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = unit,
-                        color = tftMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(bottom = 2.dp)
+                        color = themeColors.mutedText,
+                        style = MotoLogTelemetryTypography.midRideUnit,
+                        modifier = Modifier.padding(bottom = 1.dp)
                     )
                 }
-            }
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    color = tftMuted,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace
-                )
             }
         }
     }

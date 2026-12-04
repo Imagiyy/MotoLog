@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,25 +30,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abrar.motolog.R
+import com.abrar.motolog.ui.theme.MotoLogThemes
+import com.abrar.motolog.ui.theme.ThemeColors
 
 /**
  * Branded cold-start loading screen displayed while settings and initial repository
- * state hydrate, preventing unstyled flashes and matching MotoLog's cockpit aesthetic.
+ * state hydrate, using the active Sanzo Wada palette and the same gauge emblem as the app icon.
  */
 @Composable
 fun StartupLoadingScreen(
-    accentColor: Color = Color(0xFF00D4E5),
-    backgroundColor: Color = Color(0xFF0B0E14),
-    textColor: Color = Color(0xFFF5F5F7),
+    themeColors: ThemeColors = MotoLogThemes.SumiShu,
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "startup_loading")
@@ -88,9 +87,9 @@ fun StartupLoadingScreen(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        accentColor.copy(alpha = 0.14f),
-                        backgroundColor,
-                        Color(0xFF05070B)
+                        themeColors.surfaceVariant.copy(alpha = 0.65f),
+                        themeColors.background,
+                        themeColors.background
                     )
                 )
             ),
@@ -108,11 +107,11 @@ fun StartupLoadingScreen(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokeWidth = 3.dp.toPx()
                     drawCircle(
-                        color = accentColor.copy(alpha = 0.16f),
+                        color = themeColors.arcTrack,
                         style = Stroke(width = strokeWidth)
                     )
                     drawArc(
-                        color = accentColor,
+                        color = themeColors.accent,
                         startAngle = sweepOffset - 90f,
                         sweepAngle = arcSweep,
                         useCenter = false,
@@ -135,28 +134,25 @@ fun StartupLoadingScreen(
             Spacer(modifier = Modifier.height(22.dp))
 
             Text(
-                text = "MOTOLOG",
-                color = textColor,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.SansSerif,
-                letterSpacing = 5.sp
+                text = "MotoLog",
+                color = themeColors.onSurface,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineLarge
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "PRECISION TELEMETRY",
-                color = accentColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 3.sp
+                text = "Ride Telemetry",
+                color = themeColors.accent,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall
             )
 
             Spacer(modifier = Modifier.height(28.dp))
 
-            // Racing TFT Segmented Shift-Bar Loading Indicator
             val activeIndex = activeSegmentFloat.toInt().coerceIn(0, 7)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -165,10 +161,10 @@ fun StartupLoadingScreen(
                 for (i in 0 until 8) {
                     val isLit = i <= activeIndex
                     val barColor = when {
-                        !isLit -> textColor.copy(alpha = 0.15f)
-                        i >= 6 -> Color(0xFFFF3B30)
-                        i >= 4 -> Color(0xFFFFEA00)
-                        else -> accentColor
+                        !isLit -> themeColors.arcTrack
+                        i >= 6 -> themeColors.arcHigh
+                        i >= 4 -> themeColors.arcMid
+                        else -> themeColors.arcLow
                     }
                     Box(
                         modifier = Modifier
@@ -184,11 +180,10 @@ fun StartupLoadingScreen(
 
             Text(
                 text = "Loading cockpit...",
-                color = textColor.copy(alpha = 0.65f),
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace
+                color = themeColors.mutedText,
+                fontSize = 14.sp,
+                style = MaterialTheme.typography.bodyMedium
             )
         }
     }
 }
-

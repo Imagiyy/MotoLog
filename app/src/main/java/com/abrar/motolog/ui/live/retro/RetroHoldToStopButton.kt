@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -40,16 +39,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.abrar.motolog.shared.domain.TrackingConstants
-import com.abrar.motolog.ui.theme.JewelRed
-import com.abrar.motolog.ui.theme.RetroBrass
-import com.abrar.motolog.ui.theme.RetroIvory
+import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
+import com.abrar.motolog.ui.theme.SemanticGpsColors
+import com.abrar.motolog.ui.theme.motoColors
 import kotlinx.coroutines.delay
 
 /**
@@ -60,15 +57,12 @@ import kotlinx.coroutines.delay
 fun ThemedHoldToStopButton(
     onStopConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "HOLD TO STOP",
+    label: String = "Hold to stop",
     holdDurationMs: Long = TrackingConstants.HOLD_TO_STOP_DURATION_MS,
-    borderColor: Color = RetroBrass,
-    gradientColors: List<Color> = listOf(
-        Color(0xFF5E1717),
-        Color(0xFF2C0B0B)
-    ),
-    textColor: Color = RetroIvory,
-    cornerRadius: Dp = 8.dp
+    containerColor: Color = SemanticGpsColors.Error.copy(alpha = 0.22f),
+    fillColor: Color = SemanticGpsColors.Error,
+    textColor: Color = MaterialTheme.motoColors.onSurface,
+    cornerRadius: Dp = 12.dp
 ) {
     val currentOnStopConfirmed by rememberUpdatedState(onStopConfirmed)
     val haptic = LocalHapticFeedback.current
@@ -101,16 +95,13 @@ fun ThemedHoldToStopButton(
         }
     }
 
+    val activeTextColor = if (animatedProgress > 0.45f) SemanticGpsColors.OnSemanticDark else textColor
+
     Box(
         modifier = modifier
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Brush.verticalGradient(colors = gradientColors))
-            .border(
-                width = if (isHolding) 2.dp else 1.5.dp,
-                color = if (isHolding) JewelRed else borderColor,
-                shape = RoundedCornerShape(cornerRadius)
-            )
+            .background(containerColor)
             .semantics {
                 role = Role.Button
                 contentDescription = "Hold for ${holdDurationMs / 1000} seconds to stop ride"
@@ -128,31 +119,30 @@ fun ThemedHoldToStopButton(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Horizontal fill sweep inside the button proportional to hold duration
         if (animatedProgress > 0f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxWidth(animatedProgress.coerceIn(0f, 1f))
                     .fillMaxHeight()
-                    .background(JewelRed.copy(alpha = 0.55f))
+                    .background(fillColor)
             )
         }
 
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Canvas(modifier = Modifier.size(20.dp)) {
                 val strokeWidth = 2.5.dp.toPx()
                 drawCircle(
-                    color = textColor.copy(alpha = 0.25f),
+                    color = activeTextColor.copy(alpha = 0.3f),
                     style = Stroke(width = strokeWidth)
                 )
                 if (animatedProgress > 0f) {
                     drawArc(
-                        color = textColor,
+                        color = activeTextColor,
                         startAngle = -90f,
                         sweepAngle = 360f * animatedProgress,
                         useCenter = false,
@@ -162,12 +152,10 @@ fun ThemedHoldToStopButton(
             }
 
             Text(
-                text = if (isHolding) "HOLD..." else label,
-                color = textColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 0.8.sp,
+                text = if (isHolding) "Keep holding..." else label,
+                color = activeTextColor,
+                style = MotoLogTelemetryTypography.midRideAction,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -177,18 +165,25 @@ fun ThemedHoldToStopButton(
 }
 
 /**
- * Vintage stop button wrapper with classic kill-switch styling.
+ * Convenience wrapper for 2-second hold-to-stop button using current [ThemeColors].
  */
 @Composable
 fun RetroHoldToStopButton(
     onStopConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "HOLD TO STOP"
+    label: String = "Hold to stop"
 ) {
+    val themeColors = MaterialTheme.motoColors
     ThemedHoldToStopButton(
         onStopConfirmed = onStopConfirmed,
         modifier = modifier,
-        label = label
+        label = label,
+        containerColor = if (themeColors.isLight) {
+            themeColors.gpsError.copy(alpha = 0.16f)
+        } else {
+            themeColors.gpsError.copy(alpha = 0.24f)
+        },
+        fillColor = themeColors.gpsError,
+        textColor = themeColors.onSurface
     )
 }
-

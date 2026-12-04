@@ -1,16 +1,9 @@
 package com.abrar.motolog.ui.destination
 
 import android.content.res.Configuration
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,7 +80,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -105,8 +97,9 @@ import com.abrar.motolog.shared.domain.model.LocationPoint
 import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteAvoidance
 import com.abrar.motolog.shared.domain.model.RouteProfile
-import com.abrar.motolog.ui.theme.CockpitThemePalette
-import com.abrar.motolog.ui.theme.getCockpitThemePalette
+import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
+import com.abrar.motolog.ui.theme.ThemeColors
+import com.abrar.motolog.ui.theme.motoColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraAnimation
@@ -136,21 +129,8 @@ fun DestinationScreen(
     viewModel: DestinationViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val isSystemDark = isSystemInDarkTheme()
-    val textColor by viewModel.dashboardTextColor.collectAsStateWithLifecycle()
-    val bgColor by viewModel.dashboardBgColor.collectAsStateWithLifecycle()
-    val accentColor by viewModel.dashboardAccentColor.collectAsStateWithLifecycle()
-    val componentColor by viewModel.dashboardComponentColor.collectAsStateWithLifecycle()
-    val defaultMapTheme by viewModel.defaultMapTheme.collectAsStateWithLifecycle()
-
-    val palette = remember(textColor, bgColor, accentColor, componentColor) {
-        getCockpitThemePalette(
-            textColor = Color(textColor),
-            backgroundColor = Color(bgColor),
-            accentColor = Color(accentColor),
-            componentColor = Color(componentColor)
-        )
-    }
+    val palette = MaterialTheme.motoColors
+    val isDarkMap = !palette.isLight
 
     LaunchedEffect(uiState.navigationStarted) {
         if (uiState.navigationStarted) {
@@ -173,7 +153,7 @@ fun DestinationScreen(
                 uiState = uiState,
                 palette = palette,
                 mapStyleProvider = viewModel.mapStyleProvider,
-                isDarkMap = defaultMapTheme == com.abrar.motolog.shared.domain.model.MapThemePreference.DARK,
+                isDarkMap = isDarkMap,
                 onNavigateBack = onNavigateBack,
                 onSearchQueryChanged = viewModel::onSearchQueryChanged,
                 onSelectDestination = viewModel::selectDestination,
@@ -194,7 +174,7 @@ fun DestinationScreen(
                 uiState = uiState,
                 palette = palette,
                 mapStyleProvider = viewModel.mapStyleProvider,
-                isDarkMap = defaultMapTheme == com.abrar.motolog.shared.domain.model.MapThemePreference.DARK,
+                isDarkMap = isDarkMap,
                 onNavigateBack = onNavigateBack,
                 onSearchQueryChanged = viewModel::onSearchQueryChanged,
                 onSelectDestination = viewModel::selectDestination,
@@ -217,7 +197,7 @@ fun DestinationScreen(
 @Composable
 private fun DestinationPortraitLayout(
     uiState: DestinationUiState,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     mapStyleProvider: MapStyleProvider?,
     isDarkMap: Boolean,
     onNavigateBack: () -> Unit,
@@ -240,7 +220,7 @@ private fun DestinationPortraitLayout(
     Column(modifier = modifier.fillMaxSize()) {
         // Cockpit Header Bar
         DestinationTopBar(
-            title = if (uiState.isMapPinMode) "SELECT PIN ON MAP" else "DESTINATION & ROUTE",
+            title = if (uiState.isMapPinMode) "Select pin on map" else "Destination & route",
             isMapPinMode = uiState.isMapPinMode,
             palette = palette,
             onNavigateBack = {
@@ -318,13 +298,13 @@ private fun DestinationPortraitLayout(
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable { onClearSelectedDestination() },
-                            color = palette.surface.copy(alpha = 0.9f)
+                            color = palette.surface
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Clear Destination",
-                                    tint = palette.dialText,
+                                    tint = palette.onSurface,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -373,28 +353,26 @@ private fun DestinationPortraitLayout(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = { onToggleMapPinMode(true) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(56.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, palette.primaryAccent),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = palette.primaryAccent
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.surfaceVariant,
+                                contentColor = palette.accent
                             )
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Place,
                                 contentDescription = "Pick on Map",
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "PICK ON MAP",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
+                                text = "Pick pin on map",
+                                style = MotoLogTelemetryTypography.midRideAction
                             )
                         }
                     }
@@ -402,11 +380,9 @@ private fun DestinationPortraitLayout(
                     // Saved & Favorite Destinations Chips
                     if (uiState.savedDestinations.isNotEmpty() && uiState.searchQuery.isBlank()) {
                         Text(
-                            text = "SAVED DESTINATIONS",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = palette.dialText.copy(alpha = 0.6f),
+                            text = "Saved destinations",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.mutedText,
                             modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
                         )
                         Row(
@@ -419,25 +395,24 @@ private fun DestinationPortraitLayout(
                                 Surface(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
-                                        .border(1.dp, palette.surfaceBorder.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
                                         .clickable { onSelectDestination(dest) },
                                     color = palette.surface
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Star,
                                             contentDescription = "Saved",
-                                            tint = palette.primaryAccent,
-                                            modifier = Modifier.size(14.dp)
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Text(
                                             text = dest.displayName,
-                                            color = palette.dialText,
-                                            fontSize = 12.sp,
+                                            color = palette.onSurface,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -478,9 +453,8 @@ private fun DestinationPortraitLayout(
                                 ) {
                                     Text(
                                         text = "No destinations found for \"${uiState.searchQuery}\"",
-                                        color = palette.dialText.copy(alpha = 0.6f),
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        color = palette.mutedText,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -496,7 +470,7 @@ private fun DestinationPortraitLayout(
 @Composable
 private fun DestinationLandscapeLayout(
     uiState: DestinationUiState,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     mapStyleProvider: MapStyleProvider?,
     isDarkMap: Boolean,
     onNavigateBack: () -> Unit,
@@ -557,7 +531,7 @@ private fun DestinationLandscapeLayout(
                 .verticalScroll(rememberScrollState())
         ) {
             DestinationTopBar(
-                title = if (uiState.selectedDestination != null) "ROUTE PREVIEW" else "SEARCH DESTINATION",
+                title = if (uiState.selectedDestination != null) "Route preview" else "Search destination",
                 isMapPinMode = uiState.isMapPinMode,
                 palette = palette,
                 onNavigateBack = {
@@ -621,13 +595,16 @@ private fun DestinationLandscapeLayout(
                     onClick = { onToggleMapPinMode(true) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceBorder)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.surfaceVariant,
+                        contentColor = palette.accent
+                    )
                 ) {
                     Icon(imageVector = Icons.Default.Place, contentDescription = "Pick Pin")
-                    Spacer(Modifier.width(6.dp))
-                    Text("CHOOSE PIN ON MAP", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choose pin on map", style = MotoLogTelemetryTypography.midRideAction)
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -654,7 +631,7 @@ private fun DestinationLandscapeLayout(
 private fun DestinationTopBar(
     title: String,
     isMapPinMode: Boolean,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onNavigateBack: () -> Unit,
     onToggleMapPinMode: () -> Unit
 ) {
@@ -673,16 +650,14 @@ private fun DestinationTopBar(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
-                    tint = palette.primaryAccent
+                    tint = palette.accent
                 )
             }
             Text(
                 text = title,
-                color = palette.dialText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
+                color = palette.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
             )
         }
 
@@ -693,7 +668,7 @@ private fun DestinationTopBar(
             Icon(
                 imageVector = if (isMapPinMode) Icons.Default.Search else Icons.Default.Map,
                 contentDescription = if (isMapPinMode) "Switch to Search" else "Switch to Map Pin",
-                tint = palette.primaryAccent
+                tint = palette.accent
             )
         }
     }
@@ -703,7 +678,7 @@ private fun DestinationTopBar(
 private fun DestinationSearchBar(
     query: String,
     isSearching: Boolean,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onQueryChanged: (String) -> Unit,
     onClearQuery: () -> Unit,
     modifier: Modifier = Modifier
@@ -712,10 +687,10 @@ private fun DestinationSearchBar(
     val focusManager = LocalFocusManager.current
 
     Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(8.dp)),
-        color = palette.surface
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surface,
+        shadowElevation = 2.dp
     ) {
         Row(
             modifier = Modifier
@@ -726,7 +701,7 @@ private fun DestinationSearchBar(
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = "Search",
-                tint = palette.primaryAccent,
+                tint = palette.accent,
                 modifier = Modifier.size(20.dp)
             )
 
@@ -736,8 +711,8 @@ private fun DestinationSearchBar(
                 placeholder = {
                     Text(
                         text = "Search address, city, or landmark...",
-                        color = palette.dialText.copy(alpha = 0.4f),
-                        fontSize = 13.sp
+                        color = palette.mutedText,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 },
                 modifier = Modifier.weight(1f),
@@ -752,28 +727,28 @@ private fun DestinationSearchBar(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Color.Transparent,
                     unfocusedBorderColor = Color.Transparent,
-                    focusedTextColor = palette.dialText,
-                    unfocusedTextColor = palette.dialText,
-                    cursorColor = palette.primaryAccent
+                    focusedTextColor = palette.onSurface,
+                    unfocusedTextColor = palette.onSurface,
+                    cursorColor = palette.accent
                 )
             )
 
             if (isSearching) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
-                    color = palette.primaryAccent,
+                    color = palette.accent,
                     strokeWidth = 2.dp
                 )
             } else if (query.isNotBlank()) {
                 IconButton(
                     onClick = onClearQuery,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Clear,
                         contentDescription = "Clear",
-                        tint = palette.dialText.copy(alpha = 0.6f),
-                        modifier = Modifier.size(16.dp)
+                        tint = palette.mutedText,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -787,7 +762,7 @@ private fun DestinationSearchResultItem(
     currentLocation: LocationPoint?,
     useMetricUnits: Boolean,
     isFavorite: Boolean,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
@@ -823,12 +798,12 @@ private fun DestinationSearchResultItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, palette.surfaceBorder.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onSelect()
             },
+        shape = RoundedCornerShape(12.dp),
         color = palette.surface
     ) {
         Row(
@@ -839,15 +814,15 @@ private fun DestinationSearchResultItem(
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
-                    .background(palette.primaryAccent.copy(alpha = 0.15f)),
+                    .background(palette.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Place,
                     contentDescription = null,
-                    tint = palette.primaryAccent,
+                    tint = palette.onAccentContainer,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -857,8 +832,8 @@ private fun DestinationSearchResultItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = destination.displayName,
-                    color = palette.dialText,
-                    fontSize = 14.sp,
+                    color = palette.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -866,25 +841,22 @@ private fun DestinationSearchResultItem(
                 if (destination.roadDistanceMeters != null && distanceDisplay != null) {
                     Text(
                         text = "$distanceDisplay by road",
-                        color = palette.primaryAccent,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        color = palette.accent,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
                 } else if (destination.isFartherMatch && distanceDisplay != null) {
                     Text(
                         text = "Farther match • $distanceDisplay",
-                        color = palette.dialText.copy(alpha = 0.65f),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        color = palette.mutedText,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
                 } else if (distanceDisplay != null) {
                     Text(
                         text = "$distanceDisplay away",
-                        color = palette.primaryAccent,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        color = palette.accent,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -892,13 +864,13 @@ private fun DestinationSearchResultItem(
 
             IconButton(
                 onClick = onToggleFavorite,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(44.dp)
             ) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                     contentDescription = "Favorite",
-                    tint = if (isFavorite) palette.primaryAccent else palette.dialText.copy(alpha = 0.4f),
-                    modifier = Modifier.size(20.dp)
+                    tint = if (isFavorite) palette.accent else palette.mutedText,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -908,7 +880,7 @@ private fun DestinationSearchResultItem(
 @Composable
 private fun RouteSummaryCockpitCard(
     uiState: DestinationUiState,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onSetTravelProfile: (RouteProfile) -> Unit,
     onToggleAvoidance: (RouteAvoidance) -> Unit,
     onSelectAlternative: (Int) -> Unit,
@@ -919,16 +891,16 @@ private fun RouteSummaryCockpitCard(
     val selectedRoute = uiState.selectedRoute
 
     Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.5.dp, palette.surfaceBorder, RoundedCornerShape(12.dp)),
-        color = palette.surface
+        modifier = modifier.clip(RoundedCornerShape(16.dp)),
+        shape = RoundedCornerShape(16.dp),
+        color = palette.surface,
+        shadowElevation = 4.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Destination Name
             Row(
@@ -938,21 +910,21 @@ private fun RouteSummaryCockpitCard(
                 Icon(
                     imageVector = Icons.Default.NearMe,
                     contentDescription = null,
-                    tint = palette.primaryAccent,
-                    modifier = Modifier.size(18.dp)
+                    tint = palette.accent,
+                    modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = uiState.selectedDestination?.displayName ?: "Destination",
-                    color = palette.dialText,
-                    fontSize = 15.sp,
+                    color = palette.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            HorizontalDivider(color = palette.surfaceBorder.copy(alpha = 0.4f))
+            HorizontalDivider(color = palette.surfaceVariant)
 
             if (uiState.isCalculatingRoute) {
                 Row(
@@ -963,16 +935,15 @@ private fun RouteSummaryCockpitCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CircularProgressIndicator(
-                        color = palette.primaryAccent,
+                        color = palette.accent,
                         modifier = Modifier.size(24.dp),
                         strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = "Calculating motorcycle route...",
-                        color = palette.dialText,
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace
+                        color = palette.onSurface,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
             } else if (selectedRoute != null) {
@@ -988,31 +959,24 @@ private fun RouteSummaryCockpitCard(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) palette.primaryAccent else palette.surfaceBorder.copy(alpha = 0.4f),
-                                        shape = RoundedCornerShape(6.dp)
-                                    )
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable { onSelectAlternative(index) },
-                                color = if (isSelected) palette.primaryAccent.copy(alpha = 0.15f) else palette.background
+                                color = if (isSelected) palette.accentContainer else palette.surfaceVariant
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
                                         text = if (index == 0) "Fastest" else "Alt ${index + 1}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = if (isSelected) palette.primaryAccent else palette.dialText.copy(alpha = 0.6f)
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSelected) palette.onAccentContainer else palette.mutedText
                                     )
                                     Text(
                                         text = "${etaMins}m",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = palette.dialText
+                                        style = MotoLogTelemetryTypography.statValue.copy(fontSize = 16.sp),
+                                        color = if (isSelected) palette.onAccentContainer else palette.onSurface
                                     )
                                 }
                             }
@@ -1023,9 +987,9 @@ private fun RouteSummaryCockpitCard(
                 // Primary Metrics Row
                 val distKm = selectedRoute.totalDistanceMeters / 1000.0
                 val distText = if (uiState.useMetricUnits) {
-                    String.format(Locale.US, "%.1f KM", distKm)
+                    String.format(Locale.US, "%.1f km", distKm)
                 } else {
-                    String.format(Locale.US, "%.1f MI", distKm * 0.621371)
+                    String.format(Locale.US, "%.1f mi", distKm * 0.621371)
                 }
                 val durationHrs = selectedRoute.expectedDurationSeconds / 3600
                 val durationMins = (selectedRoute.expectedDurationSeconds % 3600) / 60
@@ -1042,35 +1006,27 @@ private fun RouteSummaryCockpitCard(
                 ) {
                     Column {
                         Text(
-                            text = "ROAD DISTANCE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = palette.dialText.copy(alpha = 0.6f)
+                            text = "Road distance",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.mutedText
                         )
                         Text(
                             text = distText,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace,
-                            color = palette.primaryAccent
+                            style = MotoLogTelemetryTypography.statValue.copy(fontSize = 22.sp),
+                            color = palette.accent
                         )
                     }
 
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "ESTIMATED TIME",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = palette.dialText.copy(alpha = 0.6f)
+                            text = "Estimated time",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.mutedText
                         )
                         Text(
                             text = timeText,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace,
-                            color = palette.dialText
+                            style = MotoLogTelemetryTypography.statValue.copy(fontSize = 22.sp),
+                            color = palette.onSurface
                         )
                     }
                 }
@@ -1084,52 +1040,52 @@ private fun RouteSummaryCockpitCard(
                     // Profile Toggle
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(palette.background)
-                            .padding(2.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.surfaceVariant)
+                            .padding(3.dp)
                     ) {
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { onSetTravelProfile(RouteProfile.MOTORCYCLE) },
-                            color = if (uiState.travelProfile == RouteProfile.MOTORCYCLE) palette.primaryAccent else Color.Transparent
+                            color = if (uiState.travelProfile == RouteProfile.MOTORCYCLE) palette.accentContainer else Color.Transparent
                         ) {
                             Icon(
                                 imageVector = Icons.Default.TwoWheeler,
                                 contentDescription = "Motorcycle",
-                                tint = if (uiState.travelProfile == RouteProfile.MOTORCYCLE) palette.background else palette.dialText,
+                                tint = if (uiState.travelProfile == RouteProfile.MOTORCYCLE) palette.onAccentContainer else palette.onSurface,
                                 modifier = Modifier
-                                    .padding(6.dp)
-                                    .size(18.dp)
+                                    .padding(8.dp)
+                                    .size(20.dp)
                             )
                         }
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { onSetTravelProfile(RouteProfile.CAR) },
-                            color = if (uiState.travelProfile == RouteProfile.CAR) palette.primaryAccent else Color.Transparent
+                            color = if (uiState.travelProfile == RouteProfile.CAR) palette.accentContainer else Color.Transparent
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DirectionsCar,
                                 contentDescription = "Car",
-                                tint = if (uiState.travelProfile == RouteProfile.CAR) palette.background else palette.dialText,
+                                tint = if (uiState.travelProfile == RouteProfile.CAR) palette.onAccentContainer else palette.onSurface,
                                 modifier = Modifier
-                                    .padding(6.dp)
-                                    .size(18.dp)
+                                    .padding(8.dp)
+                                    .size(20.dp)
                             )
                         }
                     }
 
                     // Avoidance Chips
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         AvoidanceChip(
-                            label = "TOLLS",
+                            label = "Tolls",
                             isSelected = uiState.avoidances.contains(RouteAvoidance.TOLLS),
                             palette = palette,
                             onClick = { onToggleAvoidance(RouteAvoidance.TOLLS) }
                         )
                         AvoidanceChip(
-                            label = "HWY",
+                            label = "Highways",
                             isSelected = uiState.avoidances.contains(RouteAvoidance.HIGHWAYS),
                             palette = palette,
                             onClick = { onToggleAvoidance(RouteAvoidance.HIGHWAYS) }
@@ -1146,10 +1102,10 @@ private fun RouteSummaryCockpitCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.primaryAccent,
-                        contentColor = palette.background
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
                     )
                 ) {
                     Icon(
@@ -1159,11 +1115,8 @@ private fun RouteSummaryCockpitCard(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "START NAVIGATION",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
+                        text = "Start navigation",
+                        style = MotoLogTelemetryTypography.midRideAction
                     )
                 }
             }
@@ -1175,20 +1128,16 @@ private fun RouteSummaryCockpitCard(
 private fun AvoidanceChip(
     label: String,
     isSelected: Boolean,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(
-                1.dp,
-                if (isSelected) palette.primaryAccent else palette.surfaceBorder.copy(alpha = 0.5f),
-                RoundedCornerShape(8.dp)
-            )
+            .clip(RoundedCornerShape(10.dp))
             .clickable { onClick() },
-        color = if (isSelected) palette.primaryAccent.copy(alpha = 0.2f) else palette.background
+        shape = RoundedCornerShape(10.dp),
+        color = if (isSelected) palette.accentContainer else palette.surfaceVariant
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -1196,10 +1145,9 @@ private fun AvoidanceChip(
         ) {
             Text(
                 text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = if (isSelected) palette.primaryAccent else palette.dialText.copy(alpha = 0.7f)
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isSelected) palette.onAccentContainer else palette.mutedText
             )
         }
     }
@@ -1212,7 +1160,7 @@ private fun RoutePreviewMapView(
     destination: Destination?,
     mapStyleProvider: MapStyleProvider?,
     isDarkMap: Boolean,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     modifier: Modifier = Modifier
 ) {
     val isNativeSupported = remember { MapSupport.isNativeSupported }
@@ -1225,9 +1173,8 @@ private fun RoutePreviewMapView(
         ) {
             Text(
                 text = "Map preview unavailable on this device architecture",
-                color = palette.dialText.copy(alpha = 0.6f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                color = palette.mutedText,
+                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
         }
@@ -1263,7 +1210,7 @@ private fun RoutePreviewMapView(
         LineLayer(
             id = "preview-route-line",
             source = routeSource,
-            color = const(palette.primaryAccent),
+            color = const(palette.accent),
             width = const(5.dp)
         )
 
@@ -1279,9 +1226,9 @@ private fun RoutePreviewMapView(
         CircleLayer(
             id = "preview-start-point",
             source = startSource,
-            color = const(Color(0xFF00E676)),
+            color = const(palette.gpsGood),
             radius = const(7.dp),
-            strokeColor = const(Color.White),
+            strokeColor = const(palette.surface),
             strokeWidth = const(2.dp)
         )
 
@@ -1297,9 +1244,9 @@ private fun RoutePreviewMapView(
         CircleLayer(
             id = "preview-end-point",
             source = endSource,
-            color = const(Color(0xFFFF1744)),
+            color = const(palette.gpsError),
             radius = const(8.dp),
-            strokeColor = const(Color.White),
+            strokeColor = const(palette.surface),
             strokeWidth = const(2.dp)
         )
     }
@@ -1353,7 +1300,7 @@ private fun MapPinPickerView(
     currentLocation: LocationPoint?,
     mapStyleProvider: MapStyleProvider?,
     isDarkMap: Boolean,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     isReverseGeocoding: Boolean,
     onConfirmLocation: (Double, Double) -> Unit,
     onCancel: () -> Unit,
@@ -1369,9 +1316,8 @@ private fun MapPinPickerView(
         ) {
             Text(
                 text = "Interactive map pin selection requires native OpenGL",
-                color = palette.dialText.copy(alpha = 0.6f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                color = palette.mutedText,
+                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
         }
@@ -1420,7 +1366,7 @@ private fun MapPinPickerView(
             Icon(
                 imageVector = Icons.Default.Place,
                 contentDescription = "Target Location",
-                tint = palette.primaryAccent,
+                tint = palette.accent,
                 modifier = Modifier.size(48.dp)
             )
         }
@@ -1476,21 +1422,21 @@ private fun MapPinPickerView(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(14.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.5.dp, palette.surfaceBorder, RoundedCornerShape(12.dp)),
-            color = palette.surface
+                .clip(RoundedCornerShape(16.dp)),
+            shape = RoundedCornerShape(16.dp),
+            color = palette.surface,
+            shadowElevation = 4.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     text = "Pan map to align pin with your destination",
-                    color = palette.dialText.copy(alpha = 0.8f),
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
+                    color = palette.mutedText,
+                    style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1503,29 +1449,27 @@ private fun MapPinPickerView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.primaryAccent,
-                        contentColor = palette.background
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
                     ),
                     enabled = !isReverseGeocoding
                 ) {
                     if (isReverseGeocoding) {
                         CircularProgressIndicator(
-                            color = palette.background,
+                            color = palette.onAccent,
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Finding Address...", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        Text("Finding address...", style = MotoLogTelemetryTypography.midRideAction)
                     } else {
                         Icon(imageVector = Icons.Default.Check, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "SET AS DESTINATION",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 15.sp
+                            text = "Set destination",
+                            style = MotoLogTelemetryTypography.midRideAction
                         )
                     }
                 }
@@ -1538,22 +1482,23 @@ private fun MapPinPickerView(
 private fun FloatingMapControlButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
-            .border(1.dp, palette.surfaceBorder, CircleShape)
             .clickable { onClick() },
-        color = palette.surface.copy(alpha = 0.9f)
+        shape = CircleShape,
+        color = palette.surface,
+        shadowElevation = 3.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = palette.primaryAccent,
+                tint = palette.accent,
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -1565,7 +1510,7 @@ private fun DestinationSetupAndErrorBanner(
     isApiKeyMissing: Boolean,
     showApiKeyInput: Boolean,
     errorMessage: String?,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onExpandApiKeyInput: () -> Unit,
     onSaveApiKey: (String) -> Unit,
     onSwitchToKeylessMode: () -> Unit,
@@ -1586,10 +1531,10 @@ private fun DestinationSetupAndErrorBanner(
             Surface(
                 modifier = modifier
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, Color(0xFFFF9100).copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onExpandApiKeyInput),
-                color = palette.surface
+                shape = RoundedCornerShape(10.dp),
+                color = palette.surfaceVariant
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1604,23 +1549,22 @@ private fun DestinationSetupAndErrorBanner(
                         Icon(
                             imageVector = Icons.Default.Key,
                             contentDescription = null,
-                            tint = Color(0xFFFF9100),
-                            modifier = Modifier.size(16.dp)
+                            tint = palette.gpsWarning,
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "Routing API key not set",
-                            color = palette.dialText,
-                            fontSize = 12.sp,
+                            color = palette.onSurface,
+                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
                     }
                     Text(
-                        text = "SETUP",
-                        color = palette.primaryAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        text = "Configure",
+                        color = palette.accent,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -1639,7 +1583,7 @@ private fun DestinationSetupAndErrorBanner(
 
 @Composable
 private fun ApiKeyPromptCard(
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onSaveKey: (String) -> Unit,
     onSwitchToKeylessMode: () -> Unit,
     onDismiss: () -> Unit,
@@ -1648,16 +1592,16 @@ private fun ApiKeyPromptCard(
     var apiKeyText by remember { mutableStateOf("") }
 
     Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.5.dp, Color(0xFFFF9100), RoundedCornerShape(8.dp)),
-        color = palette.surface
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surface,
+        shadowElevation = 2.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1666,35 +1610,34 @@ private fun ApiKeyPromptCard(
                 Icon(
                     imageVector = Icons.Default.Key,
                     contentDescription = null,
-                    tint = Color(0xFFFF9100),
+                    tint = palette.gpsWarning,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "GRAPHHOPPER API KEY REQUIRED",
-                    color = Color(0xFFFF9100),
-                    fontSize = 12.sp,
+                    text = "GraphHopper API key required",
+                    color = palette.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Dismiss",
-                        tint = palette.dialText.copy(alpha = 0.7f),
-                        modifier = Modifier.size(16.dp)
+                        tint = palette.mutedText,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
             Text(
                 text = "GraphHopper Cloud requires an API key from graphhopper.com. Alternatively, switch to Keyless Mode to use free OpenStreetMap search & routing with zero configuration:",
-                color = palette.dialText.copy(alpha = 0.8f),
-                fontSize = 11.sp
+                color = palette.mutedText,
+                style = MaterialTheme.typography.bodySmall
             )
 
             Row(
@@ -1705,24 +1648,27 @@ private fun ApiKeyPromptCard(
                 OutlinedTextField(
                     value = apiKeyText,
                     onValueChange = { apiKeyText = it },
-                    placeholder = { Text("Paste API Key here...", fontSize = 12.sp) },
+                    placeholder = { Text("Paste API key here...", style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.primaryAccent,
-                        unfocusedBorderColor = palette.surfaceBorder,
-                        focusedTextColor = palette.dialText,
-                        unfocusedTextColor = palette.dialText
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.surfaceVariant,
+                        focusedTextColor = palette.onSurface,
+                        unfocusedTextColor = palette.onSurface
                     )
                 )
 
                 Button(
                     onClick = { if (apiKeyText.isNotBlank()) onSaveKey(apiKeyText.trim()) },
                     enabled = apiKeyText.isNotBlank(),
-                    shape = RoundedCornerShape(6.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent)
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
+                    )
                 ) {
-                    Text("Save", color = palette.background, fontWeight = FontWeight.Bold)
+                    Text("Save", fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1730,21 +1676,24 @@ private fun ApiKeyPromptCard(
                 onClick = onSwitchToKeylessMode,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp),
-                shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676).copy(alpha = 0.15f))
+                    .height(48.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.gpsGood.copy(alpha = 0.16f),
+                    contentColor = palette.gpsGood
+                )
             ) {
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = Color(0xFF00E676),
-                    modifier = Modifier.size(16.dp)
+                    tint = palette.gpsGood,
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Switch to Keyless Mode (Free OpenStreetMap)",
-                    color = Color(0xFF00E676),
-                    fontSize = 12.sp,
+                    text = "Switch to Keyless Mode (OpenStreetMap)",
+                    color = palette.gpsGood,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1755,36 +1704,34 @@ private fun ApiKeyPromptCard(
 @Composable
 private fun ErrorMessageCard(
     message: String,
-    palette: CockpitThemePalette,
+    palette: ThemeColors,
     onConfigureApiKey: () -> Unit,
     onSwitchToKeylessMode: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, Color(0xFFFF1744).copy(alpha = 0.8f), RoundedCornerShape(8.dp)),
-        color = Color(0xFFFF1744).copy(alpha = 0.12f)
+        modifier = modifier.clip(RoundedCornerShape(10.dp)),
+        shape = RoundedCornerShape(10.dp),
+        color = palette.gpsError.copy(alpha = 0.12f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
-                    tint = Color(0xFFFF1744),
+                    tint = palette.gpsError,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = message,
-                    color = palette.dialText,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
+                    color = palette.onSurface,
+                    style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1795,12 +1742,12 @@ private fun ErrorMessageCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onConfigureApiKey) {
-                    Text("Enter API Key", color = palette.primaryAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Enter API key", color = palette.accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
                 if (onSwitchToKeylessMode != null) {
                     Spacer(Modifier.width(6.dp))
                     TextButton(onClick = onSwitchToKeylessMode) {
-                        Text("Use Keyless OSM", color = Color(0xFF00E676), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Use Keyless OSM", color = palette.gpsGood, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
                 }
             }

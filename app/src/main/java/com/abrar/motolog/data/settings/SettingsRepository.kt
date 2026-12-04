@@ -14,7 +14,9 @@ import com.abrar.motolog.shared.domain.model.RoutingMode
 import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
 import com.abrar.motolog.shared.domain.model.TrackingMode
 import java.net.URI
+import com.abrar.motolog.ui.theme.MotoLogThemes
 import com.abrar.motolog.ui.theme.ThemeMode
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -26,7 +28,7 @@ import javax.inject.Singleton
  * startup flashes and extra root recompositions.
  */
 data class DashboardThemeConfig(
-    val themeMode: ThemeMode = ThemeMode.RACING_TFT,
+    val themeMode: ThemeMode = ThemeMode.SUMI_SHU,
     val textColor: Long = SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR,
     val backgroundColor: Long = SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR,
     val accentColor: Long = SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR,
@@ -92,27 +94,27 @@ class SettingsRepository @Inject constructor(
     // ============================================================
 
     companion object {
-        const val DEFAULT_DASHBOARD_TEXT_COLOR = 0xFFFFFFFFL
-        const val DEFAULT_DASHBOARD_BG_COLOR = 0xFF030508L
-        const val DEFAULT_DASHBOARD_ACCENT_COLOR = 0xFF00D4E5L
-        const val DEFAULT_DASHBOARD_COMPONENT_COLOR = 0xFF0D0F14L
+        const val DEFAULT_DASHBOARD_TEXT_COLOR = 0xFFEFECE4L
+        const val DEFAULT_DASHBOARD_BG_COLOR = 0xFF16161AL
+        const val DEFAULT_DASHBOARD_ACCENT_COLOR = 0xFFEB674BL
+        const val DEFAULT_DASHBOARD_COMPONENT_COLOR = 0xFF202026L
         const val DEFAULT_ROUTING_PROVIDER_URL = "https://graphhopper.com/api/1"
         const val DEFAULT_SELF_HOSTED_URL = "http://localhost:8989"
         const val DEFAULT_SEARCH_RADIUS_KM = 50
     }
 
     val themeMode: Flow<ThemeMode> = dataStore.data.map { prefs ->
-        val raw = prefs[Keys.THEME_MODE]
-        try {
-            if (raw != null) ThemeMode.valueOf(raw) else ThemeMode.RACING_TFT
-        } catch (_: Exception) {
-            ThemeMode.RACING_TFT
-        }
+        ThemeMode.fromSerialized(prefs[Keys.THEME_MODE])
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
+        val tokens = MotoLogThemes.forMode(mode)
         dataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+            prefs[Keys.DASHBOARD_TEXT_COLOR] = tokens.onSurface.toArgb().toLong() and 0xFFFFFFFFL
+            prefs[Keys.DASHBOARD_BG_COLOR] = tokens.background.toArgb().toLong() and 0xFFFFFFFFL
+            prefs[Keys.DASHBOARD_ACCENT_COLOR] = tokens.accent.toArgb().toLong() and 0xFFFFFFFFL
+            prefs[Keys.DASHBOARD_COMPONENT_COLOR] = tokens.surface.toArgb().toLong() and 0xFFFFFFFFL
         }
     }
 
@@ -172,18 +174,14 @@ class SettingsRepository @Inject constructor(
     }
 
     val dashboardThemeConfig: Flow<DashboardThemeConfig> = dataStore.data.map { prefs ->
-        val modeRaw = prefs[Keys.THEME_MODE]
-        val mode = try {
-            if (modeRaw != null) ThemeMode.valueOf(modeRaw) else ThemeMode.RACING_TFT
-        } catch (_: Exception) {
-            ThemeMode.RACING_TFT
-        }
+        val mode = ThemeMode.fromSerialized(prefs[Keys.THEME_MODE])
+        val tokens = MotoLogThemes.forMode(mode)
         DashboardThemeConfig(
             themeMode = mode,
-            textColor = prefs[Keys.DASHBOARD_TEXT_COLOR] ?: DEFAULT_DASHBOARD_TEXT_COLOR,
-            backgroundColor = prefs[Keys.DASHBOARD_BG_COLOR] ?: DEFAULT_DASHBOARD_BG_COLOR,
-            accentColor = prefs[Keys.DASHBOARD_ACCENT_COLOR] ?: DEFAULT_DASHBOARD_ACCENT_COLOR,
-            componentColor = prefs[Keys.DASHBOARD_COMPONENT_COLOR] ?: DEFAULT_DASHBOARD_COMPONENT_COLOR
+            textColor = prefs[Keys.DASHBOARD_TEXT_COLOR] ?: (tokens.onSurface.toArgb().toLong() and 0xFFFFFFFFL),
+            backgroundColor = prefs[Keys.DASHBOARD_BG_COLOR] ?: (tokens.background.toArgb().toLong() and 0xFFFFFFFFL),
+            accentColor = prefs[Keys.DASHBOARD_ACCENT_COLOR] ?: (tokens.accent.toArgb().toLong() and 0xFFFFFFFFL),
+            componentColor = prefs[Keys.DASHBOARD_COMPONENT_COLOR] ?: (tokens.surface.toArgb().toLong() and 0xFFFFFFFFL)
         )
     }.distinctUntilChanged()
 

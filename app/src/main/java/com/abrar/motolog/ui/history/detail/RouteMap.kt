@@ -22,11 +22,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 import com.abrar.motolog.shared.domain.model.RouteMapData
+import com.abrar.motolog.ui.theme.motoColors
 import kotlinx.coroutines.CancellationException
 import org.maplibre.compose.camera.CameraAnimation
 import org.maplibre.compose.camera.CameraPosition
@@ -72,6 +74,16 @@ fun RouteMap(
     onToggleFullscreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val themeColors = MaterialTheme.motoColors
+    val bucketColors = remember(themeColors) {
+        listOf(
+            themeColors.arcLow,
+            lerp(themeColors.arcLow, themeColors.arcMid, 0.5f),
+            themeColors.arcMid,
+            lerp(themeColors.arcMid, themeColors.arcHigh, 0.5f),
+            themeColors.arcHigh
+        )
+    }
     val isNativeSupported = remember { MapSupport.isNativeSupported }
     if (!isNativeSupported) {
         Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -92,6 +104,7 @@ fun RouteMap(
                 minSpeedKmh = route.minSpeedKmh,
                 maxSpeedKmh = route.maxSpeedKmh,
                 useMetricUnits = useMetricUnits,
+                bucketColors = bucketColors,
                 attribution = mapStyleProvider.getAttribution(),
                 mapUnavailable = true,
                 isDarkMap = isDarkTheme,
@@ -158,10 +171,10 @@ fun RouteMap(
         LineLayer(id = "route-b4", source = s4, color = const(bucketColors[4]), width = const(4.dp))
 
         val sStart = rememberGeoJsonSource(GeoJsonData.JsonString(startGeoJson))
-        CircleLayer(id = "route-start", source = sStart, color = const(Color(0xFF39D98A)), radius = const(7.dp))
+        CircleLayer(id = "route-start", source = sStart, color = const(themeColors.gpsGood), radius = const(7.dp))
 
         val sEnd = rememberGeoJsonSource(GeoJsonData.JsonString(endGeoJson))
-        CircleLayer(id = "route-end", source = sEnd, color = const(Color(0xFFFF6B6B)), radius = const(7.dp))
+        CircleLayer(id = "route-end", source = sEnd, color = const(themeColors.gpsError), radius = const(7.dp))
     }
 
     LaunchedEffect(route) {
@@ -230,6 +243,7 @@ fun RouteMap(
             minSpeedKmh = route.minSpeedKmh,
             maxSpeedKmh = route.maxSpeedKmh,
             useMetricUnits = useMetricUnits,
+            bucketColors = bucketColors,
             attribution = mapStyleProvider.getAttribution(),
             mapUnavailable = mapUnavailable,
             isDarkMap = isDarkMap,
@@ -309,6 +323,7 @@ private fun RouteMapOverlay(
     minSpeedKmh: Double,
     maxSpeedKmh: Double,
     useMetricUnits: Boolean,
+    bucketColors: List<Color>,
     attribution: String,
     mapUnavailable: Boolean,
     isDarkMap: Boolean,
@@ -426,11 +441,11 @@ private fun RouteMapOverlay(
         }
 
         Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            tonalElevation = 3.dp
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
         ) {
             Column(modifier = Modifier.padding(8.dp)) {
-                Text("SLOW", color = bucketColors.first(), style = MaterialTheme.typography.labelSmall)
+                Text("Slow to fast", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     bucketColors.forEach { color ->
                         Box(
@@ -444,13 +459,14 @@ private fun RouteMapOverlay(
                 val speedUnitLabel = if (useMetricUnits) "km/h" else "mph"
                 Text(
                     "${(minSpeedKmh * unitFactor).toInt()} - ${(maxSpeedKmh * unitFactor).toInt()} $speedUnitLabel",
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
         Surface(
             modifier = Modifier.padding(top = 8.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp
         ) {
             Text(
@@ -475,14 +491,6 @@ private fun RouteMapOverlay(
         }
     }
 }
-
-private val bucketColors = listOf(
-    Color(0xFF39D98A),
-    Color(0xFFB8D947),
-    Color(0xFFFFC857),
-    Color(0xFFFF8A4C),
-    Color(0xFFFF5C5C)
-)
 
 private const val EMPTY_GEOJSON = "{\"type\":\"FeatureCollection\",\"features\":[]}"
 

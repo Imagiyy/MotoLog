@@ -5,9 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsOff
@@ -43,16 +45,13 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.ui.draw.rotate
-import com.abrar.motolog.shared.domain.model.ManeuverType
-import com.abrar.motolog.shared.domain.model.MapThemePreference
-import com.abrar.motolog.ui.navigation.CameraFollowMode
-import com.abrar.motolog.ui.navigation.NavigationUiState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,26 +65,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
+import com.abrar.motolog.shared.domain.model.ManeuverType
+import com.abrar.motolog.shared.domain.model.MapThemePreference
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
-import com.abrar.motolog.ui.theme.CockpitThemePalette
-import com.abrar.motolog.ui.theme.JewelAmber
-import com.abrar.motolog.ui.theme.JewelGreen
-import com.abrar.motolog.ui.theme.JewelRed
-import com.abrar.motolog.ui.theme.RetroBackground
-import com.abrar.motolog.ui.theme.RetroBrass
-import com.abrar.motolog.ui.theme.RetroSurface
-import com.abrar.motolog.ui.theme.getCockpitThemePalette
+import com.abrar.motolog.ui.navigation.CameraFollowMode
+import com.abrar.motolog.ui.navigation.NavigationUiState
+import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
+import com.abrar.motolog.ui.theme.SemanticGpsColors
+import com.abrar.motolog.ui.theme.TABULAR_NUMERIC_FEATURE
+import com.abrar.motolog.ui.theme.TelemetryNumericFontFamily
+import com.abrar.motolog.ui.theme.ThemeColors
+import com.abrar.motolog.ui.theme.motoColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraAnimation
@@ -103,11 +105,12 @@ import org.maplibre.compose.sources.GeoJsonData
 import org.maplibre.compose.sources.rememberGeoJsonSource
 import org.maplibre.compose.style.BaseStyle
 import org.maplibre.spatialk.geojson.Position
+import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Live GPS tracking map with real-time rider location puck,
- * breadcrumb trail, and floating vintage cockpit HUD.
+ * Live GPS tracking map with real-time rider location puck, breadcrumb trail,
+ * and floating Sanzo Wada tonal cockpit HUD.
  */
 @Composable
 fun RetroLiveMap(
@@ -137,8 +140,10 @@ fun RetroLiveMap(
     onDismissRerouteError: () -> Unit = {},
     onToggleMute: () -> Unit = {},
     defaultMapTheme: MapThemePreference = MapThemePreference.LIGHT,
+    bikeName: String? = null,
+    onSelectBikeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    palette: CockpitThemePalette = getCockpitThemePalette(),
+    themeColors: ThemeColors = MaterialTheme.motoColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {}
 ) {
@@ -156,7 +161,9 @@ fun RetroLiveMap(
             onResumeClick = onResumeClick,
             onStopConfirmed = onStopConfirmed,
             onSwitchToCockpit = onSwitchToCockpit,
-            palette = palette,
+            bikeName = bikeName,
+            onSelectBikeClick = onSelectBikeClick,
+            themeColors = themeColors,
             isIdle = isIdle,
             onStartClick = onStartClick,
             modifier = modifier
@@ -206,27 +213,21 @@ fun RetroLiveMap(
         baseStyle = BaseStyle.Uri(styleUrl),
         initialCameraPosition = initialCameraPosition
     ) {
-        // 0. Planned route trail line (vibrant high-contrast electric blue)
         val plannedRoute = navState?.route
         val plannedRouteCoords = remember(plannedRoute?.id) {
             plannedRoute?.geometry?.map { Pair(it.latitude, it.longitude) } ?: emptyList()
         }
         val plannedRouteGeoJson = remember(plannedRouteCoords) {
-            if (plannedRouteCoords.size >= 2) {
-                lineStringJson(plannedRouteCoords)
-            } else {
-                EMPTY_GEOJSON
-            }
+            if (plannedRouteCoords.size >= 2) lineStringJson(plannedRouteCoords) else EMPTY_GEOJSON
         }
         val plannedRouteSource = rememberGeoJsonSource(GeoJsonData.JsonString(plannedRouteGeoJson))
         LineLayer(
             id = "planned-route-line",
             source = plannedRouteSource,
-            color = const(if (isDarkMap) palette.primaryAccent else Color(0xFF0066CC)),
+            color = const(themeColors.arcLow),
             width = const(6.dp)
         )
 
-        // 1. Destination Marker (Emerald green beacon)
         val destLat = navState?.destinationLatitude
         val destLon = navState?.destinationLongitude
         val destGeoJson = remember(destLat, destLon) {
@@ -240,63 +241,50 @@ fun RetroLiveMap(
         CircleLayer(
             id = "destination-pin-halo",
             source = destSource,
-            color = const(JewelGreen.copy(alpha = 0.35f)),
+            color = const(themeColors.gpsGood.copy(alpha = 0.30f)),
             radius = const(18.dp)
         )
         CircleLayer(
             id = "destination-pin-core",
             source = destSource,
-            color = const(JewelGreen),
+            color = const(themeColors.gpsGood),
             radius = const(8.dp),
-            strokeColor = const(Color.White),
+            strokeColor = const(themeColors.onSurface),
             strokeWidth = const(2.5.dp)
         )
 
-        // 2. Live completed breadcrumb trail line
         val lineGeoJson = remember(routeCoordinates) {
-            if (routeCoordinates.size >= 2) {
-                lineStringJson(routeCoordinates)
-            } else {
-                EMPTY_GEOJSON
-            }
+            if (routeCoordinates.size >= 2) lineStringJson(routeCoordinates) else EMPTY_GEOJSON
         }
         val lineSource = rememberGeoJsonSource(GeoJsonData.JsonString(lineGeoJson))
         LineLayer(
             id = "live-route-trail",
             source = lineSource,
-            color = const(palette.primaryAccent),
-            width = const(4.dp)
+            color = const(themeColors.accent),
+            width = const(4.5.dp)
         )
 
-        // 3. Rider current location puck
         val puckGeoJson = remember(latitude, longitude) {
-            if (latitude != null && longitude != null) {
-                pointJson(latitude, longitude)
-            } else {
-                EMPTY_GEOJSON
-            }
+            if (latitude != null && longitude != null) pointJson(latitude, longitude) else EMPTY_GEOJSON
         }
         val puckSource = rememberGeoJsonSource(GeoJsonData.JsonString(puckGeoJson))
 
-        // Pulsing outer halo
         CircleLayer(
             id = "rider-puck-halo",
             source = puckSource,
-            color = const(palette.primaryAccent.copy(alpha = 0.35f)),
+            color = const(themeColors.accent.copy(alpha = 0.28f)),
             radius = const(14.dp)
         )
-        // Core location dot
         CircleLayer(
             id = "rider-puck-core",
             source = puckSource,
-            color = const(palette.needle),
-            radius = const(6.5.dp),
-            strokeColor = const(Color.White),
+            color = const(themeColors.accent),
+            radius = const(7.dp),
+            strokeColor = const(themeColors.onAccent),
             strokeWidth = const(2.dp)
         )
     }
 
-    // Auto-center / follow camera onto rider
     LaunchedEffect(latitude, longitude, followRider, cameraFollowMode, bearingDegrees) {
         if (followRider && latitude != null && longitude != null && cameraFollowMode != CameraFollowMode.FREE) {
             try {
@@ -326,14 +314,9 @@ fun RetroLiveMap(
     LaunchedEffect(mapState) {
         mapState.events.collect { event ->
             when (event) {
-                is MapEvent.StyleLoadFailed, is MapEvent.SourceDataFailed -> {
-                    mapUnavailable = true
-                }
-                is MapEvent.StyleLoaded -> {
-                    mapUnavailable = false
-                }
+                is MapEvent.StyleLoadFailed, is MapEvent.SourceDataFailed -> mapUnavailable = true
+                is MapEvent.StyleLoaded -> mapUnavailable = false
                 is MapEvent.CameraMoveStarted -> {
-                    // When user manually drags, zooms, or gestures the map, disable auto-lock
                     if (event.animated != true) {
                         followRider = false
                         onUserMapInteraction()
@@ -351,7 +334,6 @@ fun RetroLiveMap(
     }
 
     Box(modifier = modifier) {
-        // Base MapLibre map rendered via TextureView
         MaplibreMap(
             state = mapState,
             uiOptions = uiOptions,
@@ -367,14 +349,13 @@ fun RetroLiveMap(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Switch to Full Cockpit button (>= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(24.dp))
                         .clickable { onSwitchToCockpit() },
-                    color = palette.surface.copy(alpha = 0.92f)
+                    color = themeColors.surface.copy(alpha = 0.94f),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -384,28 +365,24 @@ fun RetroLiveMap(
                         Icon(
                             imageVector = Icons.Default.Speed,
                             contentDescription = "Switch to Cockpit",
-                            tint = palette.primaryAccent,
-                            modifier = Modifier.size(18.dp)
+                            tint = themeColors.accent,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "COCKPIT",
-                            color = palette.dialText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 1.sp
+                            text = "Cockpit",
+                            color = themeColors.onSurface,
+                            style = MotoLogTelemetryTypography.midRideAction
                         )
                     }
                 }
 
-                // Destination / Navigation button (>= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(24.dp))
                         .clickable { onNavigateToDestination() },
-                    color = palette.surface.copy(alpha = 0.92f)
+                    color = themeColors.surface.copy(alpha = 0.94f),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -414,73 +391,65 @@ fun RetroLiveMap(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Navigation,
-                            contentDescription = "Navigate to Destination",
-                            tint = palette.primaryAccent,
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "Navigate to destination",
+                            tint = themeColors.accent,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "NAV",
-                            color = palette.dialText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 1.sp
+                            text = "Route",
+                            color = themeColors.onSurface,
+                            style = MotoLogTelemetryTypography.midRideAction
                         )
                     }
                 }
             }
 
-            // Top Right Action: Recenter / Follow GPS Button (>= 48dp glove hit target)
             Surface(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .border(
-                        1.5.dp,
-                        if (followRider) palette.primaryAccent else palette.surfaceBorder.copy(alpha = 0.6f),
-                        CircleShape
-                    )
-                        .clickable {
-                            followRider = true
-                            onRecenterCamera()
-                            if (latitude != null && longitude != null) {
-                                coroutineScope.launch {
-                                    try {
-                                        val isHeadUp = cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP
-                                        val targetBearing = if (isHeadUp && bearingDegrees != null && speedKmh >= 3.0) bearingDegrees else 0.0
-                                        val targetTilt = if (isHeadUp && speedKmh >= 3.0) 35.0 else 0.0
-                                        mapState.animateCameraPosition(
-                                            CameraPosition(
-                                                bearing = targetBearing,
-                                                target = Position(longitude, latitude),
-                                                tilt = targetTilt,
-                                                zoom = 16.5
-                                            ),
-                                            CameraAnimation.Ease(duration = 500.milliseconds)
-                                        )
-                                    } catch (_: Exception) {}
+                    .clickable {
+                        followRider = true
+                        onRecenterCamera()
+                        if (latitude != null && longitude != null) {
+                            coroutineScope.launch {
+                                try {
+                                    val isHeadUp = cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP
+                                    val targetBearing = if (isHeadUp && bearingDegrees != null && speedKmh >= 3.0) bearingDegrees else 0.0
+                                    val targetTilt = if (isHeadUp && speedKmh >= 3.0) 35.0 else 0.0
+                                    mapState.animateCameraPosition(
+                                        CameraPosition(
+                                            bearing = targetBearing,
+                                            target = Position(longitude, latitude),
+                                            tilt = targetTilt,
+                                            zoom = 16.5
+                                        ),
+                                        CameraAnimation.Ease(duration = 500.milliseconds)
+                                    )
+                                } catch (_: Exception) {
                                 }
                             }
-                        },
-                    color = palette.surface.copy(alpha = 0.92f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.GpsFixed,
-                            contentDescription = "Recenter on Me",
-                            tint = if (followRider) palette.primaryAccent else palette.dialText.copy(alpha = 0.7f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                        }
+                    },
+                color = if (followRider) themeColors.accentContainer else themeColors.surface.copy(alpha = 0.94f),
+                shadowElevation = 2.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.GpsFixed,
+                        contentDescription = "Recenter on rider",
+                        tint = if (followRider) themeColors.onAccentContainer else themeColors.mutedText,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
+        }
 
-        // Turn-by-Turn Navigation Guidance HUD (Top Center)
         if (navState != null) {
             NavigationTurnGuidanceCard(
                 navState = navState,
                 isMetric = isMetric,
-                palette = palette,
+                themeColors = themeColors,
                 onManualReroute = onManualReroute,
                 onDismissRerouteError = onDismissRerouteError,
                 onToggleMute = onToggleMute,
@@ -490,7 +459,6 @@ fun RetroLiveMap(
             )
         }
 
-        // Floating Retro Mini-Cockpit HUD Card at Bottom with vertical slide gesture
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -507,12 +475,11 @@ fun RetroLiveMap(
                 },
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Persistent Navigation Metrics Bar (Remaining distance, time, ETA, End Nav)
             if (navState != null) {
                 NavigationBottomBar(
                     navState = navState,
                     isMetric = isMetric,
-                    palette = palette,
+                    themeColors = themeColors,
                     onEndNavigation = onEndNavigation,
                     onToggleCameraMode = onToggleCameraMode,
                     onRecenterCamera = {
@@ -522,7 +489,6 @@ fun RetroLiveMap(
                 )
             }
 
-            // Attribution link & Minimize/Maximize HUD Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -530,42 +496,38 @@ fun RetroLiveMap(
             ) {
                 MapAttributionBadge(
                     attribution = mapStyleProvider.getAttribution(),
-                    mapUnavailable = mapUnavailable
+                    mapUnavailable = mapUnavailable,
+                    themeColors = themeColors
                 )
 
-                // Minimize / Maximize HUD Toggle Button (>= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .border(1.2.dp, palette.surfaceBorder.copy(alpha = 0.7f), RoundedCornerShape(24.dp))
                         .clickable { isHudMinimized = !isHudMinimized },
-                    color = palette.surface.copy(alpha = 0.92f)
+                    color = themeColors.surface.copy(alpha = 0.94f),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = if (isHudMinimized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isHudMinimized) "Show Telemetry Values" else "Hide Telemetry Values",
-                            tint = palette.primaryAccent,
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = if (isHudMinimized) "Show stats" else "Hide stats",
+                            tint = themeColors.accent,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = if (isHudMinimized) "SHOW VALUES" else "HIDE VALUES",
-                            color = palette.dialText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 0.5.sp
+                            text = if (isHudMinimized) "Show stats" else "Hide stats",
+                            color = themeColors.onSurface,
+                            style = MotoLogTelemetryTypography.midRideAction
                         )
                     }
                 }
             }
 
-            // Full Mini Cockpit Cluster with Telemetry Values
             AnimatedVisibility(
                 visible = !isHudMinimized,
                 enter = fadeIn() + expandVertically(),
@@ -581,13 +543,14 @@ fun RetroLiveMap(
                     onPauseClick = onPauseClick,
                     onResumeClick = onResumeClick,
                     onStopConfirmed = onStopConfirmed,
-                    palette = palette,
+                    bikeName = bikeName,
+                    onSelectBikeClick = onSelectBikeClick,
+                    themeColors = themeColors,
                     isIdle = isIdle,
                     onStartClick = onStartClick
                 )
             }
 
-            // Compact Minimized HUD Pill (Telemetry Values Hidden)
             AnimatedVisibility(
                 visible = isHudMinimized,
                 enter = fadeIn() + expandVertically(),
@@ -602,18 +565,17 @@ fun RetroLiveMap(
                     onPauseClick = onPauseClick,
                     onResumeClick = onResumeClick,
                     onStopConfirmed = onStopConfirmed,
-                    palette = palette,
+                    themeColors = themeColors,
                     isIdle = isIdle,
                     onStartClick = onStartClick
                 )
             }
         }
 
-        // Arrival Overlay Confirmation
         if (navState != null && navState.isArrived) {
             NavigationArrivalOverlay(
                 destinationName = navState.destinationName,
-                palette = palette,
+                themeColors = themeColors,
                 onFinishNavigation = onEndNavigation,
                 onDismiss = onDismissArrival,
                 modifier = Modifier
@@ -637,13 +599,14 @@ private fun RetroMapUnavailableFallback(
     onResumeClick: () -> Unit,
     onStopConfirmed: () -> Unit,
     onSwitchToCockpit: () -> Unit,
-    palette: CockpitThemePalette,
+    bikeName: String?,
+    onSelectBikeClick: (() -> Unit)?,
+    themeColors: ThemeColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.background(RetroBackground)) {
-        // Fallback message in center
+    Box(modifier = modifier.background(themeColors.background)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -654,9 +617,8 @@ private fun RetroMapUnavailableFallback(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(12.dp)),
-                color = palette.surface.copy(alpha = 0.95f)
+                    .clip(RoundedCornerShape(16.dp)),
+                color = themeColors.surface
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -664,25 +626,21 @@ private fun RetroMapUnavailableFallback(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "MAP UNAVAILABLE",
-                        color = palette.primaryAccent,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
+                        text = "Map unavailable",
+                        color = themeColors.accent,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Map rendering is not supported on this device architecture. All GPS ride telemetry, speedometer readings, and route points continue to be recorded accurately.",
-                        color = palette.dialText.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        text = "Map rendering is unavailable on this device architecture. All GPS telemetry and route recording remain active.",
+                        color = themeColors.mutedText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
         }
 
-        // Top Header Controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -692,35 +650,31 @@ private fun RetroMapUnavailableFallback(
         ) {
             Surface(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
                     .clickable { onSwitchToCockpit() },
-                color = palette.surface.copy(alpha = 0.92f)
+                color = themeColors.surface
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Speed,
                         contentDescription = "Switch to Cockpit",
-                        tint = palette.primaryAccent,
-                        modifier = Modifier.size(18.dp)
+                        tint = themeColors.accent,
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "COCKPIT",
-                        color = palette.dialText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
+                        text = "Cockpit",
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.midRideAction
                     )
                 }
             }
         }
 
-        // Floating Retro Mini-Cockpit HUD Card at Bottom
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -730,7 +684,8 @@ private fun RetroMapUnavailableFallback(
         ) {
             MapAttributionBadge(
                 attribution = mapStyleProvider.getAttribution(),
-                mapUnavailable = true
+                mapUnavailable = true,
+                themeColors = themeColors
             )
             RetroMiniCockpitCluster(
                 stats = stats,
@@ -742,7 +697,9 @@ private fun RetroMapUnavailableFallback(
                 onPauseClick = onPauseClick,
                 onResumeClick = onResumeClick,
                 onStopConfirmed = onStopConfirmed,
-                palette = palette,
+                bikeName = bikeName,
+                onSelectBikeClick = onSelectBikeClick,
+                themeColors = themeColors,
                 isIdle = isIdle,
                 onStartClick = onStartClick
             )
@@ -761,284 +718,283 @@ private fun RetroMiniCockpitCluster(
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
     onStopConfirmed: () -> Unit,
-    palette: CockpitThemePalette,
+    bikeName: String?,
+    onSelectBikeClick: (() -> Unit)?,
+    themeColors: ThemeColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showOverallStats by rememberSaveable { mutableStateOf(false) }
-    Box(
+    val coroutineScope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(
+        initialPage = if (showOverallStats) 1 else 0,
+        pageCount = { 2 }
+    )
+
+    LaunchedEffect(showOverallStats) {
+        val target = if (showOverallStats) 1 else 0
+        if (pagerState.currentPage != target) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        val pageOverall = pagerState.currentPage == 1
+        if (pageOverall != showOverallStats) {
+            showOverallStats = pageOverall
+        }
+    }
+
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = if (palette.isLight) {
-                        listOf(
-                            palette.surface.copy(alpha = 0.97f),
-                            Color(0xFFECEFF1).copy(alpha = 0.98f)
-                        )
-                    } else {
-                        listOf(
-                            palette.surface.copy(alpha = 0.96f),
-                            Color(0xFF12100E).copy(alpha = 0.98f)
-                        )
-                    }
-                )
-            )
-            .border(2.dp, palette.surfaceBorder.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
-            .padding(12.dp)
+            .clip(RoundedCornerShape(18.dp)),
+        color = themeColors.surface.copy(alpha = 0.95f),
+        shadowElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (!isIdle && (isGpsLost || pauseState.isPaused)) {
-                val bannerColor = if (isGpsLost) JewelRed else JewelAmber
+            if (!isIdle && (isGpsLost || pauseState.isPaused || isSpeedAlert)) {
+                val bannerColor = when {
+                    isGpsLost || isSpeedAlert -> themeColors.gpsError
+                    else -> themeColors.gpsWarning
+                }
                 val bannerText = when {
-                    isGpsLost -> "GPS SIGNAL LOST — DISTANCE PAUSED"
-                    pauseState == PauseState.AUTO_PAUSED -> "AUTO-PAUSED (STATIONARY)"
-                    else -> "RIDE PAUSED"
+                    isGpsLost -> "GPS signal lost — distance paused"
+                    pauseState == PauseState.AUTO_PAUSED -> "Auto-paused while stationary"
+                    pauseState.isPaused -> "Ride paused"
+                    else -> "Speed alert threshold reached"
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(bannerColor.copy(alpha = 0.2f))
-                        .border(1.dp, bannerColor, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bannerColor.copy(alpha = if (themeColors.isLight) 0.16f else 0.22f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
                         text = bannerText,
-                        color = bannerColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.midRideStatus
                     )
+                }
+            } else if (isIdle && onSelectBikeClick != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(themeColors.surfaceVariant)
+                        .clickable { onSelectBikeClick() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.TwoWheeler,
+                            contentDescription = "Motorcycle",
+                            tint = themeColors.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = bikeName ?: "No motorcycle selected",
+                            color = if (bikeName != null) themeColors.onSurface else themeColors.mutedText,
+                            style = MotoLogTelemetryTypography.midRideStatus,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (bikeName != null) "Switch" else "Select",
+                            color = themeColors.accent,
+                            style = MotoLogTelemetryTypography.midRideAction
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = themeColors.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
-            // Row 1: Status Lights & Live Speed
+            // Status Indicators & AAA Speed Readout
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Jewel status lights
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     RetroJewelLamp(
-                        label = "REC",
-                        isActive = !pauseState.isPaused && !isGpsLost,
+                        label = "Live",
+                        isActive = !isIdle && !pauseState.isPaused && !isGpsLost,
                         color = JewelColor.GREEN,
-                        size = 22.dp
+                        themeColors = themeColors
                     )
                     RetroJewelLamp(
-                        label = if (pauseState == PauseState.AUTO_PAUSED) "AUTO" else "PAUSE",
-                        isActive = pauseState.isPaused,
+                        label = if (pauseState == PauseState.AUTO_PAUSED) "Auto" else "Pause",
+                        isActive = !isIdle && pauseState.isPaused,
                         color = JewelColor.AMBER,
-                        size = 22.dp,
+                        themeColors = themeColors,
                         shouldBlink = true
                     )
                     RetroJewelLamp(
                         label = "GPS",
-                        isActive = isGpsLost,
+                        isActive = !isIdle && isGpsLost,
                         color = JewelColor.RED,
-                        size = 22.dp,
+                        themeColors = themeColors,
                         shouldBlink = true
                     )
                 }
 
-                // Speed display
                 val displaySpeed = if (isMetric) speedKmh else speedKmh * 0.621371
-                val unitLabel = if (isMetric) "KM/H" else "MPH"
+                val unitLabel = if (isMetric) "km/h" else "mph"
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = displaySpeed.toInt().coerceAtLeast(0).toString(),
-                        color = if (isSpeedAlert) JewelRed else palette.primaryAccent,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        color = themeColors.onSurface,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = TelemetryNumericFontFamily,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMERIC_FEATURE)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = unitLabel,
-                        color = palette.secondaryAccent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
+                        color = themeColors.mutedText,
+                        style = MotoLogTelemetryTypography.midRideUnit,
                         modifier = Modifier.padding(bottom = 5.dp)
                     )
                 }
             }
 
-            // Row 2: Distance, Moving/Total Time, Moving/Overall Avg Speed (tap to toggle)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showOverallStats = !showOverallStats },
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val totalDistKm = stats.totalDistanceMeters / 1000.0
-                val distanceDisplay = if (isMetric) totalDistKm else totalDistKm * 0.621371
-                val distanceUnit = if (isMetric) "km" else "mi"
-                val selectedAvgKmh = if (showOverallStats) stats.avgOverallSpeedKmh else stats.avgMovingSpeedKmh
+            MovingOverallModeToggle(
+                showOverallStats = showOverallStats,
+                onSelectMode = { wantOverall ->
+                    showOverallStats = wantOverall
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(if (wantOverall) 1 else 0)
+                    }
+                },
+                themeColors = themeColors
+            )
+
+            // Swipeable metric row (>= 16sp labels + tabular values)
+            val totalDistKm = stats.totalDistanceMeters / 1000.0
+            val distanceDisplay = if (isMetric) totalDistKm else totalDistKm * 0.621371
+            val distanceUnit = if (isMetric) "km" else "mi"
+            val speedUnit = if (isMetric) "km/h" else "mph"
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth()
+            ) { page ->
+                val isOverallPage = page == 1
+                val selectedAvgKmh = if (isOverallPage) stats.avgOverallSpeedKmh else stats.avgMovingSpeedKmh
                 val avgSpeedDisplay = if (isMetric) selectedAvgKmh else selectedAvgKmh * 0.621371
-                val speedUnit = if (isMetric) "km/h" else "mph"
-                val timeDisplayMs = if (showOverallStats) stats.elapsedTimeMs else stats.movingTimeMs
+                val timeDisplayMs = if (isOverallPage) stats.elapsedTimeMs else stats.movingTimeMs
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (palette.isLight) Color(0xFFECEFF1) else Color(0xFF151210))
-                        .border(1.dp, palette.surfaceBorder.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "TRIP",
-                            color = palette.secondaryAccent,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "${String.format(java.util.Locale.US, "%.1f", distanceDisplay)} $distanceUnit",
-                            color = palette.dialText,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (palette.isLight) Color(0xFFECEFF1) else Color(0xFF151210))
-                        .border(1.dp, palette.surfaceBorder.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            if (showOverallStats) "TOT TIME" else "MOV TIME",
-                            color = palette.secondaryAccent,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            CockpitUtils.formatDurationMs(timeDisplayMs),
-                            color = palette.dialText,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (palette.isLight) Color(0xFFECEFF1) else Color(0xFF151210))
-                        .border(1.dp, palette.surfaceBorder.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            if (showOverallStats) "OVR AVG" else "MOV AVG",
-                            color = palette.secondaryAccent,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "${avgSpeedDisplay.toInt()} $speedUnit",
-                            color = palette.dialText,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
+                    MapStatTile(
+                        label = "Trip",
+                        value = "${String.format(Locale.US, "%.1f", distanceDisplay)} $distanceUnit",
+                        themeColors = themeColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MapStatTile(
+                        label = if (isOverallPage) "Total" else "Moving",
+                        value = CockpitUtils.formatDurationMs(timeDisplayMs),
+                        themeColors = themeColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MapStatTile(
+                        label = "Avg",
+                        value = "${avgSpeedDisplay.toInt()} $speedUnit",
+                        themeColors = themeColors,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
-            // Row 3: Glove-friendly Pause & Stop Controls (or START in Idle)
             if (isIdle) {
                 Button(
                     onClick = onStartClick,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = themeColors.accent,
+                        contentColor = themeColors.onAccent
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
                 ) {
                     Text(
-                        text = "START RIDE",
-                        color = Color.Black,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
+                        text = "Start ride",
+                        style = MotoLogTelemetryTypography.midRideAction.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Pause / Resume Button (56dp min height)
-                    val isPaused = pauseState.isPaused
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isPaused) {
-                                    Brush.verticalGradient(listOf(JewelGreen, Color(0xFF1A5228)))
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            palette.secondaryAccent.copy(alpha = 0.7f),
-                                            palette.surface
-                                        )
-                                    )
-                                }
-                            )
-                            .border(1.5.dp, palette.surfaceBorder, RoundedCornerShape(8.dp))
-                            .clickable {
-                                if (isPaused) onResumeClick() else onPauseClick()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isPaused) "RESUME" else "PAUSE",
-                            color = palette.dialText,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 1.sp
-                        )
-                    }
-
-                    // Stop Button (56dp min height, 2s hold-to-stop)
-                    RetroHoldToStopButton(
-                        onStopConfirmed = onStopConfirmed,
-                        label = "HOLD STOP",
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .height(56.dp)
-                    )
-                }
+                ThemedCockpitControlsRow(
+                    isPaused = pauseState.isPaused,
+                    onPauseClick = onPauseClick,
+                    onResumeClick = onResumeClick,
+                    onStopConfirmed = onStopConfirmed,
+                    themeColors = themeColors
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun MapStatTile(
+    label: String,
+    value: String,
+    themeColors: ThemeColors,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(themeColors.surfaceVariant)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            color = themeColors.mutedText,
+            style = MotoLogTelemetryTypography.midRideLabel,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            color = themeColors.onSurface,
+            style = MotoLogTelemetryTypography.midRideStatus.copy(
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = TABULAR_NUMERIC_FEATURE
+            ),
+            maxLines = 1
+        )
     }
 }
 
@@ -1046,41 +1002,23 @@ private fun RetroMiniCockpitCluster(
 private fun MapAttributionBadge(
     attribution: String,
     mapUnavailable: Boolean,
+    themeColors: ThemeColors,
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
-        color = RetroSurface.copy(alpha = 0.85f)
+        color = themeColors.surface.copy(alpha = 0.88f)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (mapUnavailable) "Map offline • $attribution" else attribution,
-                fontSize = 9.sp,
-                color = RetroBrass,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = if (mapUnavailable) "Map offline • $attribution" else attribution,
+            style = MaterialTheme.typography.bodySmall,
+            color = themeColors.mutedText,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
     }
-}
-
-private const val EMPTY_GEOJSON = "{\"type\":\"FeatureCollection\",\"features\":[]}"
-
-private fun lineStringJson(points: List<Pair<Double, Double>>): String {
-    val valid = points.filter { it.first.isFinite() && it.second.isFinite() }
-    if (valid.size < 2) return EMPTY_GEOJSON
-    return "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[${valid.joinToString { "[${it.second},${it.first}]" }}]}}"
-}
-
-private fun pointJson(latitude: Double, longitude: Double): String {
-    if (!latitude.isFinite() || !longitude.isFinite()) return EMPTY_GEOJSON
-    return "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${longitude},${latitude}]}}"
 }
 
 @Composable
@@ -1093,97 +1031,77 @@ private fun RetroCompactMinimizedHudPill(
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
     onStopConfirmed: () -> Unit,
-    palette: CockpitThemePalette,
+    themeColors: ThemeColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val displaySpeed = if (isMetric) speedKmh else speedKmh * 0.621371
-    val speedUnit = if (isMetric) "KM/H" else "MPH"
+    val speedUnit = if (isMetric) "km/h" else "mph"
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
-        color = palette.surface.copy(alpha = 0.95f),
-        tonalElevation = 4.dp
+            .clip(RoundedCornerShape(16.dp)),
+        color = themeColors.surface.copy(alpha = 0.95f),
+        shadowElevation = 3.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left: Status Jewel Lamp & Speed
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 RetroJewelLamp(
                     label = when {
                         isGpsLost -> "GPS"
-                        pauseState == PauseState.AUTO_PAUSED -> "AUTO"
-                        pauseState.isPaused -> "PAUSE"
-                        else -> "REC"
+                        pauseState == PauseState.AUTO_PAUSED -> "Auto"
+                        pauseState.isPaused -> "Pause"
+                        else -> "Live"
                     },
-                    isActive = true,
+                    isActive = !isIdle,
                     color = if (isGpsLost) JewelColor.RED else if (pauseState.isPaused) JewelColor.AMBER else JewelColor.GREEN,
-                    size = 18.dp,
+                    themeColors = themeColors,
                     shouldBlink = pauseState.isPaused || isGpsLost
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = String.format(java.util.Locale.US, "%.0f", displaySpeed),
-                            color = if (isSpeedAlert) JewelRed else palette.dialText,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = speedUnit,
-                            color = palette.secondaryAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
-                    if (!isIdle && (isGpsLost || pauseState.isPaused)) {
-                        val badgeColor = if (isGpsLost) JewelRed else JewelAmber
-                        Text(
-                            text = when {
-                                isGpsLost -> "GPS LOST"
-                                pauseState == PauseState.AUTO_PAUSED -> "AUTO-PAUSED"
-                                else -> "PAUSED"
-                            },
-                            color = badgeColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = String.format(Locale.US, "%.0f", displaySpeed),
+                        color = themeColors.onSurface,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = TelemetryNumericFontFamily,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMERIC_FEATURE)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = speedUnit,
+                        color = themeColors.mutedText,
+                        style = MotoLogTelemetryTypography.midRideUnit,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
                 }
             }
 
-            // Right: Pause/Resume + Hold-to-Stop (or START in Idle)
             if (isIdle) {
                 Button(
                     onClick = onStartClick,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = themeColors.accent,
+                        contentColor = themeColors.onAccent
+                    ),
                     modifier = Modifier.height(56.dp)
                 ) {
                     Text(
-                        text = "START RIDE",
-                        color = Color.Black,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        text = "Start ride",
+                        style = MotoLogTelemetryTypography.midRideAction.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             } else {
@@ -1197,37 +1115,34 @@ private fun RetroCompactMinimizedHudPill(
                         },
                         modifier = Modifier
                             .height(56.dp)
-                            .widthIn(min = 80.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (pauseState.isPaused) JewelAmber.copy(alpha = 0.2f) else palette.surfaceBorder.copy(alpha = 0.4f),
-                        border = BorderStroke(1.dp, if (pauseState.isPaused) JewelAmber else palette.primaryAccent)
+                            .widthIn(min = 84.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (pauseState.isPaused) themeColors.accent else themeColors.surfaceVariant
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = if (pauseState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                                 contentDescription = null,
-                                tint = if (pauseState.isPaused) JewelAmber else palette.primaryAccent,
-                                modifier = Modifier.size(18.dp)
+                                tint = if (pauseState.isPaused) themeColors.onAccent else themeColors.onSurface,
+                                modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = if (pauseState.isPaused) "RESUME" else "PAUSE",
-                                color = if (pauseState.isPaused) JewelAmber else palette.dialText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
+                                text = if (pauseState.isPaused) "Resume" else "Pause",
+                                color = if (pauseState.isPaused) themeColors.onAccent else themeColors.onSurface,
+                                style = MotoLogTelemetryTypography.midRideAction
                             )
                         }
                     }
 
                     RetroHoldToStopButton(
                         onStopConfirmed = onStopConfirmed,
-                        label = "HOLD STOP",
+                        label = "Hold stop",
                         modifier = Modifier
-                            .widthIn(min = 122.dp)
+                            .widthIn(min = 124.dp)
                             .height(56.dp)
                     )
                 }
@@ -1243,7 +1158,7 @@ private fun RetroCompactMinimizedHudPill(
 fun NavigationTurnGuidanceCard(
     navState: NavigationUiState.Navigating,
     isMetric: Boolean,
-    palette: CockpitThemePalette,
+    themeColors: ThemeColors = MaterialTheme.motoColors,
     onManualReroute: () -> Unit = {},
     onDismissRerouteError: () -> Unit = {},
     onToggleMute: () -> Unit = {},
@@ -1252,69 +1167,62 @@ fun NavigationTurnGuidanceCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.85f), RoundedCornerShape(16.dp)),
-        color = palette.surface.copy(alpha = 0.94f)
+            .clip(RoundedCornerShape(18.dp)),
+        color = themeColors.surface.copy(alpha = 0.95f),
+        shadowElevation = 3.dp
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Off-route warning / rerouting / signal loss / error status badges
             if (navState.rerouteErrorMessage != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(JewelRed.copy(alpha = 0.2f))
-                        .border(1.dp, JewelRed.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(themeColors.gpsError.copy(alpha = 0.20f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = navState.rerouteErrorMessage,
-                        color = JewelRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.midRideStatus,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, JewelRed.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onManualReroute() },
-                            color = JewelRed.copy(alpha = 0.25f)
+                            color = themeColors.gpsError
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp)
                             ) {
                                 Text(
-                                    text = "RETRY",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
+                                    text = "Retry",
+                                    color = SemanticGpsColors.OnSemanticDark,
+                                    style = MotoLogTelemetryTypography.midRideAction
                                 )
                             }
                         }
                         Surface(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onDismissRerouteError() },
-                            color = palette.surfaceBorder.copy(alpha = 0.3f)
+                            color = themeColors.surfaceVariant
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "✕",
-                                    color = palette.dialText,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = themeColors.onSurface,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -1324,24 +1232,21 @@ fun NavigationTurnGuidanceCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.primaryAccent.copy(alpha = 0.18f))
-                        .border(1.dp, palette.primaryAccent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(themeColors.accentContainer)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = palette.primaryAccent
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.5.dp,
+                        color = themeColors.onAccentContainer
                     )
                     Text(
-                        text = "REROUTING... CALCULATING FASTEST PATH",
-                        color = palette.primaryAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        text = "Recalculating route...",
+                        color = themeColors.onAccentContainer,
+                        style = MotoLogTelemetryTypography.midRideStatus
                     )
                 }
             } else if (navState.isOffRouteWarning) {
@@ -1349,50 +1254,44 @@ fun NavigationTurnGuidanceCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(JewelAmber.copy(alpha = 0.2f))
-                        .border(1.dp, JewelAmber.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(themeColors.gpsWarning.copy(alpha = 0.20f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = "Off route",
-                            tint = JewelAmber,
-                            modifier = Modifier.size(16.dp)
+                            tint = themeColors.gpsWarning,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "OFF ROUTE ($devDist)",
-                            color = JewelAmber,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            text = "Off route ($devDist)",
+                            color = themeColors.onSurface,
+                            style = MotoLogTelemetryTypography.midRideStatus
                         )
                     }
                     Surface(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, JewelAmber.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onManualReroute() },
-                        color = JewelAmber.copy(alpha = 0.25f)
+                        color = themeColors.surfaceVariant
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp)
                         ) {
                             Text(
-                                text = "REROUTE",
-                                color = JewelAmber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace
+                                text = "Reroute",
+                                color = themeColors.onSurface,
+                                style = MotoLogTelemetryTypography.midRideAction
                             )
                         }
                     }
@@ -1401,51 +1300,45 @@ fun NavigationTurnGuidanceCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(JewelRed.copy(alpha = 0.2f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(themeColors.gpsError.copy(alpha = 0.20f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.GpsOff,
-                        contentDescription = "GPS Signal Lost",
-                        tint = JewelRed,
-                        modifier = Modifier.size(16.dp)
+                        contentDescription = "GPS signal lost",
+                        tint = themeColors.gpsError,
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "GPS SIGNAL LOST — HOLDING POSITION",
-                        color = JewelRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        text = "GPS signal lost — holding position",
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.midRideStatus
                     )
                 }
             }
 
-            // Primary Maneuver Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Maneuver Icon in high-contrast theme accent badge
                 Surface(
                     modifier = Modifier.size(52.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.primaryAccent.copy(alpha = 0.18f),
-                    border = BorderStroke(1.5.dp, palette.primaryAccent.copy(alpha = 0.8f))
+                    shape = RoundedCornerShape(14.dp),
+                    color = themeColors.accentContainer
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         ManeuverIcon(
                             maneuverType = navState.currentInstruction?.maneuverType ?: ManeuverType.CONTINUE,
-                            tint = palette.primaryAccent,
+                            tint = themeColors.onAccentContainer,
                             modifier = Modifier.size(28.dp)
                         )
                     }
                 }
 
-                // Maneuver distance + street instruction
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1453,81 +1346,59 @@ fun NavigationTurnGuidanceCard(
                     val formattedDist = CockpitUtils.formatDistance(navState.distanceToNextManeuverMeters, isMetric)
                     Text(
                         text = formattedDist,
-                        color = palette.dialText,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.statValue
                     )
                     Text(
                         text = navState.currentInstruction?.streetName
                             ?: navState.currentInstruction?.instructionText
                             ?: "Continue along route",
-                        color = palette.dialText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.midRideLabel,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Mute / Unmute Voice Guidance Button (Glove-friendly >= 48dp)
                 Surface(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .border(
-                            1.5.dp,
-                            if (navState.isMuted) JewelAmber.copy(alpha = 0.8f) else palette.primaryAccent.copy(alpha = 0.7f),
-                            RoundedCornerShape(12.dp)
-                        )
                         .clickable { onToggleMute() },
-                    color = if (navState.isMuted) JewelAmber.copy(alpha = 0.2f) else palette.primaryAccent.copy(alpha = 0.15f)
+                    color = if (navState.isMuted) themeColors.gpsWarning.copy(alpha = 0.20f) else themeColors.surfaceVariant
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (navState.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = if (navState.isMuted) "Unmute voice guidance" else "Mute voice guidance",
-                            tint = if (navState.isMuted) JewelAmber else palette.primaryAccent,
+                            tint = if (navState.isMuted) themeColors.gpsWarning else themeColors.accent,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
 
-            // Next instruction secondary hint
             navState.nextInstruction?.let { next ->
-                Row(
-                    modifier = Modifier.padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "THEN",
-                        color = palette.secondaryAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = next.instructionText,
-                        color = palette.dialText.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = "Then: ${next.instructionText}",
+                    color = themeColors.mutedText,
+                    style = MotoLogTelemetryTypography.midRideLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
 }
 
 /**
- * Bottom navigation metrics card displaying remaining distance, time, ETA,
- * camera perspective toggle, recenter button, and end navigation action.
+ * Bottom navigation metrics card displaying remaining distance, time, ETA, camera toggle, and End action.
  */
 @Composable
 fun NavigationBottomBar(
     navState: NavigationUiState.Navigating,
     isMetric: Boolean,
-    palette: CockpitThemePalette,
+    themeColors: ThemeColors = MaterialTheme.motoColors,
     onEndNavigation: () -> Unit,
     onToggleCameraMode: () -> Unit,
     onRecenterCamera: () -> Unit,
@@ -1536,48 +1407,41 @@ fun NavigationBottomBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.5.dp, palette.surfaceBorder.copy(alpha = 0.85f), RoundedCornerShape(16.dp)),
-        color = palette.surface.copy(alpha = 0.94f)
+            .clip(RoundedCornerShape(18.dp)),
+        color = themeColors.surface.copy(alpha = 0.95f),
+        shadowElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Metrics row: Remaining distance, Duration, ETA
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Remaining Distance
                 Column {
                     Text(
-                        text = "REMAINING",
-                        color = palette.secondaryAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        text = "Remaining",
+                        color = themeColors.mutedText,
+                        style = MotoLogTelemetryTypography.midRideLabel
                     )
                     Text(
                         text = CockpitUtils.formatDistance(navState.remainingDistanceMeters, isMetric),
-                        color = palette.dialText,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.statValue
                     )
                 }
 
-                // Time & ETA
                 Column(horizontalAlignment = Alignment.End) {
                     val etaFormatted = CockpitUtils.formatEta(navState.etaTimestampEpochMs)
                     val minutesRemaining = (navState.remainingDurationSeconds / 60).coerceAtLeast(0)
                     Text(
-                        text = "ETA • $etaFormatted",
-                        color = palette.secondaryAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        text = "ETA $etaFormatted",
+                        color = themeColors.mutedText,
+                        style = MotoLogTelemetryTypography.midRideLabel.copy(
+                            fontFeatureSettings = TABULAR_NUMERIC_FEATURE
+                        )
                     )
                     Text(
                         text = if (minutesRemaining >= 60) {
@@ -1585,97 +1449,85 @@ fun NavigationBottomBar(
                         } else {
                             "$minutesRemaining min"
                         },
-                        color = palette.primaryAccent,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        color = themeColors.onSurface,
+                        style = MotoLogTelemetryTypography.statValue
                     )
                 }
             }
 
-            // Destination display label
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Place,
                     contentDescription = null,
-                    tint = palette.primaryAccent,
-                    modifier = Modifier.size(14.dp)
+                    tint = themeColors.accent,
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = navState.destinationName,
-                    color = palette.dialText.copy(alpha = 0.88f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
+                    color = themeColors.onSurface,
+                    style = MotoLogTelemetryTypography.midRideLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // Controls row: Camera Mode toggle, Recenter, and END NAV button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Camera Mode button (Head-Up 3D vs North-Up 2D, >= 48dp glove hit target)
                 Surface(
                     modifier = Modifier
                         .height(48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, palette.surfaceBorder, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onToggleCameraMode() },
-                    color = palette.background.copy(alpha = 0.8f)
+                    color = themeColors.surfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Explore,
-                            contentDescription = "Toggle Camera Mode",
-                            tint = if (navState.cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP) palette.primaryAccent else palette.dialText,
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "Toggle camera perspective",
+                            tint = themeColors.accent,
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = if (navState.cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP) "3D HEAD-UP" else "2D NORTH",
-                            color = palette.dialText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            text = if (navState.cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP) "Head-up" else "North-up",
+                            color = themeColors.onSurface,
+                            style = MotoLogTelemetryTypography.midRideAction
                         )
                     }
                 }
 
                 if (navState.cameraFollowMode == CameraFollowMode.FREE) {
-                    // Recenter button (>= 48dp glove hit target)
                     Surface(
                         modifier = Modifier
                             .height(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.5.dp, palette.primaryAccent, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onRecenterCamera() },
-                        color = palette.primaryAccent.copy(alpha = 0.2f)
+                        color = themeColors.accentContainer
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.GpsFixed,
                                 contentDescription = "Recenter",
-                                tint = palette.primaryAccent,
-                                modifier = Modifier.size(16.dp)
+                                tint = themeColors.onAccentContainer,
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "RECENTER",
-                                color = palette.primaryAccent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
+                                text = "Recenter",
+                                color = themeColors.onAccentContainer,
+                                style = MotoLogTelemetryTypography.midRideAction
                             )
                         }
                     }
@@ -1683,20 +1535,18 @@ fun NavigationBottomBar(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // END NAVIGATION button (Glove-friendly >= 52dp target, distinct red tone)
                 Button(
                     onClick = onEndNavigation,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JewelRed),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = themeColors.gpsError,
+                        contentColor = SemanticGpsColors.OnSemanticDark
+                    ),
                     modifier = Modifier.height(52.dp)
                 ) {
                     Text(
-                        text = "END NAV",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
+                        text = "End route",
+                        style = MotoLogTelemetryTypography.midRideAction.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -1705,12 +1555,12 @@ fun NavigationBottomBar(
 }
 
 /**
- * Arrival confirmation dialog displayed when rider reaches the destination.
+ * Arrival confirmation overlay displayed when rider reaches the destination.
  */
 @Composable
 fun NavigationArrivalOverlay(
     destinationName: String,
-    palette: CockpitThemePalette,
+    themeColors: ThemeColors = MaterialTheme.motoColors,
     onFinishNavigation: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -1718,43 +1568,40 @@ fun NavigationArrivalOverlay(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(2.dp, JewelGreen, RoundedCornerShape(16.dp)),
-        color = palette.surface.copy(alpha = 0.96f)
+            .clip(RoundedCornerShape(20.dp)),
+        color = themeColors.surface,
+        shadowElevation = 6.dp
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
                 modifier = Modifier.size(56.dp),
                 shape = CircleShape,
-                color = JewelGreen.copy(alpha = 0.2f),
-                border = BorderStroke(2.dp, JewelGreen)
+                color = themeColors.gpsGood.copy(alpha = 0.2f)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = "Arrived",
-                        tint = JewelGreen,
+                        tint = themeColors.gpsGood,
                         modifier = Modifier.size(32.dp)
                     )
                 }
             }
             Text(
-                text = "ARRIVED AT DESTINATION",
-                color = JewelGreen,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
+                text = "Arrived at destination",
+                color = themeColors.onSurface,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
             )
             Text(
                 text = destinationName,
-                color = palette.dialText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
+                color = themeColors.mutedText,
+                style = MotoLogTelemetryTypography.midRideLabel,
+                textAlign = TextAlign.Center
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1765,34 +1612,32 @@ fun NavigationArrivalOverlay(
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JewelGreen)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = themeColors.accent,
+                        contentColor = themeColors.onAccent
+                    )
                 ) {
                     Text(
-                        text = "FINISH NAV",
-                        color = Color.Black,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
+                        text = "Finish route",
+                        style = MotoLogTelemetryTypography.midRideAction.copy(fontWeight = FontWeight.Bold)
                     )
                 }
                 Surface(
                     modifier = Modifier
                         .height(52.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, palette.surfaceBorder, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onDismiss() },
-                    color = palette.surface
+                    color = themeColors.surfaceVariant
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "KEEP MAP",
-                            color = palette.dialText,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp
+                            text = "Keep map",
+                            color = themeColors.onSurface,
+                            style = MotoLogTelemetryTypography.midRideAction
                         )
                     }
                 }
@@ -1832,3 +1677,10 @@ fun ManeuverIcon(
     )
 }
 
+private const val EMPTY_GEOJSON = "{\"type\":\"FeatureCollection\",\"features\":[]}"
+
+private fun lineStringJson(points: List<Pair<Double, Double>>): String =
+    "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[${points.joinToString { "[${it.second},${it.first}]" }}]}}"
+
+private fun pointJson(latitude: Double, longitude: Double): String =
+    "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${longitude},${latitude}]}}"

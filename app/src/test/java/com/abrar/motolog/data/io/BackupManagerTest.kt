@@ -168,7 +168,7 @@ class BackupManagerTest {
         settingsRepository.setUseMetricUnits(false)
         settingsRepository.setCurrencySymbol("£")
         settingsRepository.setTrackingMode(TrackingMode.BATTERY_SAVER)
-        settingsRepository.setThemeMode(ThemeMode.RACING_TFT)
+        settingsRepository.setThemeMode(ThemeMode.AI_KINCHA)
 
         val out = ByteArrayOutputStream()
         backupManager.createBackup(out)
@@ -203,7 +203,7 @@ class BackupManagerTest {
         assertEquals(false, settingsRepository.useMetricUnits.first())
         assertEquals("£", settingsRepository.currencySymbol.first())
         assertEquals(TrackingMode.BATTERY_SAVER, settingsRepository.trackingMode.first())
-        assertEquals(ThemeMode.RACING_TFT, settingsRepository.themeMode.first())
+        assertEquals(ThemeMode.AI_KINCHA, settingsRepository.themeMode.first())
     }
 
     @Test
@@ -332,7 +332,7 @@ class BackupManagerTest {
         assertEquals(false, settingsRepository.useMetricUnits.first())
         assertEquals("£", settingsRepository.currencySymbol.first())
         assertEquals(TrackingMode.BATTERY_SAVER, settingsRepository.trackingMode.first())
-        assertEquals(ThemeMode.RACING_TFT, settingsRepository.themeMode.first())
+        assertEquals(ThemeMode.SUMI_SHU, settingsRepository.themeMode.first())
         assertEquals(null, restoreJournalDao.get())
     }
 
@@ -494,7 +494,7 @@ class BackupManagerTest {
         backupManager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
 
         val config = settingsRepository.dashboardThemeConfig.first()
-        assertEquals(ThemeMode.RACING_TFT, config.themeMode)
+        assertEquals(ThemeMode.SUMI_SHU, config.themeMode)
         assertEquals(SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR, config.textColor)
         assertEquals(SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR, config.backgroundColor)
         assertEquals(SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR, config.accentColor)

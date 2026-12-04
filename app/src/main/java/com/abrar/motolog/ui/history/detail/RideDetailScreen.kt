@@ -91,7 +91,8 @@ import com.abrar.motolog.shared.domain.engine.UnitConverter
 import com.abrar.motolog.shared.domain.model.RideSplit
 import com.abrar.motolog.shared.domain.model.RouteMapData
 import com.abrar.motolog.shared.domain.util.RideNameGenerator
-import com.abrar.motolog.ui.theme.JewelAmber
+import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
+import com.abrar.motolog.ui.theme.motoColors
 import com.abrar.motolog.ui.util.FormatUtils
 import androidx.compose.foundation.isSystemInDarkTheme
 
@@ -294,7 +295,8 @@ private fun RideDetailContent(
     onChangeBike: () -> Unit
 ) {
     val stoppedTimeMs = (ride.elapsedTimeMs - ride.movingTimeMs).coerceAtLeast(0L)
-    val isMapDark = defaultMapTheme == com.abrar.motolog.shared.domain.model.MapThemePreference.DARK
+    val themeColors = MaterialTheme.motoColors
+    val isMapDark = !themeColors.isLight
     var isMapPanUnlocked by remember { mutableStateOf(false) }
     var isFullscreenMap by remember { mutableStateOf(false) }
 
@@ -353,12 +355,12 @@ private fun RideDetailContent(
                     Surface(
                         onClick = { isMapPanUnlocked = !isMapPanUnlocked },
                         shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                        tonalElevation = 4.dp,
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(10.dp)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -399,15 +401,15 @@ private fun RideDetailContent(
 
                 if (ride.status == RideStatus.RECOVERED) {
                     Surface(
-                        color = JewelAmber.copy(alpha = 0.2f),
-                        contentColor = JewelAmber,
-                        shape = RoundedCornerShape(4.dp)
+                        color = themeColors.gpsWarning.copy(alpha = 0.18f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = "RECOVERED RIDE",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Recovered ride",
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -418,13 +420,13 @@ private fun RideDetailContent(
         item(contentType = "motorcycle_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -441,8 +443,8 @@ private fun RideDetailContent(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "MOTORCYCLE",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "Motorcycle",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
@@ -470,7 +472,7 @@ private fun RideDetailContent(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             ) {
                 Column(
@@ -480,21 +482,20 @@ private fun RideDetailContent(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "TOTAL DISTANCE",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = "Total distance",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = UnitConverter.formatDistance(ride.distanceMeters, useMetricUnits, decimals = 2),
-                        style = MaterialTheme.typography.displayMedium,
-                        fontWeight = FontWeight.Black,
+                        style = MotoLogTelemetryTypography.distanceHero,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (useMetricUnits) "KILOMETRES" else "MILES",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (useMetricUnits) "kilometres" else "miles",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -513,10 +514,10 @@ private fun RideDetailContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "RIDE METRICS",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "Ride metrics",
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
                     // Moving vs Overall Pill Switch
@@ -531,7 +532,7 @@ private fun RideDetailContent(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     MetricStatCard(
-                        title = if (showOverallStats) "OVERALL TIME" else "MOVING TIME",
+                        title = if (showOverallStats) "Overall time" else "Moving time",
                         value = FormatUtils.formatDuration(if (showOverallStats) ride.elapsedTimeMs else ride.movingTimeMs),
                         subtitle = if (showOverallStats) "Start to stop" else "Active riding",
                         icon = Icons.Default.Timer,
@@ -539,7 +540,7 @@ private fun RideDetailContent(
                     )
 
                     MetricStatCard(
-                        title = if (showOverallStats) "OVERALL AVG" else "MOVING AVG",
+                        title = if (showOverallStats) "Overall avg" else "Moving avg",
                         value = UnitConverter.formatSpeedFromMsWithUnit(if (showOverallStats) ride.overallAvgSpeedMs else ride.avgMovingSpeedMs, useMetricUnits),
                         subtitle = if (showOverallStats) "Distance / Elapsed" else "Distance / Moving",
                         icon = Icons.Default.Speed,
@@ -556,7 +557,7 @@ private fun RideDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MetricStatCard(
-                    title = "MAX SPEED",
+                    title = "Max speed",
                     value = UnitConverter.formatSpeedFromMsWithUnit(ride.maxSpeedMs, useMetricUnits),
                     subtitle = "Peak recorded",
                     icon = Icons.AutoMirrored.Filled.TrendingUp,
@@ -564,7 +565,7 @@ private fun RideDetailContent(
                 )
 
                 MetricStatCard(
-                    title = "STOPPED TIME",
+                    title = "Stopped time",
                     value = FormatUtils.formatDuration(stoppedTimeMs),
                     subtitle = "Traffic & pauses",
                     icon = Icons.Default.Timer,
@@ -586,22 +587,22 @@ private fun RideDetailContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "ELEVATION",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "Elevation",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         if (ride.elevationSource.isNotBlank()) {
                             Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                color = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = RoundedCornerShape(4.dp)
+                                shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = if (ride.elevationSource.equals("barometer", ignoreCase = true)) "Barometer" else "GPS Altitude",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    text = if (ride.elevationSource.equals("barometer", ignoreCase = true)) "Barometer" else "GPS altitude",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                         }
@@ -612,14 +613,14 @@ private fun RideDetailContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         MetricStatCard(
-                            title = "GAIN",
+                            title = "Gain",
                             value = "+${UnitConverter.formatElevationWithUnit(ride.elevationGainMeters, useMetricUnits)}",
                             subtitle = "Cumulative climb",
                             icon = Icons.AutoMirrored.Filled.TrendingUp,
                             modifier = Modifier.weight(1f)
                         )
                         MetricStatCard(
-                            title = "LOSS",
+                            title = "Loss",
                             value = "-${UnitConverter.formatElevationWithUnit(ride.elevationLossMeters, useMetricUnits)}",
                             subtitle = "Cumulative descent",
                             icon = Icons.AutoMirrored.Filled.TrendingUp,
@@ -642,7 +643,7 @@ private fun RideDetailContent(
                 val avgSpeed = speedSamples.map { it.second }.average()
                 val speedUnit = UnitConverter.speedUnit(useMetricUnits)
                 RideTelemetryChartCard(
-                    title = "SPEED PROFILE",
+                    title = "Speed profile",
                     summaryText = "Avg ${String.format(java.util.Locale.US, "%.1f", avgSpeed)} • Peak ${String.format(java.util.Locale.US, "%.1f", peakSpeed)} $speedUnit",
                     samples = speedSamples,
                     lineColor = MaterialTheme.colorScheme.primary,
@@ -665,10 +666,10 @@ private fun RideDetailContent(
                         val maxAlt = altSamples.maxOf { it.second }
                         val altUnit = if (useMetricUnits) "m" else "ft"
                         RideTelemetryChartCard(
-                            title = "ELEVATION PROFILE",
+                            title = "Elevation profile",
                             summaryText = "Min ${minAlt.toInt()} $altUnit • Max ${maxAlt.toInt()} $altUnit",
                             samples = altSamples,
-                            lineColor = MaterialTheme.colorScheme.secondary,
+                            lineColor = themeColors.arcLow,
                             formatValue = { "${it.toInt()} $altUnit" }
                         )
                     }
@@ -685,16 +686,16 @@ private fun RideDetailContent(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "DISTANCE SPLITS",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "Distance splits",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface
                 )
 
                 if (splits.isNotEmpty()) {
                     Text(
                         text = "${splits.size} ${if (splits.size == 1) "split" else "splits"}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -752,7 +753,7 @@ private fun RideDetailContent(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                            containerColor = MaterialTheme.colorScheme.surface
                         )
                     ) {
                         Text(
@@ -811,7 +812,7 @@ private fun RideTelemetryChartCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Column(
@@ -1024,7 +1025,7 @@ private fun MetricStatCard(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Column(
@@ -1054,8 +1055,7 @@ private fun MetricStatCard(
 
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                style = MotoLogTelemetryTypography.statValue,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
@@ -1064,7 +1064,7 @@ private fun MetricStatCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -1076,23 +1076,23 @@ private fun SplitsTableHeader() {
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "SPLIT",
-            style = MaterialTheme.typography.labelSmall,
+            text = "Split",
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1.4f),
             maxLines = 1
         )
         Text(
-            text = "DISTANCE",
-            style = MaterialTheme.typography.labelSmall,
+            text = "Distance",
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(0.95f),
@@ -1100,8 +1100,8 @@ private fun SplitsTableHeader() {
             maxLines = 1
         )
         Text(
-            text = "TIME",
-            style = MaterialTheme.typography.labelSmall,
+            text = "Time",
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(0.75f),
@@ -1109,8 +1109,8 @@ private fun SplitsTableHeader() {
             maxLines = 1
         )
         Text(
-            text = "AVG SPEED",
-            style = MaterialTheme.typography.labelSmall,
+            text = "Avg speed",
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(0.95f),
@@ -1155,7 +1155,7 @@ private fun SplitRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f)
+                color = MaterialTheme.colorScheme.surface
             )
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1267,7 +1267,7 @@ private fun ChangeBikeDialog(
                         .fillMaxWidth()
                         .clickable { onSelectBike(null) },
                     shape = RoundedCornerShape(8.dp),
-                    color = if (currentBikeId == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    color = if (currentBikeId == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
                         text = "None (Unassign)",
@@ -1284,7 +1284,7 @@ private fun ChangeBikeDialog(
                             .fillMaxWidth()
                             .clickable { onSelectBike(bike.id) },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             Text(

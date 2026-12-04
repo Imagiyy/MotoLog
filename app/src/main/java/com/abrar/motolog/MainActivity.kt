@@ -17,8 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abrar.motolog.data.settings.DashboardThemeConfig
 import com.abrar.motolog.data.settings.SettingsRepository
@@ -29,6 +29,7 @@ import com.abrar.motolog.ui.navigation.NavIntentEvent
 import com.abrar.motolog.ui.startup.StartupLoadingPolicy
 import com.abrar.motolog.ui.startup.StartupLoadingScreen
 import com.abrar.motolog.ui.theme.MotoLogTheme
+import com.abrar.motolog.ui.theme.motoColors
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -98,10 +99,7 @@ class MainActivity : ComponentActivity() {
                 sessionState is TrackingSessionState.Tracking
 
             MotoLogTheme(
-                textColor = Color(resolvedTheme.textColor),
-                backgroundColor = Color(resolvedTheme.backgroundColor),
-                accentColor = Color(resolvedTheme.accentColor),
-                componentColor = Color(resolvedTheme.componentColor)
+                themeMode = resolvedTheme.themeMode
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (isStartupReady) {
@@ -117,9 +115,7 @@ class MainActivity : ComponentActivity() {
                         exit = fadeOut(animationSpec = tween(durationMillis = 240))
                     ) {
                         StartupLoadingScreen(
-                            accentColor = Color(resolvedTheme.accentColor),
-                            backgroundColor = Color(resolvedTheme.backgroundColor),
-                            textColor = Color(resolvedTheme.textColor)
+                            themeColors = MaterialTheme.motoColors
                         )
                     }
                 }

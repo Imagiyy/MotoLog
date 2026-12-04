@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.abrar.motolog.ui.theme.motoColors
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -193,9 +194,9 @@ private fun BikeCard(
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = if (item.isCurrentBike) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                MaterialTheme.colorScheme.surfaceVariant
             } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                MaterialTheme.colorScheme.surface
             }
         ),
         shape = RoundedCornerShape(16.dp)
@@ -485,7 +486,7 @@ private fun BikeMileageSection(
         } else ""
 
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            color = MaterialTheme.colorScheme.surfaceVariant,
             shape = RoundedCornerShape(8.dp),
             modifier = modifier.fillMaxWidth()
         ) {
@@ -512,25 +513,26 @@ private fun BikeMileageSection(
 
 @Composable
 private fun MaintenanceSummaryBadge(item: BikeListItem) {
+    val themeColors = MaterialTheme.motoColors
     val overdue = item.overdueCount
     val dueSoon = item.dueSoonCount
 
     val (bg, fg, label, icon) = when {
         overdue > 0 -> Quadruple(
-            Color(0x33EF5350),
-            Color(0xFFEF5350),
+            themeColors.gpsError.copy(alpha = 0.16f),
+            themeColors.gpsError,
             "$overdue Service Overdue",
             Icons.Default.Warning
         )
         dueSoon > 0 -> Quadruple(
-            Color(0x33FFA726),
-            Color(0xFFFFA726),
+            themeColors.gpsWarning.copy(alpha = 0.18f),
+            themeColors.gpsWarning,
             "$dueSoon Service Due Soon",
             Icons.Default.Build
         )
         item.maintenanceEvaluations.isNotEmpty() -> Quadruple(
-            Color(0x3366BB6A),
-            Color(0xFF66BB6A),
+            themeColors.gpsGood.copy(alpha = 0.16f),
+            themeColors.gpsGood,
             "All Services OK",
             Icons.Default.CheckCircle
         )
@@ -556,7 +558,7 @@ private fun MaintenanceSummaryBadge(item: BikeListItem) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
-                color = fg,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium
             )
         }

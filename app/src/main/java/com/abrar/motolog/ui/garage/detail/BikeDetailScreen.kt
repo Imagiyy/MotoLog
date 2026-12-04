@@ -58,6 +58,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
+import com.abrar.motolog.ui.theme.motoColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -414,7 +415,7 @@ private fun OdometerHeaderCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(
@@ -599,17 +600,18 @@ private fun MaintenanceItemCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val themeColors = MaterialTheme.motoColors
     val status = eval.status
     val (statusBg, statusFg, statusLabel) = when (status) {
-        MaintenanceStatus.OVERDUE -> Triple(Color(0x33EF5350), Color(0xFFEF5350), "OVERDUE")
-        MaintenanceStatus.DUE_SOON -> Triple(Color(0x33FFA726), Color(0xFFFFA726), "DUE SOON")
-        MaintenanceStatus.OK -> Triple(Color(0x3366BB6A), Color(0xFF66BB6A), "OK")
+        MaintenanceStatus.OVERDUE -> Triple(themeColors.gpsError.copy(alpha = 0.16f), themeColors.gpsError, "Overdue")
+        MaintenanceStatus.DUE_SOON -> Triple(themeColors.gpsWarning.copy(alpha = 0.18f), themeColors.gpsWarning, "Due soon")
+        MaintenanceStatus.OK -> Triple(themeColors.gpsGood.copy(alpha = 0.16f), themeColors.gpsGood, "OK")
     }
 
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -637,8 +639,8 @@ private fun MaintenanceItemCard(
                     Text(
                         text = statusLabel,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = statusFg,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -998,7 +1000,7 @@ private fun FuelLogCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -1021,16 +1023,17 @@ private fun FuelLogCard(
                     )
                 }
 
+                val themeColors = MaterialTheme.motoColors
                 Surface(
-                    color = if (log.isFullTank) Color(0x3366BB6A) else MaterialTheme.colorScheme.surfaceVariant,
+                    color = if (log.isFullTank) themeColors.gpsGood.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = if (log.isFullTank) "FULL" else "PARTIAL",
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (log.isFullTank) "Full" else "Partial",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (log.isFullTank) Color(0xFF66BB6A) else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (log.isFullTank) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -1176,7 +1179,7 @@ private fun MileageCycleCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -1683,7 +1686,7 @@ private fun AddEditFuelLogDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                MaterialTheme.colorScheme.surfaceVariant,
                                 RoundedCornerShape(8.dp)
                             )
                             .padding(3.dp),
