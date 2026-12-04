@@ -3,7 +3,7 @@
     <item android:drawable="@android:color/transparent" />
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#0B0E14" />
+            <solid android:color="#16161A" />
         </shape>
     </item>
     <item
@@ -12,4 +12,3 @@
         android:drawable="@drawable/ic_launcher_apex_gauge"
         android:gravity="center" />
 </layer-list>
-
