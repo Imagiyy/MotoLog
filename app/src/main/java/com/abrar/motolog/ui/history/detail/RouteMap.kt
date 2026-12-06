@@ -225,20 +225,12 @@ fun RouteMap(
     }
 
     Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
-        if (isInteractive) {
-            MaplibreMap(
-                state = mapState,
-                uiOptions = uiOptions,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            MaplibreMap(
-                state = mapState,
-                uiOptions = uiOptions,
-                interactions = MapInteractions.None,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        MaplibreMap(
+            state = mapState,
+            uiOptions = uiOptions,
+            interactions = if (isInteractive) MapInteractions.Standard else MapInteractions.None,
+            modifier = Modifier.fillMaxSize()
+        )
         RouteMapOverlay(
             minSpeedKmh = route.minSpeedKmh,
             maxSpeedKmh = route.maxSpeedKmh,
