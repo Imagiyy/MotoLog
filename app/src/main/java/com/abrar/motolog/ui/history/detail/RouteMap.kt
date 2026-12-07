@@ -2,14 +2,20 @@ package com.abrar.motolog.ui.history.detail
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
@@ -48,12 +55,12 @@ import org.maplibre.compose.style.BaseStyle
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.rememberCoroutineScope
@@ -229,6 +236,7 @@ fun RouteMap(
             state = mapState,
             uiOptions = uiOptions,
             interactions = if (isInteractive) MapInteractions.Standard else MapInteractions.None,
+            overlay = {},
             modifier = Modifier.fillMaxSize()
         )
         RouteMapOverlay(
@@ -327,17 +335,77 @@ private fun RouteMapOverlay(
     onFitRoute: () -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
-    Column(
-        modifier = Modifier
+    val overlayInsetModifier = if (isFullscreen) {
+        Modifier
             .fillMaxSize()
-            .padding(10.dp),
-        horizontalAlignment = Alignment.End
-    ) {
-        // Floating Controls Column (Fullscreen, Theme toggle, Zoom In, Zoom Out, Fit Route)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(12.dp)
+    } else {
+        Modifier
+            .fillMaxSize()
+            .padding(10.dp)
+    }
+    val controlSize = if (isFullscreen) 46.dp else 40.dp
+    val controlSpacing = if (isFullscreen) 8.dp else 5.dp
+
+    Box(modifier = overlayInsetModifier) {
+        // Top-Left: Compact Speed Legend (out of the route center and clear of BottomStart lock chip)
         Column(
+            modifier = Modifier.align(Alignment.TopStart),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                tonalElevation = 2.dp
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text(
+                        text = "Slow to fast",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Row(
+                        modifier = Modifier.padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        bucketColors.forEach { color ->
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 22.dp, height = 5.dp)
+                                    .background(color)
+                            )
+                        }
+                    }
+                    val unitFactor = if (useMetricUnits) 1.0 else 0.621371
+                    val speedUnitLabel = if (useMetricUnits) "km/h" else "mph"
+                    Text(
+                        text = "${(minSpeedKmh * unitFactor).toInt()} – ${(maxSpeedKmh * unitFactor).toInt()} $speedUnitLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            if (mapUnavailable) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                ) {
+                    Text(
+                        text = "Map background unavailable",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Top-Right: Floating Controls Column (Single Fullscreen toggle, Theme, Zoom In, Zoom Out, Fit Route)
+        Column(
+            modifier = Modifier.align(Alignment.TopEnd),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(bottom = 6.dp)
+            verticalArrangement = Arrangement.spacedBy(controlSpacing)
         ) {
             if (onToggleFullscreen != null) {
                 Surface(
@@ -347,7 +415,7 @@ private fun RouteMapOverlay(
                 ) {
                     IconButton(
                         onClick = onToggleFullscreen,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(controlSize)
                     ) {
                         Icon(
                             imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
@@ -366,7 +434,7 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onToggleMapTheme,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(controlSize)
                 ) {
                     Icon(
                         imageVector = if (isDarkMap) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -384,7 +452,7 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onZoomIn,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(controlSize)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -402,7 +470,7 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onZoomOut,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(controlSize)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Remove,
@@ -420,10 +488,10 @@ private fun RouteMapOverlay(
             ) {
                 IconButton(
                     onClick = onFitRoute,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(controlSize)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CropFree,
+                        imageVector = Icons.Default.Route,
                         contentDescription = "Fit Entire Route",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
@@ -432,53 +500,23 @@ private fun RouteMapOverlay(
             }
         }
 
+        // Bottom-Right: Single-line unobtrusive attribution pill
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp
-        ) {
-            Column(modifier = Modifier.padding(8.dp)) {
-                Text("Slow to fast", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    bucketColors.forEach { color ->
-                        Box(
-                            modifier = Modifier
-                                .size(width = 24.dp, height = 6.dp)
-                                .background(color)
-                        )
-                    }
-                }
-                val unitFactor = if (useMetricUnits) 1.0 else 0.621371
-                val speedUnitLabel = if (useMetricUnits) "km/h" else "mph"
-                Text(
-                    "${(minSpeedKmh * unitFactor).toInt()} - ${(maxSpeedKmh * unitFactor).toInt()} $speedUnitLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
-        Surface(
-            modifier = Modifier.padding(top = 8.dp),
-            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .widthIn(max = 220.dp)
+                .clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             tonalElevation = 2.dp
         ) {
             Text(
                 text = attribution,
-                modifier = Modifier
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                    .width(180.dp)
-                    .clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                softWrap = true
-            )
-        }
-        if (mapUnavailable) {
-            Text(
-                text = "Map background unavailable",
-                modifier = Modifier.padding(top = 6.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

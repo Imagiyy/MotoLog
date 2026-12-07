@@ -110,7 +110,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-const val PRIVACY_POLICY_URL = "https://github.com/abrar/motolog/blob/main/docs/play-store/PRIVACY_POLICY.md"
+const val PRIVACY_POLICY_URL = "https://github.com/Imagiyy/MotoLog-Android#permissions--privacy"
 
 private enum class SettingsCategory(val title: String) {
     UNITS("Units & Regional"),
@@ -160,15 +160,21 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var showLicensesScreen by remember { mutableStateOf(false) }
+    var showPrivacyPolicyScreen by remember { mutableStateOf(false) }
     var activeCategory by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     val scrollState = rememberScrollState()
 
-    BackHandler(enabled = activeCategory != null && !showLicensesScreen) {
+    BackHandler(enabled = activeCategory != null && !showLicensesScreen && !showPrivacyPolicyScreen) {
         activeCategory = null
     }
 
     LaunchedEffect(activeCategory) {
         scrollState.scrollTo(0)
+    }
+
+    if (showPrivacyPolicyScreen) {
+        PrivacyPolicyScreen(onNavigateBack = { showPrivacyPolicyScreen = false })
+        return
     }
 
     if (showLicensesScreen) {
@@ -1270,12 +1276,7 @@ fun SettingsScreen(
 
                     // Privacy Policy Button
                     OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL))
-                                context.startActivity(intent)
-                            }
-                        },
+                        onClick = { showPrivacyPolicyScreen = true },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
