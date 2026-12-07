@@ -31,10 +31,10 @@ Replay GPX routes into a connected Android emulator: `python3 scripts/simulate_r
 
 ## ✨ Key Highlights
 
-- **Shared KMP Domain (`shared/`):** Pure-Kotlin GPS filtering (`<= 25 m` gate, spike/drift clamping, auto-pause), per-km/mile splits, barometric elevation, odometer/fuel math, and maintenance scheduling compiled for Android & iOS (`MotoLogShared`).
-- **Unified `RACING_TFT` Cockpit:** Portrait/landscape instrument cluster with 10-segment LED shift lights, tachometer arc, gear/elevation indicators, and HSV/HEX cockpit theme studio (`>= 56dp` gloved touch targets + lockscreen Pause/Stop controls).
+- **Shared KMP Domain (`shared/`):** Pure-Kotlin GPS filtering (`<= 25 m` gate, spike/drift clamping, speed arc color blending, auto-pause), per-km/mile splits, barometric elevation, odometer/fuel math, and maintenance scheduling compiled for Android & iOS (`MotoLogShared`).
+- **Sanzo Wada Cockpit & Maps:** Four curated palettes (**Sumi & Shu**, **Ai & Kincha**, **Matcha**, **Washi**) with WCAG AAA (`7:1+`) speed digits, two-voice tabular typography (`>= 16sp` mid-ride labels), four distinct gauge dial styles, 2-second hold-to-stop gesture (`>= 56dp` glove targets), lockscreen Pause/Stop controls, and swipe/pill Moving vs Overall telemetry.
 - **Turn-by-Turn Navigation:** Works with GraphHopper Cloud or keyless local/OSRM + Photon routing, rerouting, MapLibre vector route summaries, and Bluetooth helmet TTS voice cues.
-- **Garage & On-Device Ownership:** Multi-bike tracking, fuel economy cycles, XXE-safe GPX 1.1 import/export, formula-safe CSV export, and SHA-256 checksummed ZIP backup/restore with journal recovery.
+- **Garage & On-Device Ownership:** Multi-bike tracking, fuel economy cycles, XXE-safe GPX 1.1 import/export, formula-safe CSV export, offline Privacy Policy viewer, and SHA-256 checksummed ZIP backup/restore with journal recovery.
 
 <details>
 <summary>🏗️ Architecture tree, tech stack, test summary &amp; permissions</summary>
@@ -51,8 +51,8 @@ MotoLog/
 ```
 
 ### Verified Test Suite (`0 failures, 0 lint errors`)
-- **`:app:testDebugUnitTest`:** 181 tests (22 suites) — Room `v1–v10` migrations, GPX/CSV security, ZIP restore journaling, routing & ViewModels.
-- **`:shared:testAndroidHostTest`:** 148 tests (22 suites) — GPS filters, auto-pause, fuel economy, maintenance & route progress.
+- **`:app:testDebugUnitTest`:** 191 tests (24 suites) — WCAG AAA theme contrasts, Room `v1–v10` migrations, GPX/CSV security, ZIP restore journaling, routing & ViewModels.
+- **`:shared:testAndroidHostTest`:** 156 tests (24 suites) — GPS filters, auto-pause, speed arc color blending, fuel economy, maintenance & route progress.
 
 ### Privacy & Permissions
 - Requests **Location** and **Foreground Service (Location)** solely during active tracking plus **Notifications** for live controls. Never requests background location or collects analytics.
