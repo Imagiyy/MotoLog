@@ -41,6 +41,21 @@
             android:foregroundServiceType="location"
             android:exported="false" />
 
+        <!-- Quick Settings Tile for live ride status & one-tap pause/resume -->
+        <service
+            android:name=".service.MotoLogQuickSettingsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+        </service>
+
         <!-- FileProvider for Sharing GPX / CSV files -->
         <provider
             android:name="androidx.core.content.FileProvider"
