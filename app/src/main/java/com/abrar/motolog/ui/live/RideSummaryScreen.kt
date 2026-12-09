@@ -27,8 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TwoWheeler
@@ -764,7 +764,7 @@ private fun MapLibreRouteSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.CropFree,
+                    imageVector = Icons.Default.Fullscreen,
                     contentDescription = null,
                     tint = routeAccent,
                     modifier = Modifier.size(13.dp)

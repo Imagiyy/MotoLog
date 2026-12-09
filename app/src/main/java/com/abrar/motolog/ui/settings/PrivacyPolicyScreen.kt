@@ -1,8 +1,8 @@
 package com.abrar.motolog.ui.settings
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -152,7 +152,7 @@ fun PrivacyPolicyScreen(
                 OutlinedButton(
                     onClick = {
                         runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL))
+                            val intent = Intent(Intent.ACTION_VIEW, PRIVACY_POLICY_URL.toUri())
                             context.startActivity(intent)
                         }
                     },

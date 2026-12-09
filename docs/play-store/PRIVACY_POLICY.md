@@ -1,11 +1,8 @@
 # Privacy Policy for MotoLog
 
-> **DRAFT, needs my review**  
-> *Notice: This document is a draft prepared for developer review and customization. You must review and approve this policy before publishing it to your website or Google Play Console.*
-
-**Effective Date:** [Date — Placeholder, e.g., October 1, 2026]  
-**Last Updated:** [Date — Placeholder, e.g., October 1, 2026]  
-**Contact Email:** [support@example.com — Placeholder]
+**Effective Date:** December 7, 2026  
+**Last Updated:** December 7, 2026  
+**Contact Email:** [zuwiabrar@gmail.com](mailto:zuwiabrar@gmail.com)
 
 ---
 
@@ -102,5 +99,5 @@ We may update this Privacy Policy from time to time to reflect changes in app fu
 ### 9. Contact Us
 
 If you have questions, feedback, or concerns regarding this Privacy Policy, please contact:
-- **Developer / Support**: [Your Name / Organization — Placeholder]
-- **Email**: [support@example.com — Placeholder]
+- **Developer / Support**: [@Imagiyy](https://github.com/Imagiyy)
+- **Email**: [zuwiabrar@gmail.com](mailto:zuwiabrar@gmail.com)

@@ -29,7 +29,7 @@
 
 ### 3. Versioning
 - [ ] Confirm `applicationId = "com.abrar.motolog"` in `app/build.gradle.kts`.
-- [ ] Verify release version alignment (`versionCode = 2` and `versionName = "2.0.0"` in `app/build.gradle.kts`, matching `BackupManager.APP_VERSION`).
+- [x] Verify release version alignment (`versionCode = 3` and `versionName = "2.1.0"` in `app/build.gradle.kts`, matching `BackupManager.APP_VERSION`).
 
 ### 4. Verification & Testing
 - [ ] Run automated unit tests:
