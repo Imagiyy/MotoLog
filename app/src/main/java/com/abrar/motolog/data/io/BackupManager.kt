@@ -84,7 +84,9 @@ data class BackupSettings(
     val dashboardTextColor: Long? = null,
     val dashboardBgColor: Long? = null,
     val dashboardAccentColor: Long? = null,
-    val dashboardComponentColor: Long? = null
+    val dashboardComponentColor: Long? = null,
+    val gpxPrivacyZoneEnabled: Boolean = false,
+    val gpxPrivacyRadiusMeters: Int = 500
 )
 
 /**
@@ -106,7 +108,7 @@ class BackupManager @Inject constructor(
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION: Int = 2
-        const val APP_VERSION: String = "2.0.0"
+        const val APP_VERSION: String = "2.1.0"
 
         private const val MAX_MANIFEST_SIZE_BYTES: Long = 1L * 1024 * 1024
         private const val MAX_ENTRY_SIZE_BYTES: Long = 256L * 1024 * 1024
@@ -185,7 +187,9 @@ class BackupManager @Inject constructor(
             dashboardTextColor = settingsRepository.dashboardTextColor.first(),
             dashboardBgColor = settingsRepository.dashboardBgColor.first(),
             dashboardAccentColor = settingsRepository.dashboardAccentColor.first(),
-            dashboardComponentColor = settingsRepository.dashboardComponentColor.first()
+            dashboardComponentColor = settingsRepository.dashboardComponentColor.first(),
+            gpxPrivacyZoneEnabled = settingsRepository.gpxPrivacyZoneEnabled.first(),
+            gpxPrivacyRadiusMeters = settingsRepository.gpxPrivacyRadiusMeters.first()
         )
 
         val settingsJson = json.encodeToString(settings)
@@ -682,6 +686,8 @@ class BackupManager @Inject constructor(
             accentColor = settings.dashboardAccentColor ?: SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR,
             componentColor = settings.dashboardComponentColor ?: SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR
         )
+        settingsRepository.setGpxPrivacyZoneEnabled(settings.gpxPrivacyZoneEnabled)
+        settingsRepository.setGpxPrivacyRadiusMeters(settings.gpxPrivacyRadiusMeters)
         settingsRepository.setCurrentBikeId(settings.currentBikeId?.takeIf { it in bikeIds })
     }
 

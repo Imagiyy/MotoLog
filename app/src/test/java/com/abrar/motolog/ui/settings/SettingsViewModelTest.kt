@@ -214,6 +214,23 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun setGpxPrivacyZoneSettings_updatesValues() = runTest(testDispatcher) {
+        viewModel.gpxPrivacyZoneEnabled.launchIn(backgroundScope)
+        viewModel.gpxPrivacyRadiusMeters.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.gpxPrivacyZoneEnabled.value)
+        assertEquals(500, viewModel.gpxPrivacyRadiusMeters.value)
+
+        viewModel.setGpxPrivacyZoneEnabled(true)
+        viewModel.setGpxPrivacyRadiusMeters(1000)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.gpxPrivacyZoneEnabled.value)
+        assertEquals(1000, viewModel.gpxPrivacyRadiusMeters.value)
+    }
+
+    @Test
     fun dashboardColors_canBeUpdatedAndReset() = runTest(testDispatcher) {
         viewModel.dashboardTextColor.launchIn(backgroundScope)
         viewModel.dashboardBgColor.launchIn(backgroundScope)

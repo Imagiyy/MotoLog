@@ -332,19 +332,21 @@ class RideDetailViewModel internal constructor(
                     ?: throw IllegalStateException("Could not open export file.")
                 stream.use { out ->
                     val dao = ridePointDao
+                    val privacyRadiusMeters = settingsRepository?.activeGpxPrivacyRadiusMeters() ?: 0.0
                     if (dao != null) {
                         GpxExporter.exportRidesPaged(
                             rides = listOf(currentRide),
                             pointsProvider = { rideId, offset, limit ->
                                 dao.getPointsForRidePaged(rideId, limit, offset)
                             },
-                            outputStream = out
+                            outputStream = out,
+                            privacyRadiusMeters = privacyRadiusMeters
                         )
                     } else {
                         val points = rideRepository.getPointsForRide(currentRide.id)
                         GpxExporter.exportRide(
-                            currentRide,
-                            points.map { pt ->
+                            ride = currentRide,
+                            points = points.map { pt ->
                                 RidePointEntity(
                                     rideId = currentRide.id,
                                     timestamp = pt.timestampEpochMs,
@@ -357,7 +359,8 @@ class RideDetailViewModel internal constructor(
                                     isGap = pt.isGap
                                 )
                             },
-                            out
+                            outputStream = out,
+                            privacyRadiusMeters = privacyRadiusMeters
                         )
                     }
                 }
@@ -424,12 +427,14 @@ class RideDetailViewModel internal constructor(
         val currentRide = _uiState.value.ride ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                val privacyRadiusMeters = settingsRepository?.activeGpxPrivacyRadiusMeters() ?: 0.0
                 RideShareHelper.buildAndLaunchGpxShareIntent(
                     context = context,
                     ride = currentRide,
                     ridePointDao = ridePointDao,
                     fallbackPointsProvider = { rideRepository.getPointsForRide(currentRide.id) },
-                    useMetricUnits = useMetricUnits.value
+                    useMetricUnits = useMetricUnits.value,
+                    privacyRadiusMeters = privacyRadiusMeters
                 )
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

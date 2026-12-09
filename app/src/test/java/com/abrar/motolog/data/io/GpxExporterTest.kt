@@ -112,4 +112,46 @@ class GpxExporterTest {
         assertTrue(xml.length > 1_000_000)
         assertEquals(10_000, xml.split("<trkpt ").size - 1)
     }
+
+    @Test
+    fun gpxExportPaged_privacyRadiusTrimsStartAndEnd() = kotlinx.coroutines.runBlocking {
+        val ride = RideEntity(
+            id = 2L,
+            name = "Home Loop",
+            startTime = 1700000000000L,
+            endTime = 1700000500000L,
+            distanceMeters = 2_000.0,
+            status = RideStatus.COMPLETED
+        )
+        // ~111.2m per 0.001 degree latitude
+        val points = listOf(0, 2, 4, 7, 10, 13, 17, 19, 20).mapIndexed { idx, step ->
+            RidePointEntity(
+                id = idx.toLong(),
+                rideId = 2L,
+                timestamp = 1700000000000L + idx * 10_000L,
+                latitude = 11.0 + step * 0.001,
+                longitude = 76.95,
+                speedMs = 15.0,
+                accuracyMeters = 4f,
+                altitudeMeters = 410.0,
+                isPaused = false,
+                isGap = false
+            )
+        }
+        val out = ByteArrayOutputStream()
+
+        GpxExporter.exportRidesPaged(
+            rides = listOf(ride),
+            pointsProvider = { _, offset, limit ->
+                if (offset >= points.size) emptyList() else points.subList(offset, (offset + limit).coerceAtMost(points.size))
+            },
+            outputStream = out,
+            pageSize = 3,
+            privacyRadiusMeters = 500.0
+        )
+
+        val xml = out.toString(Charsets.UTF_8.name())
+        // Trims 0, 2, 4 (~0..445m from start) and 17, 19, 20 (~0..333m from end); keeps steps 7, 10, 13
+        assertEquals(3, xml.split("<trkpt ").size - 1)
+    }
 }

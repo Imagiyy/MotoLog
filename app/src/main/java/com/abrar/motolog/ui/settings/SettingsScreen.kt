@@ -1,7 +1,10 @@
 package com.abrar.motolog.ui.settings
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -86,6 +90,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -99,9 +104,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abrar.motolog.data.local.entity.BikeEntity
+import com.abrar.motolog.shared.domain.engine.GpxPrivacyRedactor
 import com.abrar.motolog.shared.domain.engine.UnitConverter
+import com.abrar.motolog.ui.theme.motoColors
 import com.abrar.motolog.shared.domain.model.FuelUnit
 import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
 import com.abrar.motolog.shared.domain.model.TrackingMode
@@ -153,6 +163,8 @@ fun SettingsScreen(
     val routingAvoidUnpaved by viewModel.routingAvoidUnpaved.collectAsStateWithLifecycle()
     val routingAutoRerouteEnabled by viewModel.routingAutoRerouteEnabled.collectAsStateWithLifecycle()
     val navigationFeatureEnabled by viewModel.navigationFeatureEnabled.collectAsStateWithLifecycle()
+    val gpxPrivacyZoneEnabled by viewModel.gpxPrivacyZoneEnabled.collectAsStateWithLifecycle()
+    val gpxPrivacyRadiusMeters by viewModel.gpxPrivacyRadiusMeters.collectAsStateWithLifecycle()
 
     val pendingImport by viewModel.pendingImport.collectAsStateWithLifecycle()
     val pendingRestore by viewModel.pendingRestoreManifest.collectAsStateWithLifecycle()
@@ -700,6 +712,79 @@ fun SettingsScreen(
                 }
             }
 
+            // Battery Optimization & Background Tracking Reliability Shortcut
+            val themeColors = MaterialTheme.motoColors
+            val powerManager = remember(context) {
+                context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            }
+            var isBatteryExempt by remember(powerManager, context) {
+                mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false)
+            }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, powerManager) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        isBatteryExempt = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = if (isBatteryExempt) themeColors.gpsGood else themeColors.gpsWarning,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Background & Battery Optimization",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isBatteryExempt) {
+                                    "Unrestricted — exempted from background battery kills"
+                                } else {
+                                    "Optimized — set MotoLog to Unrestricted so rides never stop with the screen off"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            runCatching { context.startActivity(batteryIntent) }
+                                .onFailure {
+                                    val appSettings = Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)
+                                    )
+                                    runCatching { context.startActivity(appSettings) }
+                                }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (isBatteryExempt) "Review Battery Settings" else "Open Battery Settings")
+                    }
+                }
+            }
+
                 }
 
                 SettingsCategory.DISPLAY -> {
@@ -1145,6 +1230,62 @@ fun SettingsScreen(
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
+                    // GPX Privacy Zone (for exports & sharing)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "GPX Privacy Zone",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Hides points near ride start & end when exporting or sharing GPX files. History and ZIP backups keep full tracks.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = gpxPrivacyZoneEnabled,
+                            onCheckedChange = { viewModel.setGpxPrivacyZoneEnabled(it) }
+                        )
+                    }
+
+                    if (gpxPrivacyZoneEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GpxPrivacyRedactor.PRESET_RADII_METERS.forEach { radiusM ->
+                                val label = if (radiusM >= 1000) "${radiusM / 1000} km" else "$radiusM m"
+                                SelectablePill(
+                                    selected = gpxPrivacyRadiusMeters == radiusM,
+                                    text = label,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { viewModel.setGpxPrivacyRadiusMeters(radiusM) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
                     Text(
                         text = "Import GPX Track",
                         style = MaterialTheme.typography.titleMedium,
@@ -1222,8 +1363,8 @@ fun SettingsScreen(
                                 @Suppress("DEPRECATION")
                                 pInfo.versionCode.toLong()
                             }
-                            "Version ${pInfo.versionName ?: "2.0.0"} (Build $vCode)"
-                        }.getOrDefault("Version 2.0.0 (Build 2)")
+                            "Version ${pInfo.versionName ?: "2.1.0"} (Build $vCode)"
+                        }.getOrDefault("Version 2.1.0 (Build 3)")
                     }
                     Column {
                         Text(

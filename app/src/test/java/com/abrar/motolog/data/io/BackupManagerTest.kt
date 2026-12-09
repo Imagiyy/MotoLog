@@ -169,6 +169,8 @@ class BackupManagerTest {
         settingsRepository.setCurrencySymbol("£")
         settingsRepository.setTrackingMode(TrackingMode.BATTERY_SAVER)
         settingsRepository.setThemeMode(ThemeMode.AI_KINCHA)
+        settingsRepository.setGpxPrivacyZoneEnabled(true)
+        settingsRepository.setGpxPrivacyRadiusMeters(1000)
 
         val out = ByteArrayOutputStream()
         backupManager.createBackup(out)
@@ -181,6 +183,8 @@ class BackupManagerTest {
         fuelLogDao.deleteAllFuelLogs()
         settingsRepository.setUseMetricUnits(true)
         settingsRepository.setCurrencySymbol("$")
+        settingsRepository.setGpxPrivacyZoneEnabled(false)
+        settingsRepository.setGpxPrivacyRadiusMeters(200)
 
         assertEquals(0, bikeDao.getAllBikesOnce().size)
         assertEquals(0, rideDao.getAllRidesOnce().size)
@@ -204,6 +208,8 @@ class BackupManagerTest {
         assertEquals("£", settingsRepository.currencySymbol.first())
         assertEquals(TrackingMode.BATTERY_SAVER, settingsRepository.trackingMode.first())
         assertEquals(ThemeMode.AI_KINCHA, settingsRepository.themeMode.first())
+        assertEquals(true, settingsRepository.gpxPrivacyZoneEnabled.first())
+        assertEquals(1000, settingsRepository.gpxPrivacyRadiusMeters.first())
     }
 
     @Test

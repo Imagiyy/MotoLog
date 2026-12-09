@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.abrar.motolog.shared.domain.TrackingConstants
+import com.abrar.motolog.shared.domain.engine.GpxPrivacyRedactor
 import com.abrar.motolog.shared.domain.model.FuelUnit
 import com.abrar.motolog.shared.domain.model.RoutingMode
 import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
@@ -19,6 +20,7 @@ import com.abrar.motolog.ui.theme.ThemeMode
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -87,6 +89,8 @@ class SettingsRepository @Inject constructor(
         val FUEL_FULL_TANK_DEFAULT = booleanPreferencesKey("fuel_full_tank_default")
         val FUEL_SYNC_ODOMETER_DEFAULT = booleanPreferencesKey("fuel_sync_odometer_default")
         val GPX_IMPORT_ADD_TO_ODO_DEFAULT = booleanPreferencesKey("gpx_import_add_to_odo_default")
+        val GPX_PRIVACY_ZONE_ENABLED = booleanPreferencesKey("gpx_privacy_zone_enabled")
+        val GPX_PRIVACY_RADIUS_METERS = intPreferencesKey("gpx_privacy_radius_meters")
     }
 
     // ============================================================
@@ -621,6 +625,35 @@ class SettingsRepository @Inject constructor(
     suspend fun setGpxImportAddToOdoDefault(countsTowardOdometer: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.GPX_IMPORT_ADD_TO_ODO_DEFAULT] = countsTowardOdometer
+        }
+    }
+
+    val gpxPrivacyZoneEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[Keys.GPX_PRIVACY_ZONE_ENABLED] ?: false
+    }.distinctUntilChanged()
+
+    val gpxPrivacyRadiusMeters: Flow<Int> = dataStore.data.map { prefs ->
+        (prefs[Keys.GPX_PRIVACY_RADIUS_METERS] ?: GpxPrivacyRedactor.DEFAULT_RADIUS_METERS)
+            .coerceIn(100, 5_000)
+    }.distinctUntilChanged()
+
+    suspend fun setGpxPrivacyZoneEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.GPX_PRIVACY_ZONE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setGpxPrivacyRadiusMeters(radiusMeters: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.GPX_PRIVACY_RADIUS_METERS] = radiusMeters.coerceIn(100, 5_000)
+        }
+    }
+
+    suspend fun activeGpxPrivacyRadiusMeters(): Double {
+        return if (gpxPrivacyZoneEnabled.first()) {
+            gpxPrivacyRadiusMeters.first().toDouble()
+        } else {
+            0.0
         }
     }
 

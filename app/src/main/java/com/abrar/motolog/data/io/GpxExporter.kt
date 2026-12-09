@@ -3,6 +3,8 @@ package com.abrar.motolog.data.io
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RidePointEntity
 import com.abrar.motolog.shared.domain.TrackingConstants
+import com.abrar.motolog.shared.domain.engine.GpxPrivacyRedactor
+import com.abrar.motolog.shared.domain.engine.RideCalculator
 import java.io.BufferedWriter
 import java.io.OutputStream
 import java.io.OutputStreamWriter
@@ -43,9 +45,10 @@ object GpxExporter {
         ride: RideEntity,
         points: List<RidePointEntity>,
         outputStream: OutputStream,
+        privacyRadiusMeters: Double = 0.0,
         onProgress: ((Float) -> Unit)? = null
     ) {
-        exportRides(listOf(Pair(ride, points)), outputStream, onProgress)
+        exportRides(listOf(Pair(ride, points)), outputStream, privacyRadiusMeters, onProgress)
     }
 
     /**
@@ -54,6 +57,7 @@ object GpxExporter {
     fun exportRides(
         ridesWithPoints: List<Pair<RideEntity, List<RidePointEntity>>>,
         outputStream: OutputStream,
+        privacyRadiusMeters: Double = 0.0,
         onProgress: ((Float) -> Unit)? = null
     ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
@@ -64,7 +68,7 @@ object GpxExporter {
         writeGpxHeader(writer, dateFormat, ridesWithPoints.firstOrNull()?.first)
 
         for ((ride, points) in ridesWithPoints) {
-            writeRideTrack(writer, dateFormat, ride, points)
+            writeRideTrack(writer, dateFormat, ride, points, privacyRadiusMeters)
             pointsWritten += points.size
             onProgress?.invoke((pointsWritten.toFloat() / totalPoints).coerceAtMost(1f))
         }
@@ -83,6 +87,7 @@ object GpxExporter {
         pointsProvider: suspend (rideId: Long, offset: Int, limit: Int) -> List<RidePointEntity>,
         outputStream: OutputStream,
         pageSize: Int = 1_000,
+        privacyRadiusMeters: Double = 0.0,
         onProgress: ((Float) -> Unit)? = null
     ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
@@ -92,33 +97,105 @@ object GpxExporter {
         for ((rideIndex, ride) in rides.withIndex()) {
             writer.write("  <trk>\n")
             writer.write("    <name>${escapeXml(ride.name)}</name>\n")
-            var offset = 0
-            var inSegment = false
-            var lastPointTime: Long? = null
-            while (true) {
-                val page = pointsProvider(ride.id, offset, pageSize)
-                if (page.isEmpty()) break
-                for (point in page) {
-                    if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
-                    val deltaMs = lastPointTime?.let { point.timestamp - it } ?: 0L
-                    val isGap = point.isGap || deltaMs > TrackingConstants.GAP_THRESHOLD_MS
-                    if (!inSegment || (isGap && lastPointTime != null)) {
-                        if (inSegment) writer.write("    </trkseg>\n")
-                        writer.write("    <trkseg>\n")
-                        inSegment = true
-                    }
-                    writeTrackPoint(writer, dateFormat, point)
-                    lastPointTime = point.timestamp
-                }
-                offset += page.size
-                if (page.size < pageSize) break
+            val keptRange = if (privacyRadiusMeters.isFinite() && privacyRadiusMeters > 0.0) {
+                findPagedKeptBounds(ride.id, pointsProvider, pageSize, privacyRadiusMeters)
+            } else {
+                null
             }
-            if (inSegment) writer.write("    </trkseg>\n")
+            val skipTrackPoints = privacyRadiusMeters.isFinite() && privacyRadiusMeters > 0.0 && keptRange == null
+            if (!skipTrackPoints) {
+                var offset = 0
+                var validIndex = 0
+                var inSegment = false
+                var lastPointTime: Long? = null
+                while (true) {
+                    val page = pointsProvider(ride.id, offset, pageSize)
+                    if (page.isEmpty()) break
+                    for (point in page) {
+                        if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
+                        val currentValidIndex = validIndex++
+                        if (keptRange != null && (currentValidIndex < keptRange.first || currentValidIndex > keptRange.last)) {
+                            continue
+                        }
+                        val deltaMs = lastPointTime?.let { point.timestamp - it } ?: 0L
+                        val isGap = point.isGap || deltaMs > TrackingConstants.GAP_THRESHOLD_MS
+                        if (!inSegment || (isGap && lastPointTime != null)) {
+                            if (inSegment) writer.write("    </trkseg>\n")
+                            writer.write("    <trkseg>\n")
+                            inSegment = true
+                        }
+                        writeTrackPoint(writer, dateFormat, point)
+                        lastPointTime = point.timestamp
+                    }
+                    offset += page.size
+                    if (page.size < pageSize) break
+                }
+                if (inSegment) writer.write("    </trkseg>\n")
+            }
             writer.write("  </trk>\n")
             onProgress?.invoke(((rideIndex + 1).toFloat() / rides.size.coerceAtLeast(1)).coerceAtMost(1f))
         }
         writer.write("</gpx>\n")
         writer.flush()
+    }
+
+    private suspend fun findPagedKeptBounds(
+        rideId: Long,
+        pointsProvider: suspend (rideId: Long, offset: Int, limit: Int) -> List<RidePointEntity>,
+        pageSize: Int,
+        radiusMeters: Double
+    ): IntRange? {
+        var firstLat = 0.0
+        var firstLon = 0.0
+        var lastLat = 0.0
+        var lastLon = 0.0
+        var hasPoints = false
+
+        var offset = 0
+        while (true) {
+            val page = pointsProvider(rideId, offset, pageSize)
+            if (page.isEmpty()) break
+            for (point in page) {
+                if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
+                if (!hasPoints) {
+                    firstLat = point.latitude
+                    firstLon = point.longitude
+                    hasPoints = true
+                }
+                lastLat = point.latitude
+                lastLon = point.longitude
+            }
+            offset += page.size
+            if (page.size < pageSize) break
+        }
+        if (!hasPoints) return null
+
+        var firstOutsideStart: Int? = null
+        var lastOutsideEnd: Int? = null
+        var validIndex = 0
+        offset = 0
+        while (true) {
+            val page = pointsProvider(rideId, offset, pageSize)
+            if (page.isEmpty()) break
+            for (point in page) {
+                if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
+                if (firstOutsideStart == null) {
+                    if (RideCalculator.haversineDistanceMeters(firstLat, firstLon, point.latitude, point.longitude) > radiusMeters) {
+                        firstOutsideStart = validIndex
+                    }
+                }
+                if (RideCalculator.haversineDistanceMeters(lastLat, lastLon, point.latitude, point.longitude) > radiusMeters) {
+                    lastOutsideEnd = validIndex
+                }
+                validIndex++
+            }
+            offset += page.size
+            if (page.size < pageSize) break
+        }
+
+        val startIdx = firstOutsideStart ?: return null
+        val endIdx = lastOutsideEnd ?: return null
+        return if (startIdx <= endIdx) startIdx..endIdx else null
     }
 
     private fun writeGpxHeader(
@@ -164,6 +241,7 @@ object GpxExporter {
         rides: List<RideEntity>,
         pointsProvider: suspend (rideId: Long) -> List<RidePointEntity>,
         outputStream: OutputStream,
+        privacyRadiusMeters: Double = 0.0,
         onProgress: ((Float) -> Unit)? = null
     ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
@@ -173,7 +251,7 @@ object GpxExporter {
         val totalRides = rides.size.coerceAtLeast(1)
         for ((index, ride) in rides.withIndex()) {
             val points = pointsProvider(ride.id)
-            writeRideTrack(writer, dateFormat, ride, points)
+            writeRideTrack(writer, dateFormat, ride, points, privacyRadiusMeters)
             onProgress?.invoke(((index + 1).toFloat() / totalRides.toFloat()).coerceAtMost(1f))
         }
 
@@ -185,17 +263,25 @@ object GpxExporter {
         writer: BufferedWriter,
         dateFormat: SimpleDateFormat,
         ride: RideEntity,
-        points: List<RidePointEntity>
+        points: List<RidePointEntity>,
+        privacyRadiusMeters: Double = 0.0
     ) {
         writer.write("  <trk>\n")
         writer.write("    <name>${escapeXml(ride.name)}</name>\n")
 
-        if (points.isNotEmpty()) {
+        val validPoints = points.filter { it.latitude.isFinite() && it.longitude.isFinite() }
+        val keptPoints = GpxPrivacyRedactor.trimEndpoints(
+            points = validPoints,
+            radiusMeters = privacyRadiusMeters,
+            latSelector = { it.latitude },
+            lonSelector = { it.longitude }
+        )
+
+        if (keptPoints.isNotEmpty()) {
             var inSegment = false
             var lastPointTime: Long? = null
 
-            for (point in points) {
-                if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
+            for (point in keptPoints) {
                 val deltaMs = lastPointTime?.let { point.timestamp - it } ?: 0L
                 val isGap = point.isGap || deltaMs > TrackingConstants.GAP_THRESHOLD_MS
 

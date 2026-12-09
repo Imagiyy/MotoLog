@@ -21,7 +21,8 @@ object RideShareHelper {
         ride: RideEntity,
         ridePointDao: RidePointDao?,
         fallbackPointsProvider: suspend () -> List<GpsPoint>,
-        useMetricUnits: Boolean = true
+        useMetricUnits: Boolean = true,
+        privacyRadiusMeters: Double = 0.0
     ) {
         val appContext = context.applicationContext
         val exportDir = File(appContext.cacheDir, "exports").apply { mkdirs() }
@@ -34,13 +35,14 @@ object RideShareHelper {
                     pointsProvider = { rideId, offset, limit ->
                         ridePointDao.getPointsForRidePaged(rideId, limit, offset)
                     },
-                    outputStream = stream
+                    outputStream = stream,
+                    privacyRadiusMeters = privacyRadiusMeters
                 )
             } else {
                 val points = fallbackPointsProvider()
                 GpxExporter.exportRide(
-                    ride,
-                    points.map { pt ->
+                    ride = ride,
+                    points = points.map { pt ->
                         RidePointEntity(
                             rideId = ride.id,
                             timestamp = pt.timestampEpochMs,
@@ -53,7 +55,8 @@ object RideShareHelper {
                             isGap = pt.isGap
                         )
                     },
-                    stream
+                    outputStream = stream,
+                    privacyRadiusMeters = privacyRadiusMeters
                 )
             }
         }

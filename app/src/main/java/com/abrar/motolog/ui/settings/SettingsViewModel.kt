@@ -22,6 +22,7 @@ import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.shared.domain.TrackingConstants
 import com.abrar.motolog.shared.domain.engine.ElevationCalculator
+import com.abrar.motolog.shared.domain.engine.GpxPrivacyRedactor
 import com.abrar.motolog.shared.domain.engine.RideCalculator
 import com.abrar.motolog.shared.domain.engine.UnitConverter
 import com.abrar.motolog.shared.domain.model.FuelUnit
@@ -163,6 +164,16 @@ class SettingsViewModel @Inject constructor(
 
     val gpxImportAddToOdoDefault: StateFlow<Boolean> = settingsRepository.gpxImportAddToOdoDefault
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    val gpxPrivacyZoneEnabled: StateFlow<Boolean> = settingsRepository.gpxPrivacyZoneEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    val gpxPrivacyRadiusMeters: StateFlow<Int> = settingsRepository.gpxPrivacyRadiusMeters
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000L),
+            GpxPrivacyRedactor.DEFAULT_RADIUS_METERS
+        )
 
     // UI Dialog & Snack State
     private val _messageChannel = Channel<String>(Channel.BUFFERED)
@@ -321,6 +332,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setThermalEcoMode(enabled) }
     }
 
+    fun setGpxPrivacyZoneEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setGpxPrivacyZoneEnabled(enabled) }
+    }
+
+    fun setGpxPrivacyRadiusMeters(meters: Int) {
+        viewModelScope.launch { settingsRepository.setGpxPrivacyRadiusMeters(meters) }
+    }
+
     // ============================================================
     // GPX & CSV Export
     // ============================================================
@@ -333,13 +352,15 @@ class SettingsViewModel @Inject constructor(
                     .filter { it.status != RideStatus.ACTIVE }
                 val stream = ctx.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Could not open destination file for writing.")
+                val privacyRadius = settingsRepository.activeGpxPrivacyRadiusMeters()
                 stream.use { out ->
                     GpxExporter.exportRidesPaged(
                         rides = rides,
                         pointsProvider = { rideId, offset, limit ->
                             ridePointDao.getPointsForRidePaged(rideId, limit, offset)
                         },
-                        outputStream = out
+                        outputStream = out,
+                        privacyRadiusMeters = privacyRadius
                     )
                 }
                 _messageChannel.send("Exported ${rides.size} rides to GPX successfully.")
@@ -376,13 +397,15 @@ class SettingsViewModel @Inject constructor(
                 val exportDir = File(ctx.cacheDir, "exports").apply { mkdirs() }
                 val exportFile = File(exportDir, "motolog_all_rides.gpx")
 
+                val privacyRadius = settingsRepository.activeGpxPrivacyRadiusMeters()
                 FileOutputStream(exportFile).use { stream ->
                     GpxExporter.exportRidesPaged(
                         rides = rides,
                         pointsProvider = { rideId, offset, limit ->
                             ridePointDao.getPointsForRidePaged(rideId, limit, offset)
                         },
-                        outputStream = stream
+                        outputStream = stream,
+                        privacyRadiusMeters = privacyRadius
                     )
                 }
 

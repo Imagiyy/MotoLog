@@ -344,7 +344,6 @@ class LiveViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
         locationResolutionJob?.cancel()
         activeRidePointsJob?.cancel()
     }
@@ -523,12 +522,14 @@ class LiveViewModel @Inject constructor(
         viewModelScope.launch(ioDispatcher) {
             try {
                 val ride = dao.getRideById(rideId) ?: return@launch
+                val privacyRadiusMeters = settingsRepository.activeGpxPrivacyRadiusMeters()
                 RideShareHelper.buildAndLaunchGpxShareIntent(
                     context = context,
                     ride = ride,
                     ridePointDao = ridePointDao,
                     fallbackPointsProvider = { emptyList() },
-                    useMetricUnits = useMetricUnits.value
+                    useMetricUnits = useMetricUnits.value,
+                    privacyRadiusMeters = privacyRadiusMeters
                 )
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
