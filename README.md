@@ -5,7 +5,7 @@ Offline-first **Kotlin Multiplatform (KMP)** motorcycle telemetry, GPS ride trac
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20Shared-3DDC84?style=for-the-badge&logo=android&logoColor=white)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin%20Multiplatform-2.4.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](shared)
 [![UI](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2B%20MapLibre-2563eb?style=for-the-badge)](#architecture--modules)
-[![Releases](https://img.shields.io/badge/Public%20APKs-MotoLog--Android-15803d?style=for-the-badge)](https://github.com/Imagiyy/MotoLog-Android/releases)
+[![Release](https://img.shields.io/badge/Release-v2.1.0-15803d?style=for-the-badge)](https://github.com/Imagiyy/MotoLog/releases/tag/v2.1.0)
 
 ![MotoLog Telemetry & KMP Architecture](docs/architecture.png)
 
@@ -63,7 +63,7 @@ MotoLog/
 
 ## 📄 License & Contact
 
-Maintained privately by **[@Imagiyy](https://github.com/Imagiyy)** — **All Rights Reserved © 2026**.  
-Public release APKs are published at [**Imagiyy/MotoLog-Android**](https://github.com/Imagiyy/MotoLog-Android).
+Maintained by **[@Imagiyy](https://github.com/Imagiyy)** — **All Rights Reserved © 2026**.  
+Pre-built Android APKs are published in [GitHub Releases](https://github.com/Imagiyy/MotoLog/releases).
 
 - **Direct Contact:** [zuwiabrar@gmail.com](mailto:zuwiabrar@gmail.com)
