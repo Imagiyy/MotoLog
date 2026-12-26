@@ -21,6 +21,7 @@ class FuelMileageCalculatorTest {
                 isFullTank = true
             )
         }
+        // Full-to-full: 99,999 km over 99,999 fills of 10 L after the first one.
 
         val stats = FuelMileageCalculator.calculate(
             entries = entries,
@@ -30,6 +31,7 @@ class FuelMileageCalculatorTest {
         assertEquals(1_000_000.0, stats.totalLitres, 0.001)
         assertEquals(10_000_000.0, stats.totalCost, 0.001)
         assertTrue(stats.averageMileageKml!!.isFinite())
+        assertEquals(0.1, stats.averageMileageKml!!, 1e-9)
         assertTrue(stats.intervals.size == 99_999)
     }
 
@@ -158,7 +160,10 @@ class FuelMileageCalculatorTest {
     }
 
     @Test
-    fun singleEntryWithCurrentOdometerComputesDirectMileage() {
+    fun singleEntryWithCurrentOdometerMeasuresFromThatFill() {
+        // Previously this asserted 400 km / 10 L = 40 km/l, i.e. it counted the 300 km ridden
+        // before the first log against the 10 L logged at 300 km. Only the 100 km ridden since
+        // the fill can have used that fuel, so the estimate is 100 km / 10 L.
         val log = FuelFill(
             id = 1,
             timestampEpochMs = 1_000L,
@@ -167,42 +172,71 @@ class FuelMileageCalculatorTest {
             totalCost = 1000.0,
             isFullTank = true
         )
-        // Bike has 400 km on the dash odometer, and 10 L of fuel logged
         val stats = FuelMileageCalculator.calculate(listOf(log), currentOdometerKm = 400.0)
         assertEquals(10.0, stats.totalLitres, 0.001)
         assertEquals(1000.0, stats.totalCost, 0.001)
-        assertEquals(400.0, stats.totalRecordedDistanceKm, 0.001)
-        assertNotNull(stats.averageMileageKml)
-        assertEquals(40.0, stats.averageMileageKml!!, 0.001) // 400 km / 10 L = 40 km/l
-        val kmPerCost = stats.averageKmPerCost
-        assertNotNull(kmPerCost)
-        assertEquals(400.0 / 1000.0, kmPerCost, 0.001) // 400 / 1000 = 0.4 km/currency
-        assertEquals(1000.0 / 400.0, stats.averageCostPerKm!!, 0.001) // 1000 / 400 = 2.5 currency/km
+        assertEquals(100.0, stats.totalRecordedDistanceKm, 0.001)
+        assertEquals(10.0, stats.averageMileageKml!!, 0.001)
+        assertEquals(100.0 / 1000.0, stats.averageKmPerCost!!, 0.001)
+        assertEquals(1000.0 / 100.0, stats.averageCostPerKm!!, 0.001)
         assertNull(stats.latestMileageKml) // only 1 log, so no interval between logs
     }
 
     @Test
-    fun multipleEntriesWithCurrentOdometerIncludesUnloggedRideCalibration() {
-        // Fill 1: odo 1000 km, 10 L, 500 cost
+    fun bikeAddedAtHighOdometerWithOneFillDoesNotReportAbsurdMileage() {
+        // Review finding: bike added at 12,000 km, one 10 L fill at 12,000 km showed 1,200 km/l.
+        val log = FuelFill(id = 1, timestampEpochMs = 1L, odometerKm = 12_000.0, litres = 10.0, totalCost = 900.0, isFullTank = true)
+        val stats = FuelMileageCalculator.calculate(listOf(log), currentOdometerKm = 12_000.0)
+        assertNull(stats.averageMileageKml)
+        assertEquals(0.0, stats.totalRecordedDistanceKm, 0.001)
+
+        // After riding 250 km on that fill the estimate is 25 km/l, not 1,225 km/l.
+        val later = FuelMileageCalculator.calculate(listOf(log), currentOdometerKm = 12_250.0)
+        assertEquals(25.0, later.averageMileageKml!!, 0.001)
+    }
+
+    @Test
+    fun twoFullTanksUseFullToFullMethodEvenWithCurrentOdometer() {
+        // Previously asserted 1500 km / 20 L = 75 km/l: distance from 0 km and the opening fill's
+        // litres both counted. Full-to-full: 300 km between the full fills on the 10 L added at
+        // the second one = 30 km/l. The 200 km ridden after the last fill has no logged fuel yet.
         val f1 = FuelFill(id = 1, timestampEpochMs = 1000L, odometerKm = 1000.0, litres = 10.0, totalCost = 500.0, isFullTank = true)
-        // Fill 2: odo 1300 km, 10 L, 500 cost
         val f2 = FuelFill(id = 2, timestampEpochMs = 2000L, odometerKm = 1300.0, litres = 10.0, totalCost = 500.0, isFullTank = true)
-        // Rider then went for a ride without logging and calibrated dash to 1500 km
         val stats = FuelMileageCalculator.calculate(listOf(f1, f2), currentOdometerKm = 1500.0)
 
-        // Total distance = 1500 km, Total fuel = 20 L, Total cost = 1000
         assertEquals(20.0, stats.totalLitres, 0.001)
         assertEquals(1000.0, stats.totalCost, 0.001)
-        assertEquals(1500.0, stats.totalRecordedDistanceKm, 0.001)
-        assertNotNull(stats.averageMileageKml)
-        assertEquals(75.0, stats.averageMileageKml!!, 0.001) // 1500 km / 20 L = 75 km/l
-        val kmPerCost2 = stats.averageKmPerCost
-        assertNotNull(kmPerCost2)
-        assertEquals(1500.0 / 1000.0, kmPerCost2, 0.001) // 1.5 km/currency
-        assertEquals(1000.0 / 1500.0, stats.averageCostPerKm!!, 0.001)
+        assertEquals(500.0, stats.totalRecordedDistanceKm, 0.001) // 1500 - first fill at 1000
+        assertEquals(30.0, stats.averageMileageKml!!, 0.001)
+        assertEquals(300.0 / 500.0, stats.averageKmPerCost!!, 0.001)
+        assertEquals(500.0 / 300.0, stats.averageCostPerKm!!, 0.001)
+        assertEquals(30.0, stats.latestMileageKml!!, 0.001)
+    }
 
-        // Latest interval is still the most recent fill-to-fill interval
-        assertEquals(30.0, stats.latestMileageKml!!, 0.001) // (1300 - 1000) / 10 L = 30 km/l
+    @Test
+    fun fullToFullIncludesPartialFillsInBetweenAndIgnoresTrailingPartials() {
+        val fills = listOf(
+            FuelFill(id = 1, timestampEpochMs = 1L, odometerKm = 5_000.0, litres = 12.0, totalCost = 1200.0, isFullTank = true),
+            FuelFill(id = 2, timestampEpochMs = 2L, odometerKm = 5_150.0, litres = 3.0, totalCost = 300.0, isFullTank = false),
+            FuelFill(id = 3, timestampEpochMs = 3L, odometerKm = 5_400.0, litres = 7.0, totalCost = 700.0, isFullTank = true),
+            FuelFill(id = 4, timestampEpochMs = 4L, odometerKm = 5_500.0, litres = 2.0, totalCost = 200.0, isFullTank = false)
+        )
+        val stats = FuelMileageCalculator.calculate(fills, currentOdometerKm = 5_600.0)
+        // 400 km between full fills / (3 + 7) L = 40 km/l
+        assertEquals(40.0, stats.averageMileageKml!!, 0.001)
+        assertEquals(400.0 / 1000.0, stats.averageKmPerCost!!, 0.001)
+
+        val withoutOdo = FuelMileageCalculator.calculate(fills)
+        assertEquals(40.0, withoutOdo.averageMileageKml!!, 0.001)
+    }
+
+    @Test
+    fun partialFillsWithCurrentOdometerMeasureFromFirstFillNotZero() {
+        val f1 = FuelFill(id = 1, timestampEpochMs = 1L, odometerKm = 5_000.0, litres = 10.0, totalCost = 1000.0, isFullTank = false)
+        val f2 = FuelFill(id = 2, timestampEpochMs = 2L, odometerKm = 5_350.0, litres = 10.0, totalCost = 1050.0, isFullTank = false)
+        val stats = FuelMileageCalculator.calculate(listOf(f1, f2), currentOdometerKm = 5_350.0)
+        assertEquals(350.0, stats.totalRecordedDistanceKm, 0.001)
+        assertEquals(350.0 / 20.0, stats.averageMileageKml!!, 0.001)
     }
 
     @Test

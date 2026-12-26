@@ -13,6 +13,7 @@ import com.abrar.motolog.R
 import com.abrar.motolog.data.local.dao.BikeDao
 import com.abrar.motolog.data.local.dao.MaintenanceDao
 import com.abrar.motolog.data.local.dao.RideDao
+import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.domain.engine.evaluate
 import com.abrar.motolog.domain.engine.shouldNotify
 import com.abrar.motolog.shared.domain.TrackingConstants
@@ -22,6 +23,7 @@ import com.abrar.motolog.shared.domain.model.MaintenanceStatus
 import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,7 +33,8 @@ class MaintenanceNotificationManager @Inject constructor(
     private val bikeDao: BikeDao,
     private val rideDao: RideDao,
     private val maintenanceDao: MaintenanceDao,
-    private val trackingRepository: TrackingRepository
+    private val trackingRepository: TrackingRepository,
+    private val settingsRepository: SettingsRepository
 ) {
 
     init {
@@ -77,6 +80,7 @@ class MaintenanceNotificationManager @Inject constructor(
         }
 
         val nowEpochMs = System.currentTimeMillis()
+        val isMetric = settingsRepository.useMetricUnits.first()
         val antiSpamDurationMs = 7L * 24 * 60 * 60 * 1000 // 7 days
 
         for (bike in bikes) {
@@ -92,7 +96,8 @@ class MaintenanceNotificationManager @Inject constructor(
                 val eval = MaintenanceCalculator.evaluate(
                     item = item,
                     currentOdometerKm = currentOdoKm,
-                    currentEpochMs = nowEpochMs
+                    currentEpochMs = nowEpochMs,
+                    isMetric = isMetric
                 )
 
                 if (eval.status == MaintenanceStatus.OVERDUE || eval.status == MaintenanceStatus.DUE_SOON) {

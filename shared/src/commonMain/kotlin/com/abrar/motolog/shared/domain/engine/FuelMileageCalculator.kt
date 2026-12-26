@@ -9,7 +9,9 @@ import com.abrar.motolog.shared.domain.model.FuelMileageStats
  * Free of Android framework dependencies.
  *
  * Calculates distance/litre and distance/cost (e.g. distance/rupees) across consecutive
- * fuel fills directly without requiring full tanks.
+ * fuel fills. Per-interval figures do not require full tanks. The average uses the
+ * full-tank to full-tank method when at least two full fills exist; otherwise it estimates
+ * from the distance since tracking began (reset baseline or first logged fill).
  */
 object FuelMileageCalculator {
 
@@ -78,13 +80,18 @@ object FuelMileageCalculator {
         val totalIntervalCost = intervals.sumOf { it.cost }
 
         val totalDistanceKm: Double
-        val averageKmPerLitre: Double?
-        val averageKmPerCost: Double?
-        val averageCostPerKm: Double?
+        var averageKmPerLitre: Double?
+        var averageKmPerCost: Double?
+        var averageCostPerKm: Double?
 
         if (currentOdometerKm != null) {
-            val baseOdo = startOdometerKm ?: 0.0
-            val effectiveDistance = (maxOf(currentOdometerKm, sorted.lastOrNull()?.odometerKm ?: 0.0) - baseOdo).coerceAtLeast(0.0)
+            // Distance is measured from where fuel tracking actually starts: the mileage-reset
+            // baseline when one exists, otherwise the first logged fill. Measuring from 0 km
+            // (the old behaviour) charged every kilometre ridden before the first log against
+            // the logged litres, e.g. a bike added at 12,000 km with one 10 L fill showed 1,200 km/l.
+            val firstFillOdo = sorted.first().odometerKm
+            val baseOdo = startOdometerKm?.let { minOf(it, firstFillOdo) } ?: firstFillOdo
+            val effectiveDistance = (maxOf(currentOdometerKm, sorted.last().odometerKm) - baseOdo).coerceAtLeast(0.0)
             totalDistanceKm = effectiveDistance
             // Round totalLitres to 1 decimal place to match displayed fuel volume (e.g. 2.77 -> 2.8)
             val displayLitres = kotlin.math.round(totalLitres * 10.0) / 10.0
@@ -117,6 +124,15 @@ object FuelMileageCalculator {
             } else null
         }
 
+        // Full-tank to full-tank: when at least two fills topped the tank up, the fuel burnt
+        // between the first and last full fill is exactly the litres added after the first one,
+        // so this is the most accurate average and takes precedence over the estimates above.
+        fullTankAverage(sorted)?.let { full ->
+            averageKmPerLitre = full.distanceKm / full.litres
+            averageKmPerCost = if (full.cost > 0.0) full.distanceKm / full.cost else null
+            averageCostPerKm = if (full.cost > 0.0) full.cost / full.distanceKm else null
+        }
+
         val latestKmPerLitre = intervals.lastOrNull()?.kmPerLitre
         val latestKmPerCost = intervals.lastOrNull()?.kmPerCost
 
@@ -131,5 +147,25 @@ object FuelMileageCalculator {
             totalCost = totalCost,
             totalRecordedDistanceKm = totalDistanceKm
         )
+    }
+
+    private class FullTankSpan(val distanceKm: Double, val litres: Double, val cost: Double)
+
+    /**
+     * Distance, litres and cost between the first and the last full-tank fill of [sorted]
+     * (odometer-ordered). Litres of the opening full fill are excluded because they fuel the
+     * distance after it; partial fills in between are included. Null with fewer than two full
+     * fills or no distance between them.
+     */
+    private fun fullTankAverage(sorted: List<FuelFill>): FullTankSpan? {
+        val firstFull = sorted.indexOfFirst { it.isFullTank }
+        val lastFull = sorted.indexOfLast { it.isFullTank }
+        if (firstFull < 0 || lastFull <= firstFull) return null
+        val distance = sorted[lastFull].odometerKm - sorted[firstFull].odometerKm
+        if (distance <= 0.0) return null
+        val span = sorted.subList(firstFull + 1, lastFull + 1)
+        val litres = span.sumOf { it.litres }
+        if (litres <= 0.0) return null
+        return FullTankSpan(distance, litres, span.sumOf { it.totalCost })
     }
 }

@@ -2,13 +2,13 @@ package com.abrar.motolog.ui.garage
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.abrar.motolog.data.local.dao.BikeDao
 import com.abrar.motolog.data.local.dao.MaintenanceDao
 import com.abrar.motolog.data.local.dao.RideDao
 import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.domain.engine.evaluate
 import com.abrar.motolog.shared.domain.engine.MaintenanceCalculator
 import com.abrar.motolog.shared.domain.engine.OdometerCalculator
+import com.abrar.motolog.domain.repository.BikeDataCounts
 import com.abrar.motolog.domain.repository.GarageRepository
 import com.abrar.motolog.domain.engine.calculate
 import com.abrar.motolog.shared.domain.model.FuelUnit
@@ -30,7 +30,6 @@ import javax.inject.Inject
 @OptIn(ExperimentalCoroutinesApi::class)
 class GarageViewModel @Inject constructor(
     private val garageRepository: GarageRepository,
-    private val bikeDao: BikeDao,
     private val rideDao: RideDao,
     private val maintenanceDao: MaintenanceDao,
     private val settingsRepository: com.abrar.motolog.data.settings.SettingsRepository
@@ -50,7 +49,7 @@ class GarageViewModel @Inject constructor(
     private data class DialogState(
         val isAddBikeDialogOpen: Boolean = false,
         val bikeToArchiveOrDelete: BikeEntity? = null,
-        val bikeHasRides: Boolean = false
+        val bikeDataCounts: BikeDataCounts? = null
     )
 
     private val _uiState = MutableStateFlow(GarageUiState())
@@ -108,12 +107,13 @@ class GarageViewModel @Inject constructor(
             combine(
                 garageDataFlow,
                 settingsFlow,
-                _dialogState
-            ) { (currentBikeId, rows), (useMetricUnits, fuelUnit, currencySymbol), dialogState ->
+                _dialogState,
+                garageRepository.archivedBikes
+            ) { (currentBikeId, rows), (useMetricUnits, fuelUnit, currencySymbol), dialogState, archivedBikes ->
                 val now = System.currentTimeMillis()
                 val bikeItems = rows.map { row ->
                     val evaluations = row.maintenanceItems.map { item ->
-                        MaintenanceCalculator.evaluate(item, row.currentOdometerKm, now)
+                        MaintenanceCalculator.evaluate(item, row.currentOdometerKm, now, isMetric = useMetricUnits)
                     }
                     BikeListItem(
                         bike = row.bike,
@@ -132,7 +132,8 @@ class GarageViewModel @Inject constructor(
                     currentBikeId = currentBikeId,
                     isAddBikeDialogOpen = dialogState.isAddBikeDialogOpen,
                     bikeToArchiveOrDelete = dialogState.bikeToArchiveOrDelete,
-                    bikeHasRides = dialogState.bikeHasRides,
+                    bikeDataCounts = dialogState.bikeDataCounts,
+                    archivedBikes = archivedBikes,
                     useMetricUnits = useMetricUnits,
                     fuelUnit = fuelUnit,
                     currencySymbol = currencySymbol
@@ -192,11 +193,11 @@ class GarageViewModel @Inject constructor(
 
     fun requestArchiveOrDelete(bike: BikeEntity) {
         viewModelScope.launch {
-            val rideCount = bikeDao.getRideCountForBike(bike.id)
+            val counts = garageRepository.getBikeDataCounts(bike.id)
             _dialogState.update {
                 it.copy(
                     bikeToArchiveOrDelete = bike,
-                    bikeHasRides = rideCount > 0
+                    bikeDataCounts = counts
                 )
             }
         }
@@ -204,7 +205,7 @@ class GarageViewModel @Inject constructor(
 
     fun dismissArchiveOrDeleteDialog() {
         _dialogState.update {
-            it.copy(bikeToArchiveOrDelete = null, bikeHasRides = false)
+            it.copy(bikeToArchiveOrDelete = null, bikeDataCounts = null)
         }
     }
 
@@ -213,6 +214,12 @@ class GarageViewModel @Inject constructor(
         viewModelScope.launch {
             garageRepository.archiveOrDeleteBike(bike.id)
             dismissArchiveOrDeleteDialog()
+        }
+    }
+
+    fun restoreBike(bikeId: Long) {
+        viewModelScope.launch {
+            garageRepository.restoreBike(bikeId)
         }
     }
 }

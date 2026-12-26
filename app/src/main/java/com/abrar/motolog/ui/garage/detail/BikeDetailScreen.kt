@@ -88,6 +88,10 @@ import com.abrar.motolog.ui.garage.MotorcycleCatalogSelector
 import com.abrar.motolog.ui.garage.RegistrationPlateBadge
 import com.abrar.motolog.ui.util.FormatUtils
 import com.abrar.motolog.shared.domain.engine.UnitConverter
+import com.abrar.motolog.shared.domain.engine.FuelVolumeUnits
+import com.abrar.motolog.shared.domain.engine.MaintenanceCalculator
+import com.abrar.motolog.shared.domain.model.FuelUnit
+import com.abrar.motolog.ui.garage.GarageInputs
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -315,6 +319,7 @@ fun BikeDetailScreen(
             defaultIsFullTank = uiState.defaultFuelFullTank,
             defaultSyncOdometer = uiState.defaultFuelSyncOdometer,
             useMetricUnits = uiState.useMetricUnits,
+            fuelUnit = uiState.fuelUnit,
             currencySymbol = uiState.currencySymbol,
             onDismiss = { viewModel.dismissAddFuelDialog() },
             onConfirm = { odo, litres, cost, full, notes, timestamp, syncOdo ->
@@ -346,6 +351,7 @@ fun BikeDetailScreen(
             defaultIsFullTank = uiState.defaultFuelFullTank,
             defaultSyncOdometer = uiState.defaultFuelSyncOdometer,
             useMetricUnits = uiState.useMetricUnits,
+            fuelUnit = uiState.fuelUnit,
             currencySymbol = uiState.currencySymbol,
             onDismiss = { viewModel.dismissEditFuelDialog() },
             onConfirm = { odo, litres, cost, full, notes, timestamp, syncOdo ->
@@ -368,7 +374,7 @@ fun BikeDetailScreen(
         AlertDialog(
             onDismissRequest = { viewModel.dismissDeleteFuelDialog() },
             title = { Text("Delete Fuel Entry") },
-            text = { Text("Are you sure you want to delete this fuel fill-up of ${log.litres} L?") },
+            text = { Text("Are you sure you want to delete this fuel fill-up of ${FuelVolumeUnits.format(log.litres, uiState.fuelUnit, decimals = 2)}?") },
             confirmButton = {
                 TextButton(onClick = { viewModel.confirmDeleteFuelLog() }) {
                     Text("Delete")
@@ -649,7 +655,7 @@ private fun MaintenanceItemCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = eval.summary,
+                text = MaintenanceCalculator.summaryFor(eval, useMetricUnits),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (status == MaintenanceStatus.OVERDUE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
             )
@@ -769,6 +775,7 @@ private fun FuelTabContent(
                 FuelLogCard(
                     log = log,
                     useMetricUnits = uiState.useMetricUnits,
+                    fuelUnit = uiState.fuelUnit,
                     currencySymbol = uiState.currencySymbol,
                     onEdit = { onEditLog(log) },
                     onDelete = { onDeleteLog(log) }
@@ -921,7 +928,7 @@ private fun FuelSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = String.format(Locale.US, "%.1f L", stats.totalLitres),
+                        text = FuelVolumeUnits.format(stats.totalLitres, fuelUnit),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -992,6 +999,7 @@ private fun FuelSummaryCard(
 private fun FuelLogCard(
     log: FuelLogEntity,
     useMetricUnits: Boolean,
+    fuelUnit: FuelUnit = FuelUnit.KM_PER_LITER,
     currencySymbol: String,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -1047,7 +1055,7 @@ private fun FuelLogCard(
             ) {
                 Column {
                     Text(
-                        text = "${String.format(Locale.US, "%.2f", log.litres)} L  •  Cost: $currencySymbol${String.format(Locale.US, "%.2f", log.totalCost)}",
+                        text = "${FuelVolumeUnits.format(log.litres, fuelUnit, decimals = 2)}  •  Cost: $currencySymbol${String.format(Locale.US, "%.2f", log.totalCost)}",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -1244,7 +1252,7 @@ private fun MileageCycleCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = String.format(Locale.US, "%.1f L", cycle.totalLitres),
+                        text = FuelVolumeUnits.format(cycle.totalLitres, fuelUnit),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1308,9 +1316,10 @@ private fun SetOdometerDialog(
     onConfirm: (Double) -> Unit
 ) {
     val displayOdo = UnitConverter.kmToUserDistance(currentOdoKm, useMetricUnits)
-    var textValue by rememberSaveable { mutableStateOf(String.format(Locale.US, "%.1f", displayOdo)) }
-    val newOdo = textValue.toDoubleOrNull()?.takeIf { it.isFinite() }
-    val isValid = newOdo != null && newOdo >= 0.0
+    val initialText = GarageInputs.formatDistanceField(currentOdoKm, useMetricUnits)
+    var textValue by rememberSaveable { mutableStateOf(initialText) }
+    val newOdoKm = GarageInputs.resolveDistanceKm(textValue, initialText, currentOdoKm, useMetricUnits)
+    val isValid = newOdoKm != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1341,9 +1350,8 @@ private fun SetOdometerDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (isValid) {
-                        val odoKm = UnitConverter.userDistanceToKm(newOdo, useMetricUnits)
-                        onConfirm(odoKm)
+                    if (newOdoKm != null) {
+                        onConfirm(newOdoKm)
                     }
                 },
                 enabled = isValid
@@ -1462,16 +1470,15 @@ private fun AddEditMaintenanceDialog(
     onConfirm: (name: String, intervalKm: Double?, intervalDays: Int?) -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf(item?.name.orEmpty()) }
-    var distText by rememberSaveable {
-        mutableStateOf(item?.intervalKm?.let {
-            val disp = UnitConverter.getIntervalForDisplay(it, useMetricUnits)
-            if (kotlin.math.abs(disp - kotlin.math.round(disp)) < 0.01) {
-                disp.toLong().toString()
-            } else {
-                String.format(Locale.US, "%.1f", disp)
-            }
-        }.orEmpty())
-    }
+    val initialDistText = item?.intervalKm?.let {
+        val disp = UnitConverter.getIntervalForDisplay(it, useMetricUnits)
+        if (kotlin.math.abs(disp - kotlin.math.round(disp)) < 0.01) {
+            disp.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.1f", disp)
+        }
+    }.orEmpty()
+    var distText by rememberSaveable { mutableStateOf(initialDistText) }
     var daysText by rememberSaveable { mutableStateOf(item?.intervalDays?.toString().orEmpty()) }
 
     val parsedDist = distText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
@@ -1537,7 +1544,14 @@ private fun AddEditMaintenanceDialog(
             TextButton(
                 onClick = {
                     if (isValid) {
-                        val intervalKm = parsedDist?.let { UnitConverter.userDistanceToKm(it, useMetricUnits) }
+                        // Keep the stored interval when the field was not edited, so e.g. a
+                        // 5,000 km interval shown as "3106.9" mi is not re-saved as 4,999.98 km.
+                        val originalKm = item?.intervalKm
+                        val intervalKm = if (originalKm != null && distText.trim() == initialDistText) {
+                            originalKm
+                        } else {
+                            parsedDist?.let { UnitConverter.userDistanceToKm(it, useMetricUnits) }
+                        }
                         onConfirm(name, intervalKm, parsedDays)
                     }
                 },
@@ -1560,10 +1574,10 @@ private fun MarkDoneDialog(
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
-    val displayOdo = UnitConverter.kmToUserDistance(currentOdometerKm, useMetricUnits)
-    var odoText by rememberSaveable { mutableStateOf(String.format(Locale.US, "%.1f", displayOdo)) }
-    val odo = odoText.toDoubleOrNull()?.takeIf { it.isFinite() }
-    val isValid = odo != null && odo >= 0.0
+    val initialOdoText = GarageInputs.formatDistanceField(currentOdometerKm, useMetricUnits)
+    var odoText by rememberSaveable { mutableStateOf(initialOdoText) }
+    val odoKm = GarageInputs.resolveDistanceKm(odoText, initialOdoText, currentOdometerKm, useMetricUnits)
+    val isValid = odoKm != null
     val distUnit = UnitConverter.distanceUnit(useMetricUnits)
 
     AlertDialog(
@@ -1585,8 +1599,7 @@ private fun MarkDoneDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (isValid) {
-                        val odoKm = UnitConverter.userDistanceToKm(odo, useMetricUnits)
+                    if (odoKm != null) {
                         onConfirm(odoKm)
                     }
                 },
@@ -1616,6 +1629,7 @@ private fun AddEditFuelLogDialog(
     defaultIsFullTank: Boolean = false,
     defaultSyncOdometer: Boolean = true,
     useMetricUnits: Boolean,
+    fuelUnit: FuelUnit = FuelUnit.KM_PER_LITER,
     currencySymbol: String,
     onDismiss: () -> Unit,
     onConfirm: (odometerKm: Double, litres: Double, totalCost: Double, isFullTank: Boolean, notes: String, timestamp: Long, syncOdometer: Boolean) -> Unit
@@ -1630,8 +1644,11 @@ private fun AddEditFuelLogDialog(
         (initialOdoKm - prevLogOdo).coerceAtLeast(0.0)
     } else 0.0
 
-    val initialDisplayOdo = UnitConverter.kmToUserDistance(initialOdoKm, useMetricUnits)
-    val initialDisplayTrip = UnitConverter.kmToUserDistance(initialTripKm, useMetricUnits)
+    // Remember the exact initial field text so an untouched field keeps the stored value
+    // instead of re-parsing a rounded "%.1f" mi/km string (see GarageInputs).
+    val initialOdoText = GarageInputs.formatDistanceField(initialOdoKm, useMetricUnits)
+    val initialTripText = GarageInputs.formatDistanceField(initialTripKm, useMetricUnits)
+    val initialVolumeText = log?.litres?.let { GarageInputs.formatVolumeField(it, fuelUnit) }.orEmpty()
 
     var inputMode by rememberSaveable {
         mutableStateOf(
@@ -1639,9 +1656,9 @@ private fun AddEditFuelLogDialog(
         )
     }
 
-    var odoText by rememberSaveable { mutableStateOf(String.format(Locale.US, "%.1f", initialDisplayOdo)) }
-    var tripText by rememberSaveable { mutableStateOf(String.format(Locale.US, "%.1f", initialDisplayTrip)) }
-    var litresText by rememberSaveable { mutableStateOf(log?.litres?.toString().orEmpty()) }
+    var odoText by rememberSaveable { mutableStateOf(initialOdoText) }
+    var tripText by rememberSaveable { mutableStateOf(initialTripText) }
+    var litresText by rememberSaveable { mutableStateOf(initialVolumeText) }
     var costText by rememberSaveable { mutableStateOf(log?.totalCost?.toString().orEmpty()) }
     var isFullTank by rememberSaveable(log?.id, defaultIsFullTank) {
         mutableStateOf(log?.isFullTank ?: defaultIsFullTank)
@@ -1651,18 +1668,18 @@ private fun AddEditFuelLogDialog(
     // Parse values
     val enteredOdoUser = odoText.toDoubleOrNull()?.takeIf { it.isFinite() }
     val enteredTripUser = tripText.toDoubleOrNull()?.takeIf { it.isFinite() }
-    val litres = litresText.toDoubleOrNull()?.takeIf { it.isFinite() }
+    val litres = GarageInputs.resolveVolumeLitres(litresText, initialVolumeText, log?.litres, fuelUnit)
     val cost = costText.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     val effectiveOdoKm: Double? = if (prevLogOdo != null && inputMode == FuelInputMode.TRIP_DISTANCE) {
-        if (enteredTripUser != null && enteredTripUser >= 0.0) {
+        if (tripText.trim() == initialTripText) {
+            initialOdoKm
+        } else if (enteredTripUser != null && enteredTripUser >= 0.0) {
             val tripKm = UnitConverter.userDistanceToKm(enteredTripUser, useMetricUnits)
             prevLogOdo + tripKm
         } else null
     } else {
-        if (enteredOdoUser != null && enteredOdoUser >= 0.0) {
-            UnitConverter.userDistanceToKm(enteredOdoUser, useMetricUnits)
-        } else null
+        GarageInputs.resolveDistanceKm(odoText, initialOdoText, initialOdoKm, useMetricUnits)
     }
 
     val isValid = effectiveOdoKm != null && effectiveOdoKm >= 0.0 && litres != null && litres > 0.0 && cost != null && cost >= 0.0
@@ -1699,7 +1716,7 @@ private fun AddEditFuelLogDialog(
                                     if (currentOdo != null) {
                                         val odoKm = UnitConverter.userDistanceToKm(currentOdo, useMetricUnits)
                                         val deltaKm = (odoKm - prevLogOdo).coerceAtLeast(0.0)
-                                        tripText = String.format(Locale.US, "%.1f", UnitConverter.kmToUserDistance(deltaKm, useMetricUnits))
+                                        tripText = GarageInputs.formatDistanceField(deltaKm, useMetricUnits)
                                     }
                                     inputMode = FuelInputMode.TRIP_DISTANCE
                                 }
@@ -1725,7 +1742,7 @@ private fun AddEditFuelLogDialog(
                                     if (trip != null) {
                                         val tripKm = UnitConverter.userDistanceToKm(trip, useMetricUnits)
                                         val newOdoKm = prevLogOdo + tripKm
-                                        odoText = String.format(Locale.US, "%.1f", UnitConverter.kmToUserDistance(newOdoKm, useMetricUnits))
+                                        odoText = GarageInputs.formatDistanceField(newOdoKm, useMetricUnits)
                                     }
                                     inputMode = FuelInputMode.ODOMETER
                                 }
@@ -1852,7 +1869,7 @@ private fun AddEditFuelLogDialog(
                 OutlinedTextField(
                     value = litresText,
                     onValueChange = { litresText = it },
-                    label = { Text("Volume (Litres)") },
+                    label = { Text("Volume (${FuelVolumeUnits.inputLabel(fuelUnit)})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

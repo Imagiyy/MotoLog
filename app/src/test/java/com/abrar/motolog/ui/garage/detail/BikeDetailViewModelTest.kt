@@ -378,6 +378,8 @@ class BikeDetailViewModelTest {
         }
 
         override suspend fun archiveOrDeleteBike(bikeId: Long): Boolean = true
+        override suspend fun getBikeDataCounts(bikeId: Long) = com.abrar.motolog.domain.repository.BikeDataCounts()
+        override suspend fun restoreBike(bikeId: Long) {}
 
         override fun observeMaintenanceItems(bikeId: Long): Flow<List<MaintenanceItemEntity>> = maintenanceFlow
         override fun observeMaintenanceEvaluations(bikeId: Long): Flow<List<MaintenanceEvaluation>> = maintenanceEvalsFlow

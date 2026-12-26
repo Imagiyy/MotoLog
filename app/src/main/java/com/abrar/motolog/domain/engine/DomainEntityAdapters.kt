@@ -41,13 +41,15 @@ fun MaintenanceCalculator.evaluate(
     currentOdometerKm: Double,
     currentEpochMs: Long,
     dueSoonKmThreshold: Double = TrackingConstants.DUE_SOON_KM_THRESHOLD,
-    dueSoonDaysThreshold: Int = TrackingConstants.DUE_SOON_DAYS_THRESHOLD
+    dueSoonDaysThreshold: Int = TrackingConstants.DUE_SOON_DAYS_THRESHOLD,
+    isMetric: Boolean = true
 ): MaintenanceEvaluation = evaluate(
     item = item.toDomain(),
     currentOdometerKm = currentOdometerKm,
     currentEpochMs = currentEpochMs,
     dueSoonKmThreshold = dueSoonKmThreshold,
-    dueSoonDaysThreshold = dueSoonDaysThreshold
+    dueSoonDaysThreshold = dueSoonDaysThreshold,
+    isMetric = isMetric
 )
 
 fun MaintenanceCalculator.shouldNotify(

@@ -1,6 +1,7 @@
 package com.abrar.motolog.ui.garage
 
 import com.abrar.motolog.data.local.entity.BikeEntity
+import com.abrar.motolog.domain.repository.BikeDataCounts
 import com.abrar.motolog.shared.domain.model.FuelMileageStats
 import com.abrar.motolog.shared.domain.model.FuelUnit
 import com.abrar.motolog.shared.domain.model.MaintenanceEvaluation
@@ -25,8 +26,17 @@ data class GarageUiState(
     val currentBikeId: Long? = null,
     val isAddBikeDialogOpen: Boolean = false,
     val bikeToArchiveOrDelete: BikeEntity? = null,
-    val bikeHasRides: Boolean = false,
+    /** History attached to [bikeToArchiveOrDelete]; null while it is being counted. */
+    val bikeDataCounts: BikeDataCounts? = null,
+    val archivedBikes: List<BikeEntity> = emptyList(),
     val useMetricUnits: Boolean = true,
     val fuelUnit: FuelUnit = FuelUnit.KM_PER_LITER,
     val currencySymbol: String = "$"
 )
+
+/** The archive/delete dialog archives unless the bike is known to have no history at all. */
+val GarageUiState.bikeRequiresArchive: Boolean
+    get() = bikeDataCounts?.requiresArchive ?: true
+
+val GarageUiState.bikeHasRides: Boolean
+    get() = (bikeDataCounts?.rides ?: 0) > 0
