@@ -2,6 +2,9 @@ package com.abrar.motolog.data.repository
 
 import android.content.Context
 import android.content.Intent
+import android.app.ForegroundServiceStartNotAllowedException
+import android.os.Build
+import android.util.Log
 import androidx.room.withTransaction
 import androidx.core.content.ContextCompat
 import com.abrar.motolog.data.local.MotoLogDatabase
@@ -19,6 +22,7 @@ import com.abrar.motolog.shared.domain.model.RideStats
 import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
 import com.abrar.motolog.service.TrackingService
+import com.abrar.motolog.service.TrackingServiceStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,7 +43,8 @@ class TrackingRepositoryImpl @Inject constructor(
     private val ridePointDao: RidePointDao,
     private val database: MotoLogDatabase,
     private val maintenanceNotificationManager: javax.inject.Provider<com.abrar.motolog.service.MaintenanceNotificationManager>,
-    private val settingsRepository: SettingsRepository? = null
+    private val settingsRepository: SettingsRepository? = null,
+    private val serviceStatus: TrackingServiceStatus? = null
 ) : TrackingRepository {
 
     private val _sessionState = MutableStateFlow<TrackingSessionState>(TrackingSessionState.Idle)
@@ -49,7 +54,24 @@ class TrackingRepositoryImpl @Inject constructor(
         val intent = Intent(context, TrackingService::class.java).apply {
             action = TrackingService.ACTION_START
         }
-        ContextCompat.startForegroundService(context, intent)
+        try {
+            ContextCompat.startForegroundService(context, intent)
+        } catch (e: SecurityException) {
+            // Missing FOREGROUND_SERVICE_LOCATION prerequisites (e.g. location permission revoked).
+            Log.e(TAG, "Ride start refused", e)
+            serviceStatus?.reportError(
+                "Android refused to start ride recording. Check that MotoLog has precise location permission, then try again."
+            )
+        } catch (e: IllegalStateException) {
+            // API 31+: ForegroundServiceStartNotAllowedException (a subclass) when the app is not in the
+            // foreground; API 26-30: background start restrictions.
+            val notAllowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is ForegroundServiceStartNotAllowedException
+            Log.e(TAG, "Ride start refused (foreground start not allowed=$notAllowed)", e)
+            serviceStatus?.reportError(
+                "Android didn't allow ride recording to start in the background. Open MotoLog and tap Start again."
+            )
+        }
     }
 
     override fun pauseTracking() {
@@ -191,5 +213,9 @@ class TrackingRepositoryImpl @Inject constructor(
 
     override fun updateState(state: TrackingSessionState) {
         _sessionState.value = state
+    }
+
+    private companion object {
+        const val TAG = "TrackingRepository"
     }
 }

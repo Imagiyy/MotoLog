@@ -8,6 +8,8 @@
             that are not backed up, and they contain the routing API key.
         -->
         <exclude domain="file" path="datastore/" />
+        <!-- TrackingService's record of the ride it was recording (ride id + heartbeat): device-local only. -->
+        <exclude domain="sharedpref" path="motolog_tracking_session.xml" />
     </cloud-backup>
     <device-transfer>
         <!--
@@ -16,5 +18,7 @@
             Ride data and settings can be migrated explicitly via the in-app backup/restore flow.
         -->
         <include domain="sharedpref" path="." />
+        <!-- A ride id from the old phone would make the new install try to resume a ride it doesn't have. -->
+        <exclude domain="sharedpref" path="motolog_tracking_session.xml" />
     </device-transfer>
 </data-extraction-rules>

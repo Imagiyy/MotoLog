@@ -8,4 +8,6 @@
         ride recording. SettingsRepository also validates the id, as a second line of defence.
     -->
     <exclude domain="file" path="datastore/" />
+    <!-- TrackingService's record of the ride it was recording (ride id + heartbeat): device-local only. -->
+    <exclude domain="sharedpref" path="motolog_tracking_session.xml" />
 </full-backup-content>
