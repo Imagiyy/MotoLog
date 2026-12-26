@@ -995,3 +995,17 @@
 - Fixes landing > max(30 m, 2 x combined accuracy) beyond the Doppler-predicted distance are rejected as outliers (max 2 in a row).
 - Splits are computed by replaying stored points through `RideCalculator`, so they add up to the stored ride total. Recovery replays stored pause flags without re-running auto-pause. TrackingService stores the speed the engine used (`measuredSpeedKmh`) so replays match the live total exactly.
 
+
+## 2026-12-26 fix pass
+
+- **Layout**: live-map HUD rebuilt as `RetroLiveMapLayout`: opaque landscape side panel, portrait column with a scrolling bottom HUD, 56dp glove targets, no overlapping cards; location-problem banner placed inside the column / side panel / cockpit column.
+- **Distance**: gap chords credited under strict rules, Doppler-clamped segments and outlier rejection; 16 km replay error: noise-only +402 m -> -18 m, full scenario -46 m -> -21 m.
+- **Navigation**: banner shows the next real maneuver (no more "Arrive at destination" 40 km out), ETA from the provider time model plus smoothed speed, re-emissions no longer reset the route, time-based voice cues.
+- **Garage**: fuel economy measured from the reset baseline or first fill, bikes with history are archived instead of deleted, km/mi and L/gal honoured everywhere.
+- **Data**: restored bike id validated, ride detail streams every point, consistent backups (no ACTIVE rides, keyset point reads), history search/filter/sort in SQL, GPX segment gaps.
+- **Service**: START_STICKY resume of the recorded ride, ordered command queue, guarded `startForeground`, Battery Saver / location-off detection mid-ride, one shared TTS engine with counted audio focus, incremental single-owner route trail.
+- **Service wiring (LiveScreen)**: location settings check before Start (Play services resolution dialog, or "Open settings" / "Start anyway" for Battery Saver), OEM battery guide buttons with Xiaomi/HyperOS steps (re-checked on resume), "Continue ride" in the interrupted-ride prompt, service error dialog, nav guidance in the ride notification, polyline publishing paused while the map is hidden or the app is stopped.
+- **Service start**: `TrackingRepositoryImpl.startTracking()` catches `ForegroundServiceStartNotAllowedException` / `SecurityException` and reports them through the service-health error dialog.
+- **Backup**: `motolog_tracking_session` prefs excluded from cloud backup and device transfer (datastore exclusion kept).
+- **Docs**: Play Store data safety and privacy policy declare routing/geocoding location sharing; root `PRIVACY_POLICY.md` matches; in-app permission rationale no longer says location never leaves the device.
+- **Verified**: `:app:testDebugUnitTest` 284 tests (40 suites), `:shared:testAndroidHostTest` 207 tests (31 suites), 0 failures; `:app:lintDebug` 0 errors; `:app:compileDebugAndroidTestKotlin` and `:app:assembleDebug` pass. Not yet checked on a device (no device attached during this pass).

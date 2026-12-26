@@ -51,8 +51,8 @@ MotoLog/
 ```
 
 ### Verified Test Suite (`0 failures, 0 lint errors`)
-- **`:app:testDebugUnitTest`:** 191 tests (24 suites) — WCAG AAA theme contrasts, Room `v1–v10` migrations, GPX/CSV security, ZIP restore journaling, routing & ViewModels.
-- **`:shared:testAndroidHostTest`:** 156 tests (24 suites) — GPS filters, auto-pause, speed arc color blending, fuel economy, maintenance & route progress.
+- **`:app:testDebugUnitTest`:** 284 tests (40 suites) — WCAG AAA theme contrasts, Room `v1–v10` migrations, GPX/CSV security, ZIP restore journaling, routing & ViewModels.
+- **`:shared:testAndroidHostTest`:** 207 tests (31 suites) — GPS filters, auto-pause, speed arc color blending, fuel economy, maintenance & route progress.
 
 ### Privacy & Permissions
 - Requests **Location** and **Foreground Service (Location)** solely during active tracking plus **Notifications** for live controls. Never requests background location or collects analytics.
