@@ -3,6 +3,7 @@ package com.abrar.motolog.ui.live
 import androidx.compose.runtime.Immutable
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
+import com.abrar.motolog.service.LocationIssue
 
 /**
  * UI State for the Live tracking screen.
@@ -21,7 +22,9 @@ sealed interface LiveUiState {
      */
     @Immutable
     data class WaitingForGps(
-        val currentAccuracyMeters: Float? = null
+        val currentAccuracyMeters: Float? = null,
+        /** Location switched off / Battery Saver GPS mode, detected by the service. */
+        val locationIssue: LocationIssue = LocationIssue.NONE
     ) : LiveUiState
 
     /**
@@ -42,7 +45,9 @@ sealed interface LiveUiState {
         val routeCoordinates: List<Pair<Double, Double>> = emptyList(),
         val bikeName: String? = null,
         val altitudeMeters: Double? = null,
-        val bearingDegrees: Float? = null
+        val bearingDegrees: Float? = null,
+        /** Location switched off / Battery Saver GPS mode, detected by the service mid-ride. */
+        val locationIssue: LocationIssue = LocationIssue.NONE
     ) : LiveUiState {
 
         constructor(
