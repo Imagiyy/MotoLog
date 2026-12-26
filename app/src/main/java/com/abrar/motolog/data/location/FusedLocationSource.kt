@@ -20,9 +20,12 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.Priority
 import dagger.hilt.android.qualifiers.ApplicationContext
+import android.util.Log
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -104,7 +107,7 @@ class FusedLocationSource internal constructor(
                         }
                     }
                     if (tryAdvanceEmittedElapsed(elapsedMs)) {
-                        trySend(point)
+                        sendOrCount(point)
                     }
                 }
             }
@@ -132,7 +135,7 @@ class FusedLocationSource internal constructor(
                     if (tryAdvanceEmittedElapsed(elapsedMs)) {
                         lastBackupEmitElapsedMs.set(nowElapsed)
                         _isLocationAvailable.value = true
-                        trySend(point)
+                        sendOrCount(point)
                     }
                 }
             }
@@ -170,6 +173,22 @@ class FusedLocationSource internal constructor(
             if (activeGpsListener.compareAndSet(gpsBackupListener, null)) {
                 locationManager?.removeUpdates(gpsBackupListener)
             }
+        }
+    }
+        // Unlimited buffer: callbackFlow's default 64-slot buffer silently dropped fixes (trySend fails)
+        // whenever the collector was suspended for a while, and a run of dropped fixes becomes a >10 s gap.
+        // At 1 Hz the buffer only grows while the collector is stalled, so memory stays bounded in practice.
+        .buffer(Channel.UNLIMITED)
+
+    /** Count of fixes that could not be delivered to the collector (should stay 0). */
+    val droppedFixCount: Long get() = droppedFixes.get()
+    private val droppedFixes = AtomicLong(0L)
+
+    private fun kotlinx.coroutines.channels.ProducerScope<LocationPoint>.sendOrCount(point: LocationPoint) {
+        val result = trySend(point)
+        if (result.isFailure && !result.isClosed) {
+            val dropped = droppedFixes.incrementAndGet()
+            Log.w("FusedLocationSource", "Location fix dropped before reaching the tracker (total $dropped)")
         }
     }
 

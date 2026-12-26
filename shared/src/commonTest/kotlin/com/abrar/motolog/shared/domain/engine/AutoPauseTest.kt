@@ -212,8 +212,12 @@ class AutoPauseTest {
         assertTrue(p2 is PointFilterResult.Accepted, "Point after gap must be accepted as new anchor")
         val acceptedP2 = p2 as PointFilterResult.Accepted
         assertTrue(acceptedP2.isGap, "Must be marked as gap")
-        assertEquals(0.0, acceptedP2.distanceIncrementMeters, 0.001, "Distance across gap must be strictly 0.0")
+        // The straight-line 778 m between the two good fixes implies 62 km/h, consistent with the
+        // 54 km/h on both sides, so it is credited as a lower bound. No speed spike is reported.
+        assertEquals(778.4, acceptedP2.distanceIncrementMeters, 1.0)
+        assertEquals(54.0, acceptedP2.speedKmh, 0.5)
         assertEquals(1, calculator.stats.gapCount)
+        assertEquals(1, calculator.stats.bridgedGapCount)
 
         // Point 3: 1 second later at 15 m/s (~15m distance)
         val p3 = calculator.process(
@@ -222,9 +226,9 @@ class AutoPauseTest {
         assertTrue(p3 is PointFilterResult.Accepted)
         val acceptedP3 = p3 as PointFilterResult.Accepted
         assertFalse(acceptedP3.isGap)
-        // Must accumulate only the ~15m from point 2 to point 3, NOT the 800m across the tunnel!
+        // Point 3 adds only its own ~15 m segment
         assertEquals(15.0, acceptedP3.distanceIncrementMeters, 2.0)
-        assertEquals(15.0, calculator.stats.totalDistanceMeters, 2.0)
+        assertEquals(793.4, calculator.stats.totalDistanceMeters, 3.0)
     }
 
     // ============================================================
@@ -237,11 +241,13 @@ class AutoPauseTest {
         val stats = RideCalculator.processAll(points)
 
         assertEquals(1, stats.gapCount)
-        assertEquals(15_000.0, stats.totalDistanceMeters, 100.0)
+        // See RideCalculatorTest.tunnelGap_creditsOnlyStraightLineLowerBoundAcrossSignalBlackout:
+        // the true ride is 16,100 m; the old 15,000 m expectation encoded the lost tunnel.
+        assertEquals(16_100.0, stats.totalDistanceMeters, 50.0)
         assertEquals(644_000L, stats.elapsedTimeMs)
         assertTrue(
-            stats.movingTimeMs in 595_000L..605_000L,
-            "Moving time should be approx 600s, was ${stats.movingTimeMs}ms"
+            stats.movingTimeMs in 640_000L..646_000L,
+            "Moving time should be approx 644s, was ${stats.movingTimeMs}ms"
         )
     }
 

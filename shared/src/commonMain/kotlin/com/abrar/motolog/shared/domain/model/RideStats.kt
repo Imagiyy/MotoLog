@@ -16,7 +16,11 @@ data class RideStats(
     val avgOverallSpeedKmh: Double = 0.0,
     val gapCount: Int = 0,
     val acceptedPointCount: Int = 0,
-    val rejectedPointCount: Int = 0
+    val rejectedPointCount: Int = 0,
+    /** Number of signal gaps whose straight-line distance was credited (subset of [gapCount]). */
+    val bridgedGapCount: Int = 0,
+    /** Distance (meters) credited across bridged gaps; already included in [totalDistanceMeters]. */
+    val bridgedGapDistanceMeters: Double = 0.0
 ) {
     /**
      * Checks whether this ride has all zero or negligible values (no real riding recorded).

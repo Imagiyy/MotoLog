@@ -3,11 +3,6 @@ package com.abrar.motolog.shared.domain.engine
 import com.abrar.motolog.shared.domain.TrackingConstants
 import com.abrar.motolog.shared.domain.model.GpsPoint
 import com.abrar.motolog.shared.domain.model.RideSplit
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * Pure Kotlin calculator for distance-based splits (e.g., per-kilometre or per-mile).
@@ -19,10 +14,6 @@ import kotlin.math.sqrt
  * Free of Android framework dependencies, fully multiplatform.
  */
 object SplitCalculator {
-
-    private const val EARTH_RADIUS_METERS = 6_371_000.0
-
-    private fun toRadians(deg: Double): Double = deg / 180.0 * PI
 
     /**
      * Computes distance splits from a chronological sequence of [GpsPoint]s.
@@ -49,50 +40,24 @@ object SplitCalculator {
         var currentSplitDist = 0.0
         var currentSplitDurationMs = 0L
 
-        var lastValidPoint: GpsPoint? = null
+        // Per-segment distance and moving time come from the same engine that produced the stored
+        // ride total, so the splits add up to the distance shown in history and the summary.
+        // Stored isPaused/isGap flags are authoritative, so auto-pause is not re-evaluated here.
+        val calculator = RideCalculator(
+            minAccuracyMeters = minAccuracyMeters,
+            stationarySpeedThresholdKmh = stationarySpeedThresholdKmh,
+            gapThresholdMs = gapThresholdMs,
+            startConfirmationDistanceMeters = 0.0,
+            autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = false)
+        )
 
         for (point in points) {
-            if (!point.latitude.isFinite() || point.latitude !in -90.0..90.0 ||
-                !point.longitude.isFinite() || point.longitude !in -180.0..180.0 ||
-                !point.accuracyMeters.isFinite() || point.accuracyMeters < 0f ||
-                point.accuracyMeters > minAccuracyMeters
-            ) {
-                continue
-            }
+            val movingBefore = calculator.stats.movingTimeMs
+            val result = calculator.process(point)
+            if (result !is PointFilterResult.Accepted) continue
 
-            val last = lastValidPoint
-            if (last == null) {
-                lastValidPoint = point
-                continue
-            }
-
-            // 2. Monotonic timestamp check
-            val deltaMs = point.timestampEpochMs - last.timestampEpochMs
-            if (deltaMs <= 0L) {
-                continue
-            }
-
-            // 3. Gap check
-            val isGap = deltaMs > gapThresholdMs || point.isGap
-
-            // 4. Distance & pause check
-            val segmentDistance = if (isGap) 0.0 else haversineDistanceMeters(
-                last.latitude, last.longitude,
-                point.latitude, point.longitude
-            )
-
-            // Speed in km/h
-            val speedKmh = point.speedMps?.let { it * 3.6 } ?: if (!isGap && deltaMs > 0) {
-                (segmentDistance / (deltaMs / 1000.0)) * 3.6
-            } else 0.0
-
-            val isStationary = speedKmh < stationarySpeedThresholdKmh
-            val isPaused = point.isPaused || isStationary || isGap
-
-            var segDist = if (isPaused) 0.0 else segmentDistance
-            var segDuration = if (!isPaused && segDist > 0.0) deltaMs else 0L
-
-            lastValidPoint = point
+            var segDist = result.distanceIncrementMeters
+            var segDuration = calculator.stats.movingTimeMs - movingBefore
 
             // 5. Accumulate into splits with boundary interpolation
             while (segDist > 0.0 && currentSplitDist + segDist >= splitDistanceMeters) {
@@ -150,24 +115,5 @@ object SplitCalculator {
         }
 
         return splits
-    }
-
-    /**
-     * Great-circle distance between two coordinates using Haversine formula.
-     */
-    private fun haversineDistanceMeters(
-        lat1: Double, lon1: Double,
-        lat2: Double, lon2: Double
-    ): Double {
-        val dLat = toRadians(lat2 - lat1)
-        val dLon = toRadians(lon2 - lon1)
-        val rLat1 = toRadians(lat1)
-        val rLat2 = toRadians(lat2)
-
-        val a = (sin(dLat / 2) * sin(dLat / 2) +
-                cos(rLat1) * cos(rLat2) *
-                sin(dLon / 2) * sin(dLon / 2)).coerceIn(0.0, 1.0)
-        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
-        return EARTH_RADIUS_METERS * c
     }
 }

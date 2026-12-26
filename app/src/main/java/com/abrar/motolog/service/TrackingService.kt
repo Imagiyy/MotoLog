@@ -462,6 +462,7 @@ class TrackingService : Service() {
                         val ps = calculatorMutex.withLock { rideCalculator.autoPauseStateMachine.pauseState }
                         Triple(false, ps, 0.0)
                     }
+                    val measuredSpeedKmh = (filterResult as? PointFilterResult.Accepted)?.measuredSpeedKmh ?: speedKmh
 
                     // Evaluate speed alert
                     val alertFired = speedAlertEngine.evaluate(
@@ -476,10 +477,12 @@ class TrackingService : Service() {
 
                     // Buffer point for database write
                     val pointSpeedMps = locationPoint.speedMps
+                    // Persist the speed the engine actually used (not the paused-zeroed display speed) so a
+                    // replay of stored points for recovery and splits reproduces the live distance.
                     val speedMs = if (pointSpeedMps != null) {
                         pointSpeedMps.toDouble()
                     } else {
-                        speedKmh / 3.6
+                        measuredSpeedKmh / 3.6
                     }
 
                     // Determine best altitude: barometer > GPS
