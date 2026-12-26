@@ -271,4 +271,73 @@ class GpxImporterTest {
         assertEquals(3, result.tracks.single().points.size)
         assertEquals(1, result.warnings.count { it.contains("Total file limit") })
     }
+
+    @Test
+    fun multipleTrackSegments_markFirstPointOfEachLaterSegmentAsGap() {
+        val gpx = """
+            <gpx version="1.1" creator="MotoLog" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk><name>Segmented</name>
+                <trkseg>
+                  <trkpt lat="12.9700" lon="77.5900"><time>2024-01-01T10:00:00Z</time></trkpt>
+                  <trkpt lat="12.9701" lon="77.5901"><time>2024-01-01T10:00:01Z</time></trkpt>
+                </trkseg>
+                <trkseg>
+                  <trkpt lat="13.0700" lon="77.6900"><time>2024-01-01T10:20:00Z</time></trkpt>
+                  <trkpt lat="13.0701" lon="77.6901"><time>2024-01-01T10:20:01Z</time></trkpt>
+                </trkseg>
+                <trkseg>
+                  <trkpt lat="13.1700" lon="77.7900"><time>2024-01-01T10:40:00Z</time></trkpt>
+                </trkseg>
+              </trk>
+            </gpx>
+        """.trimIndent()
+
+        val result = GpxImporter.parse(ByteArrayInputStream(gpx.toByteArray()))
+        val points = result.tracks.single().points
+
+        assertEquals(listOf(false, false, true, false, true), points.map { it.isGap })
+
+        // Distance is not credited across the ~15 km jumps between segments.
+        val stats = com.abrar.motolog.shared.domain.engine.RideCalculator.processAll(points)
+        assertTrue("distance was ${stats.totalDistanceMeters}", stats.totalDistanceMeters < 100.0)
+    }
+
+    @Test
+    fun outOfOrderAndDuplicateTimestamps_areSortedAndDeduplicated() {
+        val gpx = """
+            <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk><name>Shuffled</name>
+                <trkseg>
+                  <trkpt lat="12.9702" lon="77.5902"><time>2024-01-01T10:00:02Z</time></trkpt>
+                  <trkpt lat="12.9700" lon="77.5900"><time>2024-01-01T10:00:00Z</time></trkpt>
+                  <trkpt lat="12.9701" lon="77.5901"><time>2024-01-01T10:00:01Z</time></trkpt>
+                  <trkpt lat="12.9799" lon="77.5999"><time>2024-01-01T10:00:01Z</time></trkpt>
+                </trkseg>
+              </trk>
+            </gpx>
+        """.trimIndent()
+
+        val result = GpxImporter.parse(ByteArrayInputStream(gpx.toByteArray()))
+        val points = result.tracks.single().points
+
+        val base = Instant.parse("2024-01-01T10:00:00Z").toEpochMilli()
+        assertEquals(listOf(base, base + 1_000L, base + 2_000L), points.map { it.timestampEpochMs })
+        // The first fix for the repeated timestamp is kept.
+        assertEquals(12.9701, points[1].latitude, 1e-9)
+        assertFalse(points.first().isGap)
+        assertTrue(result.warnings.any { it.contains("duplicate timestamps") })
+    }
+
+    @Test
+    fun normalizeByTime_keepsSegmentGapAttachedAfterSorting() {
+        fun p(t: Long, gap: Boolean = false) =
+            com.abrar.motolog.shared.domain.model.GpsPoint(timestampEpochMs = t, latitude = 1.0, longitude = 1.0, isGap = gap)
+        val normalized = GpxImporter.normalizeByTime(listOf(p(3_000, gap = true), p(1_000), p(2_000), p(4_000)))
+        assertEquals(listOf(1_000L, 2_000L, 3_000L, 4_000L), normalized.map { it.timestampEpochMs })
+        assertEquals(listOf(false, false, true, false), normalized.map { it.isGap })
+
+        // A gap point that sorts to the front cannot start with a gap.
+        val leading = GpxImporter.normalizeByTime(listOf(p(5_000), p(1_000, gap = true)))
+        assertFalse(leading.first().isGap)
+    }
 }

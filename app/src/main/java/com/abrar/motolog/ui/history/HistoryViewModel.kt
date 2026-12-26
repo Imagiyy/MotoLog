@@ -2,12 +2,11 @@ package com.abrar.motolog.ui.history
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.domain.repository.GarageRepository
+import com.abrar.motolog.domain.repository.RideHistoryQuery
 import com.abrar.motolog.domain.repository.RideRepository
 import com.abrar.motolog.data.settings.SettingsRepository
-import com.abrar.motolog.shared.domain.util.RideNameGenerator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +19,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -53,130 +55,77 @@ class HistoryViewModel @Inject constructor(
     val uiState: StateFlow<HistoryUiState> = _uiState.asStateFlow()
 
     private val pageLimitFlow = MutableStateFlow(PAGE_SIZE)
+    private val queryFlow = MutableStateFlow(RideHistoryQuery())
 
     init {
         garageRepository?.let { repo ->
             viewModelScope.launch {
                 repo.activeBikes.collect { bikes ->
-                    _uiState.update { current ->
-                        current.copy(
-                            bikes = bikes,
-                            filteredRides = computeFilteredRides(
-                                rides = current.rides,
-                                bikes = bikes,
-                                searchQuery = current.searchQuery,
-                                selectedBikeId = current.selectedBikeId,
-                                sortOption = current.sortOption
-                            )
-                        )
-                    }
+                    _uiState.update { it.copy(bikes = bikes) }
                 }
             }
         }
 
+        // Search, bike filter and sort run in the repository (SQL for Room), so they cover the
+        // whole history; paging only limits how many matching rides are loaded.
         viewModelScope.launch {
-            pageLimitFlow.flatMapLatest { limit ->
-                rideRepository.getFinishedRidesPage(offset = 0, limit = limit + 1)
-            }.collect { rows ->
-                val limit = pageLimitFlow.value
-                val hasMore = rows.size > limit
-                val visibleRides = if (hasMore) rows.take(limit) else rows
-                val pendingId = _recentlyDeletedRide.value?.id
-                val activeList = if (pendingId != null) visibleRides.filterNot { r -> r.id == pendingId } else visibleRides
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        rides = activeList,
-                        filteredRides = computeFilteredRides(
-                            rides = activeList,
-                            bikes = it.bikes,
-                            searchQuery = it.searchQuery,
-                            selectedBikeId = it.selectedBikeId,
-                            sortOption = it.sortOption
-                        ),
-                        canLoadMore = hasMore,
-                        isLoadingMore = false,
-                        recentlyDeletedRide = _recentlyDeletedRide.value
-                    )
+            val pages = combine(queryFlow, pageLimitFlow) { query, limit -> query to limit }
+                .flatMapLatest { (query, limit) ->
+                    rideRepository.getFinishedRidesFiltered(query, offset = 0, limit = limit + 1)
+                        .map { rows -> Triple(query, limit, rows) }
                 }
-            }
+            combine(pages, rideRepository.hasFinishedRides()) { page, hasAny -> page to hasAny }
+                .collect { (page, hasAny) ->
+                    val (query, limit, rows) = page
+                    val hasMore = rows.size > limit
+                    val visibleRides = if (hasMore) rows.take(limit) else rows
+                    val pendingId = _recentlyDeletedRide.value?.id
+                    val activeList = if (pendingId != null) visibleRides.filterNot { r -> r.id == pendingId } else visibleRides
+                    _uiState.update {
+                        // Ignore a page for a query the user has already changed.
+                        if (query != currentQuery(it)) return@update it
+                        it.copy(
+                            isLoading = false,
+                            rides = activeList,
+                            filteredRides = activeList,
+                            hasAnyRides = hasAny,
+                            canLoadMore = hasMore,
+                            isLoadingMore = false,
+                            recentlyDeletedRide = _recentlyDeletedRide.value
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun currentQuery(state: HistoryUiState) = RideHistoryQuery(
+        searchQuery = state.searchQuery,
+        bikeId = state.selectedBikeId,
+        sort = state.sortOption.sort
+    )
+
+    private fun applyQuery(transform: (HistoryUiState) -> HistoryUiState) {
+        val updated = _uiState.updateAndGet(transform)
+        val query = currentQuery(updated)
+        if (query != queryFlow.value) {
+            // A new query starts again from the first page.
+            pageLimitFlow.value = PAGE_SIZE
+            queryFlow.value = query
         }
     }
 
     fun onSearchQueryChanged(query: String) {
-        _uiState.update { current ->
-            current.copy(
-                searchQuery = query,
-                filteredRides = computeFilteredRides(
-                    rides = current.rides,
-                    bikes = current.bikes,
-                    searchQuery = query,
-                    selectedBikeId = current.selectedBikeId,
-                    sortOption = current.sortOption
-                )
-            )
-        }
+        applyQuery { it.copy(searchQuery = query) }
     }
 
     fun onSelectBikeFilter(bikeId: Long?) {
-        _uiState.update { current ->
-            val nextBikeId = if (current.selectedBikeId == bikeId) null else bikeId
-            current.copy(
-                selectedBikeId = nextBikeId,
-                filteredRides = computeFilteredRides(
-                    rides = current.rides,
-                    bikes = current.bikes,
-                    searchQuery = current.searchQuery,
-                    selectedBikeId = nextBikeId,
-                    sortOption = current.sortOption
-                )
-            )
+        applyQuery { current ->
+            current.copy(selectedBikeId = if (current.selectedBikeId == bikeId) null else bikeId)
         }
     }
 
     fun onSelectSortOption(sortOption: HistorySortOption) {
-        _uiState.update { current ->
-            current.copy(
-                sortOption = sortOption,
-                filteredRides = computeFilteredRides(
-                    rides = current.rides,
-                    bikes = current.bikes,
-                    searchQuery = current.searchQuery,
-                    selectedBikeId = current.selectedBikeId,
-                    sortOption = sortOption
-                )
-            )
-        }
-    }
-
-    private fun computeFilteredRides(
-        rides: List<RideEntity>,
-        bikes: List<BikeEntity>,
-        searchQuery: String,
-        selectedBikeId: Long?,
-        sortOption: HistorySortOption
-    ): List<RideEntity> {
-        val bikeNamesById = bikes.associate { it.id to it.name }
-        val normalizedQuery = searchQuery.trim().lowercase()
-
-        val filtered = rides.filter { ride ->
-            val matchesBike = selectedBikeId == null || ride.bikeId == selectedBikeId
-            if (!matchesBike) return@filter false
-            if (normalizedQuery.isEmpty()) return@filter true
-
-            val rideTitle = ride.name.ifBlank {
-                RideNameGenerator.defaultNameForTimestamp(ride.startTime)
-            }.lowercase()
-            val bikeName = ride.bikeId?.let { bikeNamesById[it]?.lowercase() }.orEmpty()
-            rideTitle.contains(normalizedQuery) || bikeName.contains(normalizedQuery)
-        }
-
-        return when (sortOption) {
-            HistorySortOption.RECENT -> filtered.sortedByDescending { it.startTime }
-            HistorySortOption.LONGEST -> filtered.sortedByDescending { it.distanceMeters }
-            HistorySortOption.FASTEST -> filtered.sortedByDescending { it.maxSpeedMs }
-            HistorySortOption.DURATION -> filtered.sortedByDescending { it.movingTimeMs }
-        }
+        applyQuery { it.copy(sortOption = sortOption) }
     }
 
     fun loadMore() {
@@ -203,13 +152,7 @@ class HistoryViewModel @Inject constructor(
             it.copy(
                 recentlyDeletedRide = ride,
                 rides = updated,
-                filteredRides = computeFilteredRides(
-                    rides = updated,
-                    bikes = it.bikes,
-                    searchQuery = it.searchQuery,
-                    selectedBikeId = it.selectedBikeId,
-                    sortOption = it.sortOption
-                )
+                filteredRides = updated
             )
         }
         viewModelScope.launch {
@@ -231,17 +174,18 @@ class HistoryViewModel @Inject constructor(
         pendingDeleteJob?.cancel()
         _recentlyDeletedRide.value = null
         _uiState.update { state ->
-            val restored = (state.rides + rideToRestore).sortedByDescending { it.startTime }
+            val query = currentQuery(state)
+            val bikeNames = state.bikes.associate { it.id to it.name }
+            // Optimistic restore; the repository flow re-emits the authoritative page.
+            val restored = if (query.matches(rideToRestore, bikeNames) && state.rides.none { it.id == rideToRestore.id }) {
+                (state.rides + rideToRestore).sortedWith(query.comparator)
+            } else {
+                state.rides
+            }
             state.copy(
                 recentlyDeletedRide = null,
                 rides = restored,
-                filteredRides = computeFilteredRides(
-                    rides = restored,
-                    bikes = state.bikes,
-                    searchQuery = state.searchQuery,
-                    selectedBikeId = state.selectedBikeId,
-                    sortOption = state.sortOption
-                )
+                filteredRides = restored
             )
         }
         viewModelScope.launch {

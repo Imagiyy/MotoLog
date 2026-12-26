@@ -139,7 +139,12 @@ object GpxExporter {
         writer.flush()
     }
 
-    private suspend fun findPagedKeptBounds(
+    /**
+     * Index range (over points with finite coordinates, in provider order) that survives the
+     * privacy-zone trim, or null when every point falls inside the zone. Shared with CSV export
+     * so both formats redact the same points.
+     */
+    internal suspend fun findPagedKeptBounds(
         rideId: Long,
         pointsProvider: suspend (rideId: Long, offset: Int, limit: Int) -> List<RidePointEntity>,
         pageSize: Int,

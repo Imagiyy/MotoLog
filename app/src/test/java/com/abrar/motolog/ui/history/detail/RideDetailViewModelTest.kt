@@ -25,10 +25,22 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.abrar.motolog.data.local.dao.RidePointDao
+import com.abrar.motolog.data.local.entity.RidePointEntity
+import com.abrar.motolog.data.map.MapLibreMapProvider
+import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
+import com.abrar.motolog.data.settings.SettingsRepository
+import kotlinx.coroutines.test.TestScope
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RideDetailViewModelTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var fakeRepository: FakeRideRepository
@@ -193,6 +205,102 @@ class RideDetailViewModelTest {
 
         assertNull(viewModel.uiState.value.ride?.bikeId)
         assertNull(viewModel.uiState.value.assignedBike)
+    }
+
+    @Test
+    fun longRide_splitsAndMapCoverWholeRideBeyondDisplayCap() = runTest(testDispatcher) {
+        val ride = RideEntity(id = 77L, startTime = 1_000L, status = RideStatus.COMPLETED)
+        fakeRepository.seedRides(listOf(ride))
+        fakeRideDao.rides[77L] = ride
+        val pointDao = FakeRidePointDao()
+        // 30,000 points at 1 s / 20 m: 600 km, well past the 20,000-point display cap.
+        pointDao.points += (0 until 30_000).map { i ->
+            RidePointEntity(
+                id = i + 1L,
+                rideId = 77L,
+                timestamp = 1_000L + i * 1_000L,
+                latitude = 12.0 + i * (20.0 / 111_320.0),
+                longitude = 77.0,
+                speedMs = 20.0,
+                accuracyMeters = 5f
+            )
+        }
+
+        val viewModel = viewModelWith(rideId = 77L, pointDao = pointDao)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isSplitsLoading)
+        val totalKm = state.splits.sumOf { it.distanceMeters } / 1000.0
+        assertEquals(599.98, totalKm, 2.0)
+
+        viewModel.setSplitInterval(SplitInterval.SPLIT_100KM)
+        assertEquals(6, viewModel.uiState.value.splits.size)
+        assertNotNull(state.routeMap)
+    }
+
+    @Test
+    fun writeRideCsv_appliesGpxPrivacyZoneFromSettings() = runTest(testDispatcher) {
+        val ride = RideEntity(id = 5L, startTime = 1_000L, status = RideStatus.COMPLETED)
+        fakeRepository.seedRides(listOf(ride))
+        fakeRideDao.rides[5L] = ride
+        val pointDao = FakeRidePointDao()
+        pointDao.points += (0..20).map { i ->
+            RidePointEntity(
+                id = i + 1L, rideId = 5L, timestamp = 1_000L + i * 1_000L,
+                latitude = 12.0 + i * 0.001, longitude = 77.0, speedMs = 10.0, accuracyMeters = 5f
+            )
+        }
+        val settings = newSettings()
+        settings.setGpxPrivacyZoneEnabled(true)
+        settings.setGpxPrivacyRadiusMeters(500)
+
+        val viewModel = viewModelWith(rideId = 5L, pointDao = pointDao, settings = settings)
+        advanceUntilIdle()
+
+        val out = java.io.ByteArrayOutputStream()
+        viewModel.writeRideCsv(ride, out)
+        val latitudes = out.toString(Charsets.UTF_8.name()).trim().lines().drop(1).map { it.split(",")[2].toDouble() }
+        assertTrue(latitudes.isNotEmpty())
+        assertTrue("start/end within 500 m must be redacted: $latitudes", latitudes.all { it > 12.0045 && it < 12.0155 })
+    }
+
+    private fun newSettings(): SettingsRepository = SettingsRepository(
+        PreferenceDataStoreFactory.create(
+            scope = TestScope(testDispatcher),
+            produceFile = { tempFolder.newFile("detail_${System.nanoTime()}.preferences_pb") }
+        )
+    )
+
+    private fun viewModelWith(
+        rideId: Long,
+        pointDao: RidePointDao,
+        settings: SettingsRepository = newSettings()
+    ) = RideDetailViewModel(
+        fakeRepository,
+        fakeRideDao,
+        fakeBikeDao,
+        SavedStateHandle(mapOf("rideId" to rideId)),
+        MapLibreMapProvider(OpenFreeMapStyleProvider()),
+        settings,
+        pointDao,
+        testDispatcher
+    )
+
+    private class FakeRidePointDao : RidePointDao {
+        val points = mutableListOf<RidePointEntity>()
+        override suspend fun insertAll(points: List<RidePointEntity>) { this.points.addAll(points) }
+        override suspend fun insert(point: RidePointEntity): Long { points.add(point); return point.id }
+        override fun getPointsForRide(rideId: Long): Flow<List<RidePointEntity>> = MutableStateFlow(points.filter { it.rideId == rideId })
+        override suspend fun getPointsForRideOnce(rideId: Long): List<RidePointEntity> = points.filter { it.rideId == rideId }
+        override suspend fun getPointsForRidePaged(rideId: Long, limit: Int, offset: Int): List<RidePointEntity> =
+            points.asSequence().filter { it.rideId == rideId }.drop(offset).take(limit).toList()
+        override suspend fun getPointCount(rideId: Long): Int = points.count { it.rideId == rideId }
+        override suspend fun deletePointsForRide(rideId: Long) { points.removeAll { it.rideId == rideId } }
+        override suspend fun getAllPointsOnce(): List<RidePointEntity> = points.toList()
+        override suspend fun getTotalPointCount(): Int = points.size
+        override suspend fun getPointsPaged(limit: Int, offset: Int): List<RidePointEntity> = points.drop(offset).take(limit)
+        override suspend fun deleteAllPoints() { points.clear() }
     }
 
     private class FakeRideDao : RideDao {

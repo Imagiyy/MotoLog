@@ -3,6 +3,7 @@ package com.abrar.motolog
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.abrar.motolog.data.settings.DashboardThemeConfig
 import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.domain.repository.TrackingRepository
@@ -31,9 +33,12 @@ import com.abrar.motolog.ui.startup.StartupLoadingScreen
 import com.abrar.motolog.ui.theme.MotoLogTheme
 import com.abrar.motolog.ui.theme.motoColors
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -55,7 +60,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
+        if (LaunchIntentPolicy.shouldHandleOnCreate(
+                isRecreated = savedInstanceState != null,
+                intentFlags = intent?.flags ?: 0
+            )
+        ) {
+            handleIntent(intent)
+        }
+        if (savedInstanceState == null) {
+            clearStaleBikeSelection()
+        }
         setContent {
             val themeConfigOrNull by settingsRepository.dashboardThemeConfig
                 .collectAsStateWithLifecycle(initialValue = null)
@@ -123,6 +137,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * A cloud restore or reinstall can bring back a current_bike_id whose bike no longer
+     * exists. Clear it once startup work (including pending restore recovery) has finished,
+     * so it cannot race a restore that is about to write a valid selection.
+     */
+    private fun clearStaleBikeSelection() {
+        val startupReady = (application as? MotoLogApp)?.isStartupReady
+        lifecycleScope.launch {
+            try {
+                startupReady?.first { it }
+                settingsRepository.clearStaleCurrentBikeId()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("MainActivity", "Could not validate the selected bike", e)
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -137,5 +170,19 @@ class MainActivity : ComponentActivity() {
             bikeId > 0L -> navEventChannel.trySend(NavIntentEvent.NavigateToBike(bikeId))
             requestStop -> navEventChannel.trySend(NavIntentEvent.RequestStopRide)
         }
+    }
+}
+
+/**
+ * Decides whether the launch intent seen in onCreate should be acted on.
+ *
+ * On recreation (rotation, process death) the activity still holds the intent it was first
+ * started with, and relaunching from Recents replays the original extras. Handling those again
+ * would re-fire notification actions such as "stop ride" or "open bike".
+ */
+internal object LaunchIntentPolicy {
+    fun shouldHandleOnCreate(isRecreated: Boolean, intentFlags: Int): Boolean {
+        if (isRecreated) return false
+        return intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
     }
 }

@@ -44,32 +44,53 @@ object SplitCalculator {
         if (points.size < 2 || !splitDistanceMeters.isFinite() || splitDistanceMeters <= 0.0) {
             return emptyList()
         }
+        val accumulator = Accumulator(
+            splitDistanceMeters = splitDistanceMeters,
+            minAccuracyMeters = minAccuracyMeters,
+            stationarySpeedThresholdKmh = stationarySpeedThresholdKmh,
+            gapThresholdMs = gapThresholdMs
+        )
+        for (point in points) accumulator.add(point)
+        return accumulator.result()
+    }
 
-        val splits = mutableListOf<RideSplit>()
-        var currentSplitDist = 0.0
-        var currentSplitDurationMs = 0L
+    /**
+     * Incremental form of [computeSplits] for rides too large to hold in memory: feed points
+     * in chronological order (for example page by page from the database) with [add], then
+     * call [result]. Produces exactly what [computeSplits] would for the same sequence.
+     */
+    class Accumulator(
+        private val splitDistanceMeters: Double = 1000.0,
+        private val minAccuracyMeters: Double = TrackingConstants.MIN_GPS_ACCURACY_METERS,
+        private val stationarySpeedThresholdKmh: Double = TrackingConstants.STATIONARY_SPEED_THRESHOLD_KMH,
+        private val gapThresholdMs: Long = TrackingConstants.GAP_THRESHOLD_MS
+    ) {
+        private val enabled = splitDistanceMeters.isFinite() && splitDistanceMeters > 0.0
+        private val splits = mutableListOf<RideSplit>()
+        private var currentSplitDist = 0.0
+        private var currentSplitDurationMs = 0L
+        private var lastValidPoint: GpsPoint? = null
 
-        var lastValidPoint: GpsPoint? = null
-
-        for (point in points) {
+        fun add(point: GpsPoint) {
+            if (!enabled) return
             if (!point.latitude.isFinite() || point.latitude !in -90.0..90.0 ||
                 !point.longitude.isFinite() || point.longitude !in -180.0..180.0 ||
                 !point.accuracyMeters.isFinite() || point.accuracyMeters < 0f ||
                 point.accuracyMeters > minAccuracyMeters
             ) {
-                continue
+                return
             }
 
             val last = lastValidPoint
             if (last == null) {
                 lastValidPoint = point
-                continue
+                return
             }
 
             // 2. Monotonic timestamp check
             val deltaMs = point.timestampEpochMs - last.timestampEpochMs
             if (deltaMs <= 0L) {
-                continue
+                return
             }
 
             // 3. Gap check
@@ -132,30 +153,26 @@ object SplitCalculator {
             }
         }
 
-        // 6. Handle final partial split if remaining distance >= 1 meter
-        if (currentSplitDist >= 1.0) {
+        /** Completed splits plus the trailing partial split (if at least 1 m long). */
+        fun result(): List<RideSplit> {
+            if (currentSplitDist < 1.0) return splits.toList()
             val avgSpeedKmh = if (currentSplitDurationMs > 0L) {
                 (currentSplitDist / 1000.0) / (currentSplitDurationMs / 3_600_000.0)
             } else 0.0
-
-            splits.add(
-                RideSplit(
-                    splitNumber = splits.size + 1,
-                    distanceMeters = currentSplitDist,
-                    durationMs = currentSplitDurationMs,
-                    avgSpeedKmh = avgSpeedKmh,
-                    isPartial = true
-                )
+            return splits + RideSplit(
+                splitNumber = splits.size + 1,
+                distanceMeters = currentSplitDist,
+                durationMs = currentSplitDurationMs,
+                avgSpeedKmh = avgSpeedKmh,
+                isPartial = true
             )
         }
-
-        return splits
     }
 
     /**
      * Great-circle distance between two coordinates using Haversine formula.
      */
-    private fun haversineDistanceMeters(
+    internal fun haversineDistanceMeters(
         lat1: Double, lon1: Double,
         lat2: Double, lon2: Double
     ): Double {

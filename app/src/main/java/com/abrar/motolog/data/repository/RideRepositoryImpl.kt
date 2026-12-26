@@ -8,7 +8,12 @@ import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.shared.domain.model.GpsPoint
+import com.abrar.motolog.domain.repository.RideHistoryQuery
 import com.abrar.motolog.domain.repository.RideRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +67,29 @@ class RideRepositoryImpl(
         return rideDao.getFinishedRidesPaged(limit, offset).combine(_pendingDeletionRideIds) { rides, pendingIds ->
             rides.filter { it.id !in pendingIds }
         }
+    }
+
+    override fun getFinishedRidesFiltered(query: RideHistoryQuery, offset: Int, limit: Int): Flow<List<RideEntity>> {
+        val queryDao = database?.rideQueryDao()
+            ?: return super.getFinishedRidesFiltered(query, offset, limit)
+        return queryDao.observeFinishedRides(
+            pattern = query.likePattern(),
+            defaultNameHours = query.defaultNameHours(),
+            bikeId = query.bikeId,
+            sort = query.sort.name,
+            limit = limit,
+            offset = offset
+        ).combine(_pendingDeletionRideIds) { rides, pendingIds ->
+            rides.filter { it.id !in pendingIds }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun hasFinishedRides(): Flow<Boolean> {
+        val queryDao = database?.rideQueryDao() ?: return super.hasFinishedRides()
+        return _pendingDeletionRideIds.flatMapLatest { pendingIds ->
+            queryDao.observeFinishedRideIds(pendingIds.size + 1).map { ids -> ids.any { it !in pendingIds } }
+        }.distinctUntilChanged()
     }
 
     override suspend fun getRideById(rideId: Long): RideEntity? = withContext(ioDispatcher) {

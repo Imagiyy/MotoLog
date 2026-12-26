@@ -18,10 +18,17 @@ import java.net.URI
 import com.abrar.motolog.ui.theme.MotoLogThemes
 import com.abrar.motolog.ui.theme.ThemeMode
 import androidx.compose.ui.graphics.toArgb
+import androidx.datastore.preferences.core.emptyPreferences
+import com.abrar.motolog.data.local.dao.BikeDao
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,8 +50,22 @@ data class DashboardThemeConfig(
  */
 @Singleton
 class SettingsRepository @Inject constructor(
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    /**
+     * Used to validate [currentBikeId] against the bikes that actually exist. Optional so
+     * unit tests that only exercise preferences can construct the repository without Room.
+     */
+    private val bikeDao: BikeDao? = null
 ) {
+
+    /**
+     * All settings flows read through this. A read failure (unreadable file, I/O error)
+     * falls back to defaults instead of crashing every collector; corrupt files are
+     * replaced by the corruption handler installed in DataStoreModule.
+     */
+    private val settingsData: Flow<Preferences> = dataStore.data.catch { error ->
+        if (error is IOException) emit(emptyPreferences()) else throw error
+    }
 
     // ============================================================
     // Preference Keys
@@ -107,7 +128,7 @@ class SettingsRepository @Inject constructor(
         const val DEFAULT_SEARCH_RADIUS_KM = 50
     }
 
-    val themeMode: Flow<ThemeMode> = dataStore.data.map { prefs ->
+    val themeMode: Flow<ThemeMode> = settingsData.map { prefs ->
         ThemeMode.fromSerialized(prefs[Keys.THEME_MODE])
     }
 
@@ -122,7 +143,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val defaultMapTheme: Flow<com.abrar.motolog.shared.domain.model.MapThemePreference> = dataStore.data.map { prefs ->
+    val defaultMapTheme: Flow<com.abrar.motolog.shared.domain.model.MapThemePreference> = settingsData.map { prefs ->
         val raw = prefs[Keys.DEFAULT_MAP_THEME]
         try {
             if (raw != null) com.abrar.motolog.shared.domain.model.MapThemePreference.valueOf(raw) else com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT
@@ -137,7 +158,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val dashboardTextColor: Flow<Long> = dataStore.data.map { prefs ->
+    val dashboardTextColor: Flow<Long> = settingsData.map { prefs ->
         prefs[Keys.DASHBOARD_TEXT_COLOR] ?: DEFAULT_DASHBOARD_TEXT_COLOR
     }
 
@@ -147,7 +168,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val dashboardBgColor: Flow<Long> = dataStore.data.map { prefs ->
+    val dashboardBgColor: Flow<Long> = settingsData.map { prefs ->
         prefs[Keys.DASHBOARD_BG_COLOR] ?: DEFAULT_DASHBOARD_BG_COLOR
     }
 
@@ -157,7 +178,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val dashboardAccentColor: Flow<Long> = dataStore.data.map { prefs ->
+    val dashboardAccentColor: Flow<Long> = settingsData.map { prefs ->
         prefs[Keys.DASHBOARD_ACCENT_COLOR] ?: DEFAULT_DASHBOARD_ACCENT_COLOR
     }
 
@@ -167,7 +188,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val dashboardComponentColor: Flow<Long> = dataStore.data.map { prefs ->
+    val dashboardComponentColor: Flow<Long> = settingsData.map { prefs ->
         prefs[Keys.DASHBOARD_COMPONENT_COLOR] ?: DEFAULT_DASHBOARD_COMPONENT_COLOR
     }
 
@@ -177,7 +198,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val dashboardThemeConfig: Flow<DashboardThemeConfig> = dataStore.data.map { prefs ->
+    val dashboardThemeConfig: Flow<DashboardThemeConfig> = settingsData.map { prefs ->
         val mode = ThemeMode.fromSerialized(prefs[Keys.THEME_MODE])
         val tokens = MotoLogThemes.forMode(mode)
         DashboardThemeConfig(
@@ -216,7 +237,7 @@ class SettingsRepository @Inject constructor(
     // Auto-Pause
     // ============================================================
 
-    val autoPauseEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    val autoPauseEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.AUTO_PAUSE_ENABLED] ?: true // Enabled by default
     }
 
@@ -230,7 +251,7 @@ class SettingsRepository @Inject constructor(
     // Keep Screen On
     // ============================================================
 
-    val keepScreenOn: Flow<Boolean> = dataStore.data.map { prefs ->
+    val keepScreenOn: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.KEEP_SCREEN_ON] ?: true // On by default for riding
     }
 
@@ -244,7 +265,7 @@ class SettingsRepository @Inject constructor(
     // Units (Speed & Distance)
     // ============================================================
 
-    val useMetricUnits: Flow<Boolean> = dataStore.data.map { prefs ->
+    val useMetricUnits: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.USE_METRIC_UNITS] ?: true // Metric by default
     }
 
@@ -258,7 +279,7 @@ class SettingsRepository @Inject constructor(
     // Fuel Economy Units
     // ============================================================
 
-    val fuelUnit: Flow<FuelUnit> = dataStore.data.map { prefs ->
+    val fuelUnit: Flow<FuelUnit> = settingsData.map { prefs ->
         try {
             prefs[Keys.FUEL_UNIT]?.let { FuelUnit.valueOf(it) } ?: FuelUnit.KM_PER_LITER
         } catch (_: IllegalArgumentException) {
@@ -276,7 +297,7 @@ class SettingsRepository @Inject constructor(
     // Currency Symbol (Display only)
     // ============================================================
 
-    val currencySymbol: Flow<String> = dataStore.data.map { prefs ->
+    val currencySymbol: Flow<String> = settingsData.map { prefs ->
         prefs[Keys.CURRENCY_SYMBOL] ?: "$"
     }
 
@@ -290,7 +311,7 @@ class SettingsRepository @Inject constructor(
     // Tracking Mode (Accuracy vs Battery)
     // ============================================================
 
-    val trackingMode: Flow<TrackingMode> = dataStore.data.map { prefs ->
+    val trackingMode: Flow<TrackingMode> = settingsData.map { prefs ->
         try {
             prefs[Keys.TRACKING_MODE]?.let { TrackingMode.valueOf(it) } ?: TrackingMode.HIGH_ACCURACY
         } catch (_: IllegalArgumentException) {
@@ -308,7 +329,7 @@ class SettingsRepository @Inject constructor(
     // Speed Alert
     // ============================================================
 
-    val speedAlertEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    val speedAlertEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.SPEED_ALERT_ENABLED] ?: false
     }
 
@@ -318,7 +339,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val speedAlertThresholdKmh: Flow<Double> = dataStore.data.map { prefs ->
+    val speedAlertThresholdKmh: Flow<Double> = settingsData.map { prefs ->
         prefs[Keys.SPEED_ALERT_THRESHOLD_KMH] ?: TrackingConstants.SPEED_ALERT_DEFAULT_THRESHOLD_KMH
     }
 
@@ -328,7 +349,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val speedAlertStyle: Flow<SpeedAlertStyle> = dataStore.data.map { prefs ->
+    val speedAlertStyle: Flow<SpeedAlertStyle> = settingsData.map { prefs ->
         try {
             prefs[Keys.SPEED_ALERT_STYLE]?.let { SpeedAlertStyle.valueOf(it) } ?: SpeedAlertStyle.ALL
         } catch (_: IllegalArgumentException) {
@@ -346,7 +367,7 @@ class SettingsRepository @Inject constructor(
     // Voice Announcements & Thermal Eco Mode
     // ============================================================
 
-    val voiceAnnouncementsEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    val voiceAnnouncementsEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.VOICE_ANNOUNCEMENTS_ENABLED] ?: false
     }
 
@@ -356,7 +377,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val thermalEcoMode: Flow<Boolean> = dataStore.data.map { prefs ->
+    val thermalEcoMode: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.THERMAL_ECO_MODE] ?: false
     }
 
@@ -370,7 +391,7 @@ class SettingsRepository @Inject constructor(
     // Disclaimer
     // ============================================================
 
-    val disclaimerAccepted: Flow<Boolean> = dataStore.data.map { prefs ->
+    val disclaimerAccepted: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.DISCLAIMER_ACCEPTED] ?: false
     }
 
@@ -384,7 +405,7 @@ class SettingsRepository @Inject constructor(
     // Battery Optimization Guidance
     // ============================================================
 
-    val batteryGuidanceSeen: Flow<Boolean> = dataStore.data.map { prefs ->
+    val batteryGuidanceSeen: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.BATTERY_GUIDANCE_SEEN] ?: false
     }
 
@@ -398,8 +419,44 @@ class SettingsRepository @Inject constructor(
     // Active Bike Selection
     // ============================================================
 
-    val currentBikeId: Flow<Long?> = dataStore.data.map { prefs ->
+    /** Raw stored selection, which may point at a bike that no longer exists. */
+    private val storedCurrentBikeId: Flow<Long?> = settingsData.map { prefs ->
         prefs[Keys.CURRENT_BIKE_ID]
+    }.distinctUntilChanged()
+
+    /**
+     * The selected bike, or null when nothing is selected or the stored id no longer matches
+     * a bike in the database (for example after a cloud restore brought back preferences but
+     * not the database). Recording a ride with a stale id would violate the rides.bikeId
+     * foreign key, so callers never see one.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val currentBikeId: Flow<Long?> = storedCurrentBikeId.flatMapLatest { storedId ->
+        val dao = bikeDao
+        if (storedId == null || dao == null) {
+            flowOf(storedId)
+        } else {
+            dao.getAllBikes().map { bikes -> storedId.takeIf { id -> bikes.any { it.id == id } } }
+        }
+    }.distinctUntilChanged()
+
+    /**
+     * Removes a stored bike selection that no longer matches an existing bike.
+     * Returns true when a stale value was cleared. Called once at app start.
+     */
+    suspend fun clearStaleCurrentBikeId(): Boolean {
+        val dao = bikeDao ?: return false
+        val storedId = storedCurrentBikeId.first() ?: return false
+        if (dao.getBikeById(storedId) != null) return false
+        var cleared = false
+        dataStore.edit { prefs ->
+            // Re-check inside the edit so a selection made concurrently is not wiped.
+            if (prefs[Keys.CURRENT_BIKE_ID] == storedId) {
+                prefs.remove(Keys.CURRENT_BIKE_ID)
+                cleared = true
+            }
+        }
+        return cleared
     }
 
     suspend fun setCurrentBikeId(bikeId: Long?) {
@@ -416,7 +473,7 @@ class SettingsRepository @Inject constructor(
     // Routing & Navigation Preferences
     // ============================================================
 
-    val routingApiKey: Flow<String> = dataStore.data.map { prefs ->
+    val routingApiKey: Flow<String> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_API_KEY] ?: ""
     }
 
@@ -426,7 +483,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val routingProviderUrl: Flow<String> = dataStore.data.map { prefs ->
+    val routingProviderUrl: Flow<String> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_PROVIDER_URL] ?: DEFAULT_ROUTING_PROVIDER_URL
     }
 
@@ -444,7 +501,7 @@ class SettingsRepository @Inject constructor(
         return true
     }
 
-    val routingAutoRerouteEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    val routingAutoRerouteEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_AUTO_REROUTE_ENABLED] ?: true
     }
 
@@ -454,7 +511,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val navigationFeatureEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    val navigationFeatureEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.NAVIGATION_FEATURE_ENABLED] ?: true
     }
 
@@ -468,7 +525,7 @@ class SettingsRepository @Inject constructor(
     // Routing Mode & Keyless Self-Hosted Configuration
     // ============================================================
 
-    val routingMode: Flow<RoutingMode> = dataStore.data.map { prefs ->
+    val routingMode: Flow<RoutingMode> = settingsData.map { prefs ->
         val raw = prefs[Keys.ROUTING_MODE]
         try {
             if (raw != null) RoutingMode.valueOf(raw) else RoutingMode.GRAPH_HOPPER_CLOUD
@@ -483,7 +540,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val routingSelfHostedUrl: Flow<String> = dataStore.data.map { prefs ->
+    val routingSelfHostedUrl: Flow<String> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_SELF_HOSTED_URL] ?: DEFAULT_SELF_HOSTED_URL
     }
 
@@ -500,7 +557,7 @@ class SettingsRepository @Inject constructor(
         return true
     }
 
-    val nearbySearchEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    val nearbySearchEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.NEARBY_SEARCH_ENABLED] ?: true
     }
 
@@ -510,7 +567,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val initialSearchRadiusKm: Flow<Int> = dataStore.data.map { prefs ->
+    val initialSearchRadiusKm: Flow<Int> = settingsData.map { prefs ->
         prefs[Keys.INITIAL_SEARCH_RADIUS_KM] ?: DEFAULT_SEARCH_RADIUS_KM
     }
 
@@ -520,7 +577,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val globalSearchFallback: Flow<Boolean> = dataStore.data.map { prefs ->
+    val globalSearchFallback: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.GLOBAL_SEARCH_FALLBACK] ?: true
     }
 
@@ -530,7 +587,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val routingAvoidTolls: Flow<Boolean> = dataStore.data.map { prefs ->
+    val routingAvoidTolls: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_AVOID_TOLLS] ?: false
     }
 
@@ -540,7 +597,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val routingAvoidFerries: Flow<Boolean> = dataStore.data.map { prefs ->
+    val routingAvoidFerries: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_AVOID_FERRIES] ?: false
     }
 
@@ -550,7 +607,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val routingAvoidHighways: Flow<Boolean> = dataStore.data.map { prefs ->
+    val routingAvoidHighways: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_AVOID_HIGHWAYS] ?: false
     }
 
@@ -560,7 +617,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val routingAvoidUnpaved: Flow<Boolean> = dataStore.data.map { prefs ->
+    val routingAvoidUnpaved: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_AVOID_UNPAVED] ?: false
     }
 
@@ -574,11 +631,11 @@ class SettingsRepository @Inject constructor(
     // Persistent Checkbox Defaults
     // ============================================================
 
-    val resetMileageContinueOdoDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+    val resetMileageContinueOdoDefault: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.RESET_MILEAGE_CONTINUE_ODO] ?: false
     }.distinctUntilChanged()
 
-    val resetMileageClearLogsDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+    val resetMileageClearLogsDefault: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.RESET_MILEAGE_CLEAR_LOGS] ?: false
     }.distinctUntilChanged()
 
@@ -601,11 +658,11 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val fuelFullTankDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+    val fuelFullTankDefault: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.FUEL_FULL_TANK_DEFAULT] ?: false
     }.distinctUntilChanged()
 
-    val fuelSyncOdometerDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+    val fuelSyncOdometerDefault: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.FUEL_SYNC_ODOMETER_DEFAULT] ?: true
     }.distinctUntilChanged()
 
@@ -618,7 +675,7 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val gpxImportAddToOdoDefault: Flow<Boolean> = dataStore.data.map { prefs ->
+    val gpxImportAddToOdoDefault: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.GPX_IMPORT_ADD_TO_ODO_DEFAULT] ?: false
     }.distinctUntilChanged()
 
@@ -628,11 +685,11 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val gpxPrivacyZoneEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+    val gpxPrivacyZoneEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.GPX_PRIVACY_ZONE_ENABLED] ?: false
     }.distinctUntilChanged()
 
-    val gpxPrivacyRadiusMeters: Flow<Int> = dataStore.data.map { prefs ->
+    val gpxPrivacyRadiusMeters: Flow<Int> = settingsData.map { prefs ->
         (prefs[Keys.GPX_PRIVACY_RADIUS_METERS] ?: GpxPrivacyRedactor.DEFAULT_RADIUS_METERS)
             .coerceIn(100, 5_000)
     }.distinctUntilChanged()

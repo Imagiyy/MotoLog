@@ -72,6 +72,30 @@ object GpxImporter {
         return ParseResult(handler.tracks, handler.warnings, handler.errors)
     }
 
+    /**
+     * Sorts points chronologically (stable, so equal timestamps keep file order), drops
+     * points that repeat an earlier timestamp, and keeps gap markers attached to the
+     * segment they start. The first point never starts a gap.
+     */
+    internal fun normalizeByTime(points: List<GpsPoint>): List<GpsPoint> {
+        if (points.isEmpty()) return emptyList()
+        val sorted = points.sortedBy { it.timestampEpochMs }
+        val result = ArrayList<GpsPoint>(sorted.size)
+        var carryGap = false
+        for (point in sorted) {
+            val previous = result.lastOrNull()
+            if (previous != null && point.timestampEpochMs == previous.timestampEpochMs) {
+                // Keep the first fix for a timestamp; remember if the dropped one began a segment.
+                carryGap = carryGap || point.isGap
+                continue
+            }
+            val isGap = previous != null && (point.isGap || carryGap)
+            carryGap = false
+            result.add(if (point.isGap == isGap) point else point.copy(isGap = isGap))
+        }
+        return result
+    }
+
     private fun SAXParserFactory.setFeatureSafely(feature: String, value: Boolean): Boolean =
         try {
             setFeature(feature, value)
@@ -106,6 +130,8 @@ object GpxImporter {
         private var trackHasElevation = false
         private var trackFallbackStartTimeMs: Long = System.currentTimeMillis()
         private var trackLimitReachedWarned = false
+        /** True until the first point of the current <trkseg> has been added. */
+        private var segmentStartPending = false
         private var totalLimitReachedWarned = false
         private var warningsTruncated = false
 
@@ -135,7 +161,10 @@ object GpxImporter {
                     trackFallbackStartTimeMs = System.currentTimeMillis()
                     trackLimitReachedWarned = false
                 }
-                "trkseg" -> inTrkSeg = true
+                "trkseg" -> {
+                    inTrkSeg = true
+                    segmentStartPending = true
+                }
                 "trkpt" -> {
                     var latStr: String? = null
                     var lonStr: String? = null
@@ -238,6 +267,11 @@ object GpxImporter {
                         trackFallbackStartTimeMs
                     }
 
+                    // A new <trkseg> means the recorder lost or paused tracking. Mark its first
+                    // point as a gap so no straight-line distance is credited across the break.
+                    val startsNewSegment = segmentStartPending && currentPoints.isNotEmpty()
+                    segmentStartPending = false
+
                     currentPoints.add(
                         GpsPoint(
                             latitude = lat,
@@ -247,7 +281,7 @@ object GpxImporter {
                             accuracyMeters = ptAccuracy ?: 5.0f,
                             timestampEpochMs = pointTimestampMs,
                             isPaused = false,
-                            isGap = false
+                            isGap = startsNewSegment
                         )
                     )
                     totalPointCount++
@@ -256,10 +290,14 @@ object GpxImporter {
                 "trk" -> {
                     inTrk = false
                     if (currentPoints.isNotEmpty()) {
+                        val normalized = normalizeByTime(currentPoints)
+                        if (normalized.size < currentPoints.size) {
+                            addWarning("Track '$currentTrackName': dropped ${currentPoints.size - normalized.size} point(s) with duplicate timestamps.")
+                        }
                         tracks.add(
                             ParsedTrack(
                                 name = currentTrackName,
-                                points = currentPoints.toList(),
+                                points = normalized,
                                 hasTimestamps = trackHasTimestamps,
                                 hasElevation = trackHasElevation
                             )

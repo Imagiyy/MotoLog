@@ -126,4 +126,73 @@ class CsvExporterTest {
         assertEquals(1, lines.size)
         assertTrue(lines[0].contains("latitude,longitude,speed_mps,accuracy_meters"))
     }
+
+    /** 0.001 deg latitude ~ 111 m: 21 points spanning ~2.2 km in a straight line. */
+    private fun straightLine(rideId: Long = 1L): List<RidePointEntity> = (0..20).map { i ->
+        RidePointEntity(
+            id = i.toLong() + 1,
+            rideId = rideId,
+            timestamp = 1_700_000_000_000L + i * 1_000L,
+            latitude = 12.0 + i * 0.001,
+            longitude = 77.0,
+            speedMs = 10.0,
+            accuracyMeters = 5f
+        )
+    }
+
+    private fun csvLatitudes(csv: String): List<Double> =
+        csv.trim().lines().drop(1).map { it.split(",")[2].toDouble() }
+
+    @Test
+    fun exportRidePointsPaged_privacyZone_trimsSameEndpointsAsGpx() = runTest {
+        val points = straightLine()
+        val radius = 500.0
+        val out = ByteArrayOutputStream()
+        CsvExporter.exportRidePointsPaged(pageSize = 4, outputStream = out, privacyRadiusMeters = radius) { offset, limit ->
+            points.drop(offset).take(limit)
+        }
+
+        val expected = com.abrar.motolog.shared.domain.engine.GpxPrivacyRedactor.trimEndpoints(
+            points, radius, { it.latitude }, { it.longitude }
+        ).map { it.latitude }
+        val actual = csvLatitudes(out.toString(Charsets.UTF_8.name()))
+        assertEquals(expected, actual)
+        assertTrue(actual.isNotEmpty())
+        // Nothing within 500 m of the start (12.000) or end (12.020) is written.
+        assertTrue(actual.all { it > 12.0045 && it < 12.0155 })
+    }
+
+    @Test
+    fun exportRidePoints_privacyZone_matchesPagedExport() {
+        val points = straightLine()
+        val listOut = ByteArrayOutputStream()
+        CsvExporter.exportRidePoints(points, listOut, privacyRadiusMeters = 500.0)
+        val pagedOut = ByteArrayOutputStream()
+        kotlinx.coroutines.runBlocking {
+            CsvExporter.exportRidePointsPaged(pageSize = 7, outputStream = pagedOut, privacyRadiusMeters = 500.0) { offset, limit ->
+                points.drop(offset).take(limit)
+            }
+        }
+        assertEquals(pagedOut.toString(Charsets.UTF_8.name()), listOut.toString(Charsets.UTF_8.name()))
+    }
+
+    @Test
+    fun exportRidePointsPaged_everythingInsideZone_writesHeaderOnly() = runTest {
+        val points = straightLine().take(3) // ~220 m long
+        val out = ByteArrayOutputStream()
+        CsvExporter.exportRidePointsPaged(outputStream = out, privacyRadiusMeters = 1_000.0) { offset, limit ->
+            points.drop(offset).take(limit)
+        }
+        assertEquals(1, out.toString(Charsets.UTF_8.name()).trim().lines().size)
+    }
+
+    @Test
+    fun exportRidePointsPaged_noPrivacyZone_writesEveryPoint() = runTest {
+        val points = straightLine()
+        val out = ByteArrayOutputStream()
+        CsvExporter.exportRidePointsPaged(pageSize = 4, outputStream = out) { offset, limit ->
+            points.drop(offset).take(limit)
+        }
+        assertEquals(points.size, csvLatitudes(out.toString(Charsets.UTF_8.name())).size)
+    }
 }

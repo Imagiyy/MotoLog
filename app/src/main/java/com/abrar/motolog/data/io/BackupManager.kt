@@ -10,6 +10,7 @@ import com.abrar.motolog.data.local.dao.MileageCycleDao
 import com.abrar.motolog.data.local.dao.NavigationSessionDao
 import com.abrar.motolog.data.local.dao.RideDao
 import com.abrar.motolog.data.local.dao.RidePointDao
+import com.abrar.motolog.data.local.dao.RideQueryDao
 import com.abrar.motolog.data.local.dao.RestoreJournalDao
 import com.abrar.motolog.data.local.dao.SavedDestinationDao
 import com.abrar.motolog.data.local.entity.BikeEntity
@@ -104,8 +105,12 @@ class BackupManager @Inject constructor(
     private val database: MotoLogDatabase? = null,
     private val restoreJournalDao: RestoreJournalDao? = null,
     private val savedDestinationDao: SavedDestinationDao? = null,
-    private val navigationSessionDao: NavigationSessionDao? = null
+    private val navigationSessionDao: NavigationSessionDao? = null,
+    rideQueryDao: RideQueryDao? = null
 ) {
+    /** Keyset point paging for consistent snapshots; resolved from the database if not given. */
+    private val rideQueryDao: RideQueryDao? = rideQueryDao ?: database?.rideQueryDao()
+
     companion object {
         const val CURRENT_FORMAT_VERSION: Int = 2
         const val APP_VERSION: String = "2.1.0"
@@ -145,6 +150,7 @@ class BackupManager @Inject constructor(
             val bikes: List<BikeEntity>,
             val rides: List<RideEntity>,
             val pointCount: Int,
+            val maxPointId: Long?,
             val maintenance: List<MaintenanceItemEntity>,
             val fuel: List<FuelLogEntity>,
             val mileageCycles: List<MileageCycleEntity>,
@@ -154,8 +160,11 @@ class BackupManager @Inject constructor(
         val readSnapshot: suspend () -> Snapshot = {
             Snapshot(
                 bikes = bikeDao.getAllBikesOnce(),
-                rides = rideDao.getAllRidesOnce(),
+                // A ride still recording cannot be restored (restore rejects ACTIVE rides), so it
+                // is left out of the backup together with its points.
+                rides = rideDao.getAllRidesOnce().filter { it.status != RideStatus.ACTIVE },
                 pointCount = ridePointDao.getTotalPointCount(),
+                maxPointId = rideQueryDao?.getMaxPointId(),
                 maintenance = maintenanceDao.getAllItemsOnce(),
                 fuel = fuelLogDao.getAllLogsOnce(),
                 mileageCycles = mileageCycleDao.getAllOnce(),
@@ -210,7 +219,14 @@ class BackupManager @Inject constructor(
             writeZipEntry(zip, "rides.json", ridesJson)
             onProgress?.invoke(0.35f)
 
-            val pointsChecksum = writePointsStreaming(zip, snapshot.pointCount, onProgress)
+            val pointsResult = writePointsStreaming(
+                zip = zip,
+                rideIds = snapshot.rides.mapTo(HashSet()) { it.id },
+                expectedPoints = snapshot.pointCount,
+                maxPointId = snapshot.maxPointId,
+                onProgress = onProgress
+            )
+            val pointsChecksum = pointsResult.checksum
 
             writeZipEntry(zip, "maintenance.json", maintenanceJson)
             onProgress?.invoke(0.80f)
@@ -241,7 +257,8 @@ class BackupManager @Inject constructor(
                 createdAtEpochMs = System.currentTimeMillis(),
                 bikeCount = snapshot.bikes.size,
                 rideCount = snapshot.rides.size,
-                pointCount = snapshot.pointCount,
+                // The number of points actually written, which restore checks against points.json.
+                pointCount = pointsResult.pointCount,
                 maintenanceCount = snapshot.maintenance.size,
                 fuelLogCount = snapshot.fuel.size,
                 mileageCycleCount = snapshot.mileageCycles.size,
@@ -254,11 +271,24 @@ class BackupManager @Inject constructor(
         }
     }
 
+    private data class PointsWriteResult(val checksum: String, val pointCount: Int)
+
+    /**
+     * Streams points.json. Only points of rides in the snapshot are written, and the count
+     * returned is what was actually emitted, so the manifest always matches the file even if a
+     * ride is deleted or recorded while the backup runs.
+     *
+     * With [rideQueryDao] available, pages are read by id (keyset) up to [maxPointId] captured in
+     * the snapshot transaction, so concurrent deletes or inserts cannot shift the window and
+     * skip or duplicate points the way OFFSET paging could.
+     */
     private suspend fun writePointsStreaming(
         zip: ZipOutputStream,
-        totalPoints: Int,
+        rideIds: Set<Long>,
+        expectedPoints: Int,
+        maxPointId: Long?,
         onProgress: ((Float) -> Unit)?
-    ): String {
+    ): PointsWriteResult {
         val entry = java.util.zip.ZipEntry("points.json")
         zip.putNextEntry(entry)
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -281,30 +311,55 @@ class BackupManager @Inject constructor(
         }
         val writer = OutputStreamWriter(countingStream, StandardCharsets.UTF_8)
         writer.write("[")
-        var offset = 0
         val pageSize = 1000
-        var first = true
-        while (offset < totalPoints) {
-            val chunk = ridePointDao.getPointsPaged(limit = pageSize, offset = offset)
-            if (chunk.isEmpty()) break
+        var written = 0
+        var scanned = 0
+
+        suspend fun emitPage(chunk: List<RidePointEntity>) {
             for (pt in chunk) {
-                if (!first) {
-                    writer.write(",")
-                }
-                first = false
+                if (pt.rideId !in rideIds) continue
+                if (written > 0) writer.write(",")
                 writer.write(json.encodeToString(pt))
+                written++
             }
             writer.flush()
-            offset += chunk.size
-            if (totalPoints > 0) {
-                val progress = 0.35f + 0.40f * (offset.toFloat() / totalPoints.toFloat()).coerceAtMost(1f)
+            scanned += chunk.size
+            if (expectedPoints > 0) {
+                val progress = 0.35f + 0.40f * (scanned.toFloat() / expectedPoints.toFloat()).coerceAtMost(1f)
                 onProgress?.invoke(progress)
+            }
+        }
+
+        val queryDao = rideQueryDao
+        if (queryDao != null) {
+            if (maxPointId != null) {
+                var afterId = 0L
+                while (true) {
+                    val chunk = queryDao.getPointsAfterId(afterId = afterId, maxId = maxPointId, limit = pageSize)
+                    if (chunk.isEmpty()) break
+                    emitPage(chunk)
+                    afterId = chunk.last().id
+                    if (chunk.size < pageSize) break
+                }
+            }
+        } else {
+            // Fallback without keyset support (test doubles): OFFSET paging, still filtered and
+            // counted so the manifest matches what was written.
+            var offset = 0
+            while (offset < expectedPoints) {
+                val chunk = ridePointDao.getPointsPaged(limit = pageSize, offset = offset)
+                if (chunk.isEmpty()) break
+                emitPage(chunk)
+                offset += chunk.size
             }
         }
         writer.write("]")
         writer.flush()
         zip.closeEntry()
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return PointsWriteResult(
+            checksum = digest.digest().joinToString("") { "%02x".format(it) },
+            pointCount = written
+        )
     }
 
     /**
