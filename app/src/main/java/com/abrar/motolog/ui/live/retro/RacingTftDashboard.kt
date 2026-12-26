@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -361,7 +363,8 @@ fun RacingTftDashboard(
                 themeColors = themeColors,
                 batteryState = batteryState,
                 altitudeDisplay = altitudeDisplay,
-                headingDisplay = headingDisplay
+                headingDisplay = headingDisplay,
+                showExtendedInfo = maxWidth >= LANDSCAPE_NARROW_WIDTH
             )
         } else {
             TftPortraitView(
@@ -446,7 +449,8 @@ private fun TftLandscapeView(
     themeColors: ThemeColors,
     batteryState: BatteryState,
     altitudeDisplay: String,
-    headingDisplay: String
+    headingDisplay: String,
+    showExtendedInfo: Boolean = true
 ) {
     Column(
         modifier = Modifier
@@ -521,11 +525,19 @@ private fun TftLandscapeView(
             }
 
             // Middle: Bike / Status banner + Distance/Max + Swipeable Moving/Overall Stats
-            Column(
+            // Scrolls (with min height = panel height so SpaceBetween still spreads on tall
+            // screens) so the stats can't be clipped on ~360dp-tall landscape phones.
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1.2f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .fillMaxHeight()
+            ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
             ) {
                 CockpitRideStatusStrip(
                     isIdle = isIdle,
@@ -568,6 +580,7 @@ private fun TftLandscapeView(
                     themeColors = themeColors
                 )
             }
+            }
 
             // Right: Live status pills (semantic colors, >= 16sp)
             TftRealStatusColumn(
@@ -600,6 +613,7 @@ private fun TftLandscapeView(
             batteryState = batteryState,
             altitudeDisplay = altitudeDisplay,
             headingDisplay = headingDisplay,
+            showExtendedInfo = showExtendedInfo,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -647,10 +661,17 @@ private fun TftPortraitView(
     altitudeDisplay: String,
     headingDisplay: String
 ) {
+    // Small phones (e.g. 360x640 dp minus system bars) can't fit every card plus a weighted
+    // gauge: the weighted gauge would collapse to nothing and the controls would be clipped.
+    // There the column scrolls and the gauge gets a fixed, readable height instead.
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val isShortScreen = maxHeight < PORTRAIT_SHORT_SCREEN_HEIGHT
+    val fixedGaugeHeight = (maxWidth * 0.72f).coerceIn(200.dp, 300.dp)
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(themeColors.background)
+            .then(if (isShortScreen) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -803,7 +824,7 @@ private fun TftPortraitView(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.25f)
+                .then(if (isShortScreen) Modifier.height(fixedGaugeHeight) else Modifier.weight(1.25f))
                 .clip(RoundedCornerShape(20.dp))
                 .background(themeColors.surface),
             contentAlignment = Alignment.Center
@@ -941,7 +962,11 @@ private fun TftPortraitView(
             )
         }
     }
+    }
 }
+
+private val PORTRAIT_SHORT_SCREEN_HEIGHT = 600.dp
+private val LANDSCAPE_NARROW_WIDTH = 720.dp
 
 @Composable
 private fun SwipeableStatsSection(
@@ -1269,7 +1294,8 @@ private fun TftLandscapeBottomBar(
     batteryState: BatteryState,
     altitudeDisplay: String,
     headingDisplay: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showExtendedInfo: Boolean = true
 ) {
     Row(
         modifier = modifier
@@ -1295,6 +1321,9 @@ private fun TftLandscapeBottomBar(
                 themeColors = themeColors
             )
 
+            // On narrow landscape phones the Map/Route/controls take most of the bar;
+            // drop the secondary readouts there rather than squeezing them into clipped text.
+            if (showExtendedInfo) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1343,6 +1372,7 @@ private fun TftLandscapeBottomBar(
                 ),
                 maxLines = 1
             )
+            }
         }
 
         Row(

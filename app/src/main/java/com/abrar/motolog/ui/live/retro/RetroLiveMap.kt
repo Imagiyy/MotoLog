@@ -1,17 +1,20 @@
 package com.abrar.motolog.ui.live.retro
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,8 +40,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsOff
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Place
@@ -62,18 +63,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 import com.abrar.motolog.shared.domain.model.ManeuverType
@@ -172,32 +174,31 @@ fun RetroLiveMap(
     }
 
     var mapUnavailable by remember { mutableStateOf(false) }
-    var followRider by remember { mutableStateOf(true) }
+    // Saveable so rotating mid-ride keeps the rider's follow/free-pan choice.
+    var followRider by rememberSaveable { mutableStateOf(true) }
+    // Last camera position, saved across rotation so the map doesn't jump back to the default.
+    var savedCamera by rememberSaveable { mutableStateOf<List<Double>?>(null) }
     val isDarkMap = defaultMapTheme == MapThemePreference.DARK
-    var isHudMinimized by rememberSaveable { mutableStateOf(false) }
-    var wasNavigating by rememberSaveable { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     val navState = navigationUiState as? NavigationUiState.Navigating
-    LaunchedEffect(navState != null) {
-        if (navState != null && !wasNavigating) {
-            isHudMinimized = true
-            wasNavigating = true
-        } else if (navState == null) {
-            wasNavigating = false
-        }
-    }
 
     val initialCameraPosition = remember {
-        if (latitude != null && longitude != null) {
-            CameraPosition(
+        val saved = savedCamera
+        when {
+            saved != null && saved.size == 5 -> CameraPosition(
+                bearing = saved[0],
+                target = Position(saved[1], saved[2]),
+                tilt = saved[3],
+                zoom = saved[4]
+            )
+            latitude != null && longitude != null -> CameraPosition(
                 bearing = 0.0,
                 target = Position(longitude, latitude),
                 tilt = 0.0,
                 zoom = 16.0
             )
-        } else {
-            CameraPosition(
+            else -> CameraPosition(
                 bearing = 0.0,
                 target = Position(0.0, 0.0),
                 tilt = 0.0,
@@ -327,262 +328,86 @@ fun RetroLiveMap(
         }
     }
 
+    LaunchedEffect(mapState) {
+        snapshotFlow { mapState.cameraPosition }
+            .collect { pos ->
+                if (pos.zoom > 1.0) {
+                    savedCamera = listOf(pos.bearing, pos.target.longitude, pos.target.latitude, pos.tilt, pos.zoom)
+                }
+            }
+    }
+
     val uiOptions = remember {
         MapUiOptions {
             renderMode = AndroidRenderMode.Texture
         }
     }
 
-    Box(modifier = modifier) {
+    RetroLiveMapLayout(
+        stats = stats,
+        speedKmh = speedKmh,
+        isMetric = isMetric,
+        pauseState = pauseState,
+        isGpsLost = isGpsLost,
+        isSpeedAlert = isSpeedAlert,
+        attribution = mapStyleProvider.getAttribution(),
+        mapUnavailable = mapUnavailable,
+        navState = navState,
+        isFollowingRider = followRider,
+        onRecenterClick = {
+            followRider = true
+            onRecenterCamera()
+            if (latitude != null && longitude != null) {
+                coroutineScope.launch {
+                    try {
+                        val isHeadUp = cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP
+                        val targetBearing = if (isHeadUp && bearingDegrees != null && speedKmh >= 3.0) bearingDegrees else 0.0
+                        val targetTilt = if (isHeadUp && speedKmh >= 3.0) 35.0 else 0.0
+                        mapState.animateCameraPosition(
+                            CameraPosition(
+                                bearing = targetBearing,
+                                target = Position(longitude, latitude),
+                                tilt = targetTilt,
+                                zoom = 16.5
+                            ),
+                            CameraAnimation.Ease(duration = 500.milliseconds)
+                        )
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                    }
+                }
+            }
+        },
+        onNavRecenterClick = {
+            followRider = true
+            onRecenterCamera()
+        },
+        onPauseClick = onPauseClick,
+        onResumeClick = onResumeClick,
+        onStopConfirmed = onStopConfirmed,
+        onSwitchToCockpit = onSwitchToCockpit,
+        onNavigateToDestination = onNavigateToDestination,
+        onEndNavigation = onEndNavigation,
+        onToggleCameraMode = onToggleCameraMode,
+        onDismissArrival = onDismissArrival,
+        onManualReroute = onManualReroute,
+        onDismissRerouteError = onDismissRerouteError,
+        onToggleMute = onToggleMute,
+        bikeName = bikeName,
+        onSelectBikeClick = onSelectBikeClick,
+        themeColors = themeColors,
+        isIdle = isIdle,
+        onStartClick = onStartClick,
+        modifier = modifier
+    ) { cameraPadding ->
+        // cameraPadding keeps the rider puck centred in the part of the map that is not
+        // covered by HUD cards, and moves MapLibre's logo/attribution ornaments with it.
         MaplibreMap(
             state = mapState,
+            cameraPadding = cameraPadding,
             uiOptions = uiOptions,
             modifier = Modifier.fillMaxSize()
         )
-
-        // Top Header Controls
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable { onSwitchToCockpit() },
-                    color = themeColors.surface.copy(alpha = 0.94f),
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Speed,
-                            contentDescription = "Switch to Cockpit",
-                            tint = themeColors.accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Cockpit",
-                            color = themeColors.onSurface,
-                            style = MotoLogTelemetryTypography.midRideAction
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable { onNavigateToDestination() },
-                    color = themeColors.surface.copy(alpha = 0.94f),
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Navigation,
-                            contentDescription = "Navigate to destination",
-                            tint = themeColors.accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Route",
-                            color = themeColors.onSurface,
-                            style = MotoLogTelemetryTypography.midRideAction
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        followRider = true
-                        onRecenterCamera()
-                        if (latitude != null && longitude != null) {
-                            coroutineScope.launch {
-                                try {
-                                    val isHeadUp = cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP
-                                    val targetBearing = if (isHeadUp && bearingDegrees != null && speedKmh >= 3.0) bearingDegrees else 0.0
-                                    val targetTilt = if (isHeadUp && speedKmh >= 3.0) 35.0 else 0.0
-                                    mapState.animateCameraPosition(
-                                        CameraPosition(
-                                            bearing = targetBearing,
-                                            target = Position(longitude, latitude),
-                                            tilt = targetTilt,
-                                            zoom = 16.5
-                                        ),
-                                        CameraAnimation.Ease(duration = 500.milliseconds)
-                                    )
-                                } catch (_: Exception) {
-                                }
-                            }
-                        }
-                    },
-                color = if (followRider) themeColors.accentContainer else themeColors.surface.copy(alpha = 0.94f),
-                shadowElevation = 2.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.GpsFixed,
-                        contentDescription = "Recenter on rider",
-                        tint = if (followRider) themeColors.onAccentContainer else themeColors.mutedText,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-        }
-
-        if (navState != null) {
-            NavigationTurnGuidanceCard(
-                navState = navState,
-                isMetric = isMetric,
-                themeColors = themeColors,
-                onManualReroute = onManualReroute,
-                onDismissRerouteError = onDismissRerouteError,
-                onToggleMute = onToggleMute,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 68.dp, start = 12.dp, end = 12.dp)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(12.dp)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        if (dragAmount > 20) {
-                            isHudMinimized = true
-                        } else if (dragAmount < -20) {
-                            isHudMinimized = false
-                        }
-                    }
-                },
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (navState != null) {
-                NavigationBottomBar(
-                    navState = navState,
-                    isMetric = isMetric,
-                    themeColors = themeColors,
-                    onEndNavigation = onEndNavigation,
-                    onToggleCameraMode = onToggleCameraMode,
-                    onRecenterCamera = {
-                        followRider = true
-                        onRecenterCamera()
-                    }
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MapAttributionBadge(
-                    attribution = mapStyleProvider.getAttribution(),
-                    mapUnavailable = mapUnavailable,
-                    themeColors = themeColors
-                )
-
-                Surface(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable { isHudMinimized = !isHudMinimized },
-                    color = themeColors.surface.copy(alpha = 0.94f),
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isHudMinimized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isHudMinimized) "Show stats" else "Hide stats",
-                            tint = themeColors.accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = if (isHudMinimized) "Show stats" else "Hide stats",
-                            color = themeColors.onSurface,
-                            style = MotoLogTelemetryTypography.midRideAction
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = !isHudMinimized,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                RetroMiniCockpitCluster(
-                    stats = stats,
-                    speedKmh = speedKmh,
-                    isMetric = isMetric,
-                    pauseState = pauseState,
-                    isGpsLost = isGpsLost,
-                    isSpeedAlert = isSpeedAlert,
-                    onPauseClick = onPauseClick,
-                    onResumeClick = onResumeClick,
-                    onStopConfirmed = onStopConfirmed,
-                    bikeName = bikeName,
-                    onSelectBikeClick = onSelectBikeClick,
-                    themeColors = themeColors,
-                    isIdle = isIdle,
-                    onStartClick = onStartClick
-                )
-            }
-
-            AnimatedVisibility(
-                visible = isHudMinimized,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                RetroCompactMinimizedHudPill(
-                    speedKmh = speedKmh,
-                    isMetric = isMetric,
-                    pauseState = pauseState,
-                    isGpsLost = isGpsLost,
-                    isSpeedAlert = isSpeedAlert,
-                    onPauseClick = onPauseClick,
-                    onResumeClick = onResumeClick,
-                    onStopConfirmed = onStopConfirmed,
-                    themeColors = themeColors,
-                    isIdle = isIdle,
-                    onStartClick = onStartClick
-                )
-            }
-        }
-
-        if (navState != null && navState.isArrived) {
-            NavigationArrivalOverlay(
-                destinationName = navState.destinationName,
-                themeColors = themeColors,
-                onFinishNavigation = onEndNavigation,
-                onDismiss = onDismissArrival,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp)
-            )
-        }
     }
 }
 
@@ -606,109 +431,74 @@ private fun RetroMapUnavailableFallback(
     onStartClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.background(themeColors.background)) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)),
-                color = themeColors.surface
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Map unavailable",
-                        color = themeColors.accent,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Map rendering is unavailable on this device architecture. All GPS telemetry and route recording remain active.",
-                        color = themeColors.mutedText,
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-
-        Row(
+    // One scrolling column: the notice, controls and stats can never overlap or be clipped,
+    // whatever the orientation or screen height.
+    Column(
+        modifier = modifier
+            .background(themeColors.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        MapPillButton(
+            icon = Icons.Default.Speed,
+            label = "Cockpit",
+            contentDescription = "Switch to Cockpit",
+            onClick = onSwitchToCockpit,
+            themeColors = themeColors
+        )
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
+                .clip(RoundedCornerShape(16.dp)),
+            color = themeColors.surface
         ) {
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable { onSwitchToCockpit() },
-                color = themeColors.surface
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Speed,
-                        contentDescription = "Switch to Cockpit",
-                        tint = themeColors.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Cockpit",
-                        color = themeColors.onSurface,
-                        style = MotoLogTelemetryTypography.midRideAction
-                    )
-                }
+                Text(
+                    text = "Map unavailable",
+                    color = themeColors.accent,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Map rendering is unavailable on this device architecture. All GPS telemetry and route recording remain active.",
+                    color = themeColors.mutedText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center
+                )
             }
         }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MapAttributionBadge(
-                attribution = mapStyleProvider.getAttribution(),
-                mapUnavailable = true,
-                themeColors = themeColors
-            )
-            RetroMiniCockpitCluster(
-                stats = stats,
-                speedKmh = speedKmh,
-                isMetric = isMetric,
-                pauseState = pauseState,
-                isGpsLost = isGpsLost,
-                isSpeedAlert = isSpeedAlert,
-                onPauseClick = onPauseClick,
-                onResumeClick = onResumeClick,
-                onStopConfirmed = onStopConfirmed,
-                bikeName = bikeName,
-                onSelectBikeClick = onSelectBikeClick,
-                themeColors = themeColors,
-                isIdle = isIdle,
-                onStartClick = onStartClick
-            )
-        }
+        RetroMiniCockpitCluster(
+            stats = stats,
+            speedKmh = speedKmh,
+            isMetric = isMetric,
+            pauseState = pauseState,
+            isGpsLost = isGpsLost,
+            isSpeedAlert = isSpeedAlert,
+            onPauseClick = onPauseClick,
+            onResumeClick = onResumeClick,
+            onStopConfirmed = onStopConfirmed,
+            bikeName = bikeName,
+            onSelectBikeClick = onSelectBikeClick,
+            themeColors = themeColors,
+            isIdle = isIdle,
+            onStartClick = onStartClick
+        )
+        MapAttributionBadge(
+            attribution = mapStyleProvider.getAttribution(),
+            mapUnavailable = true,
+            themeColors = themeColors
+        )
     }
 }
 
 @Composable
-private fun RetroMiniCockpitCluster(
+internal fun RetroMiniCockpitCluster(
     stats: RideStats,
     speedKmh: Double,
     isMetric: Boolean,
@@ -723,7 +513,9 @@ private fun RetroMiniCockpitCluster(
     themeColors: ThemeColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** False when speed + Pause/Stop are pinned elsewhere (landscape side panel). */
+    showSpeedAndControls: Boolean = true
 ) {
     var showOverallStats by rememberSaveable { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -749,7 +541,7 @@ private fun RetroMiniCockpitCluster(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp)),
-        color = themeColors.surface.copy(alpha = 0.95f),
+        color = themeColors.surface,
         shadowElevation = 3.dp
     ) {
         Column(
@@ -861,7 +653,7 @@ private fun RetroMiniCockpitCluster(
 
                 val displaySpeed = if (isMetric) speedKmh else speedKmh * 0.621371
                 val unitLabel = if (isMetric) "km/h" else "mph"
-                Row(verticalAlignment = Alignment.Bottom) {
+                if (showSpeedAndControls) Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = displaySpeed.toInt().coerceAtLeast(0).toString(),
                         color = themeColors.onSurface,
@@ -931,7 +723,9 @@ private fun RetroMiniCockpitCluster(
                 }
             }
 
-            if (isIdle) {
+            if (!showSpeedAndControls) {
+                // Speed and ride controls are pinned in the landscape side panel.
+            } else if (isIdle) {
                 Button(
                     onClick = onStartClick,
                     shape = RoundedCornerShape(12.dp),
@@ -999,7 +793,7 @@ private fun MapStatTile(
 }
 
 @Composable
-private fun MapAttributionBadge(
+internal fun MapAttributionBadge(
     attribution: String,
     mapUnavailable: Boolean,
     themeColors: ThemeColors,
@@ -1010,7 +804,7 @@ private fun MapAttributionBadge(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
-        color = themeColors.surface.copy(alpha = 0.88f)
+        color = themeColors.surface
     ) {
         Text(
             text = if (mapUnavailable) "Map offline • $attribution" else attribution,
@@ -1022,7 +816,7 @@ private fun MapAttributionBadge(
 }
 
 @Composable
-private fun RetroCompactMinimizedHudPill(
+internal fun RetroCompactMinimizedHudPill(
     speedKmh: Double,
     isMetric: Boolean,
     pauseState: PauseState,
@@ -1034,7 +828,8 @@ private fun RetroCompactMinimizedHudPill(
     themeColors: ThemeColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    speedFontSize: TextUnit = 28.sp
 ) {
     val displaySpeed = if (isMetric) speedKmh else speedKmh * 0.621371
     val speedUnit = if (isMetric) "km/h" else "mph"
@@ -1043,53 +838,56 @@ private fun RetroCompactMinimizedHudPill(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp)),
-        color = themeColors.surface.copy(alpha = 0.95f),
+        color = themeColors.surface,
         shadowElevation = 3.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                RetroJewelLamp(
-                    label = when {
-                        isGpsLost -> "GPS"
-                        pauseState == PauseState.AUTO_PAUSED -> "Auto"
-                        pauseState.isPaused -> "Pause"
-                        else -> "Live"
-                    },
-                    isActive = !isIdle,
-                    color = if (isGpsLost) JewelColor.RED else if (pauseState.isPaused) JewelColor.AMBER else JewelColor.GREEN,
-                    themeColors = themeColors,
-                    shouldBlink = pauseState.isPaused || isGpsLost
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // Speed + Pause + Hold-stop need ~400dp in one row; on narrower containers
+            // (small portrait phones, the landscape side panel) stack them instead of clipping.
+            val stacked = maxWidth < HUD_PILL_SINGLE_ROW_MIN_WIDTH
 
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = String.format(Locale.US, "%.0f", displaySpeed),
-                        color = themeColors.onSurface,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = TelemetryNumericFontFamily,
-                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMERIC_FEATURE)
+            val speedBlock: @Composable () -> Unit = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RetroJewelLamp(
+                        label = when {
+                            isGpsLost -> "GPS"
+                            pauseState == PauseState.AUTO_PAUSED -> "Auto"
+                            pauseState.isPaused -> "Pause"
+                            isSpeedAlert -> "Alert"
+                            else -> "Live"
+                        },
+                        isActive = !isIdle,
+                        color = if (isGpsLost || isSpeedAlert) JewelColor.RED else if (pauseState.isPaused) JewelColor.AMBER else JewelColor.GREEN,
+                        themeColors = themeColors,
+                        shouldBlink = pauseState.isPaused || isGpsLost
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = speedUnit,
-                        color = themeColors.mutedText,
-                        style = MotoLogTelemetryTypography.midRideUnit,
-                        modifier = Modifier.padding(bottom = 3.dp)
-                    )
+
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = String.format(Locale.US, "%.0f", displaySpeed.coerceAtLeast(0.0)),
+                            color = themeColors.onSurface,
+                            fontSize = speedFontSize,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = TelemetryNumericFontFamily,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = TABULAR_NUMERIC_FEATURE),
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = speedUnit,
+                            color = themeColors.mutedText,
+                            style = MotoLogTelemetryTypography.midRideUnit,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
-            if (isIdle) {
+            val startButton: @Composable (Modifier) -> Unit = { mod ->
                 Button(
                     onClick = onStartClick,
                     shape = RoundedCornerShape(12.dp),
@@ -1097,59 +895,105 @@ private fun RetroCompactMinimizedHudPill(
                         containerColor = themeColors.accent,
                         contentColor = themeColors.onAccent
                     ),
-                    modifier = Modifier.height(56.dp)
+                    modifier = mod.height(56.dp)
                 ) {
                     Text(
                         text = "Start ride",
-                        style = MotoLogTelemetryTypography.midRideAction.copy(fontWeight = FontWeight.Bold)
+                        style = MotoLogTelemetryTypography.midRideAction.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1
                     )
                 }
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            }
+
+            val pauseButton: @Composable (Modifier) -> Unit = { mod ->
+                Surface(
+                    onClick = {
+                        if (pauseState.isPaused) onResumeClick() else onPauseClick()
+                    },
+                    modifier = mod.height(56.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (pauseState.isPaused) themeColors.accent else themeColors.surfaceVariant
                 ) {
-                    Surface(
-                        onClick = {
-                            if (pauseState.isPaused) onResumeClick() else onPauseClick()
-                        },
-                        modifier = Modifier
-                            .height(56.dp)
-                            .widthIn(min = 84.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (pauseState.isPaused) themeColors.accent else themeColors.surfaceVariant
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                     ) {
+                        Icon(
+                            imageVector = if (pauseState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            contentDescription = null,
+                            tint = if (pauseState.isPaused) themeColors.onAccent else themeColors.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (pauseState.isPaused) "Resume" else "Pause",
+                            color = if (pauseState.isPaused) themeColors.onAccent else themeColors.onSurface,
+                            style = MotoLogTelemetryTypography.midRideAction,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (stacked) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    speedBlock()
+                    if (isIdle) {
+                        startButton(Modifier.fillMaxWidth())
+                    } else {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = if (pauseState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                contentDescription = null,
-                                tint = if (pauseState.isPaused) themeColors.onAccent else themeColors.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = if (pauseState.isPaused) "Resume" else "Pause",
-                                color = if (pauseState.isPaused) themeColors.onAccent else themeColors.onSurface,
-                                style = MotoLogTelemetryTypography.midRideAction
+                            pauseButton(Modifier.weight(1f))
+                            RetroHoldToStopButton(
+                                onStopConfirmed = onStopConfirmed,
+                                label = "Hold stop",
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .height(56.dp)
                             )
                         }
                     }
-
-                    RetroHoldToStopButton(
-                        onStopConfirmed = onStopConfirmed,
-                        label = "Hold stop",
-                        modifier = Modifier
-                            .widthIn(min = 124.dp)
-                            .height(56.dp)
-                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    speedBlock()
+                    if (isIdle) {
+                        startButton(Modifier)
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pauseButton(Modifier.widthIn(min = 84.dp))
+                            RetroHoldToStopButton(
+                                onStopConfirmed = onStopConfirmed,
+                                label = "Hold stop",
+                                modifier = Modifier
+                                    .widthIn(min = 124.dp)
+                                    .height(56.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+internal val HUD_PILL_SINGLE_ROW_MIN_WIDTH = 400.dp
 
 /**
  * Top turn-by-turn guidance card for glanceable rider navigation.
@@ -1162,18 +1006,19 @@ fun NavigationTurnGuidanceCard(
     onManualReroute: () -> Unit = {},
     onDismissRerouteError: () -> Unit = {},
     onToggleMute: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp)),
-        color = themeColors.surface.copy(alpha = 0.95f),
+        color = themeColors.surface,
         shadowElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(if (compact) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
         ) {
             if (navState.rerouteErrorMessage != null) {
                 Row(
@@ -1326,7 +1171,7 @@ fun NavigationTurnGuidanceCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    modifier = Modifier.size(52.dp),
+                    modifier = Modifier.size(if (compact) 48.dp else 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     color = themeColors.accentContainer
                 ) {
@@ -1362,7 +1207,7 @@ fun NavigationTurnGuidanceCard(
 
                 Surface(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(56.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onToggleMute() },
                     color = if (navState.isMuted) themeColors.gpsWarning.copy(alpha = 0.20f) else themeColors.surfaceVariant
@@ -1402,25 +1247,26 @@ fun NavigationBottomBar(
     onEndNavigation: () -> Unit,
     onToggleCameraMode: () -> Unit,
     onRecenterCamera: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp)),
-        color = themeColors.surface.copy(alpha = 0.95f),
+        color = themeColors.surface,
         shadowElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(if (compact) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Remaining",
                         color = themeColors.mutedText,
@@ -1469,19 +1315,23 @@ fun NavigationBottomBar(
                     text = navState.destinationName,
                     color = themeColors.onSurface,
                     style = MotoLogTelemetryTypography.midRideLabel,
+                    modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Row(
+            // FlowRow: North-up + Recenter + End route don't fit one row on narrow
+            // phones or in the landscape side panel, so wrap instead of clipping End route.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(56.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onToggleCameraMode() },
                     color = themeColors.surfaceVariant
@@ -1508,7 +1358,7 @@ fun NavigationBottomBar(
                 if (navState.cameraFollowMode == CameraFollowMode.FREE) {
                     Surface(
                         modifier = Modifier
-                            .height(48.dp)
+                            .height(56.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { onRecenterCamera() },
                         color = themeColors.accentContainer
@@ -1533,8 +1383,6 @@ fun NavigationBottomBar(
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
-
                 Button(
                     onClick = onEndNavigation,
                     shape = RoundedCornerShape(10.dp),
@@ -1542,7 +1390,7 @@ fun NavigationBottomBar(
                         containerColor = themeColors.gpsError,
                         contentColor = SemanticGpsColors.OnSemanticDark
                     ),
-                    modifier = Modifier.height(52.dp)
+                    modifier = Modifier.height(56.dp)
                 ) {
                     Text(
                         text = "End route",
@@ -1567,13 +1415,16 @@ fun NavigationArrivalOverlay(
 ) {
     Surface(
         modifier = modifier
+            .widthIn(max = 480.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp)),
         color = themeColors.surface,
         shadowElevation = 6.dp
     ) {
         Column(
-            modifier = Modifier.padding(22.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1611,7 +1462,7 @@ fun NavigationArrivalOverlay(
                     onClick = onFinishNavigation,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .height(56.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = themeColors.accent,
@@ -1625,7 +1476,7 @@ fun NavigationArrivalOverlay(
                 }
                 Surface(
                     modifier = Modifier
-                        .height(52.dp)
+                        .height(56.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onDismiss() },
                     color = themeColors.surfaceVariant
