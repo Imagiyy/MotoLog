@@ -62,7 +62,8 @@ class RideNotificationManager @Inject constructor(
         isMetric: Boolean = true,
         destinationName: String? = null,
         remainingDistanceMeters: Double? = null,
-        nextInstructionText: String? = null
+        nextInstructionText: String? = null,
+        locationIssueText: String? = null
     ): Notification {
         // Content Intent: Open MainActivity
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -130,6 +131,8 @@ class RideNotificationManager @Inject constructor(
         ).build()
 
         val title = when {
+            locationIssueText != null && !isWaitingGps -> "MotoLog: Location problem"
+            locationIssueText != null -> "MotoLog: Location is off"
             destinationName != null -> "To $destinationName"
             isWaitingGps -> "MotoLog: Waiting for GPS"
             isGpsLost -> "MotoLog: GPS Signal Lost"
@@ -152,7 +155,8 @@ class RideNotificationManager @Inject constructor(
         val speedStr = com.abrar.motolog.shared.domain.engine.UnitConverter.formatSpeedWithUnit(stats.currentSpeedKmh, isMetric)
 
         val contentText = when {
-            destinationName != null && nextInstructionText != null -> {
+            locationIssueText != null -> locationIssueText
+            destinationName != null && !nextInstructionText.isNullOrBlank() -> {
                 val remDistStr = remainingDistanceMeters?.let {
                     com.abrar.motolog.shared.domain.engine.UnitConverter.formatDistanceWithUnit(it, isMetric)
                 } ?: "--"
@@ -182,7 +186,9 @@ class RideNotificationManager @Inject constructor(
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_WORKOUT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            // Public: speed/distance/turn text is not sensitive, and PRIVATE hides the Pause/Stop
+            // actions on secure lockscreens, which is exactly where gloved riders need them.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
         if (!isWaitingGps) {
             builder.addAction(pauseResumeAction)
@@ -190,5 +196,69 @@ class RideNotificationManager @Inject constructor(
         }
 
         return builder.build()
+    }
+
+    /**
+     * Shown when the service died mid-ride and could not restart itself (OEM kill, background
+     * foreground-service restrictions). Opens the app, where the recovery prompt offers to continue,
+     * save, or discard the ride.
+     */
+    fun showRideInterrupted(rideId: Long) {
+        ensureAlertChannel()
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_INTERRUPTED_RIDE_ID, rideId)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            4,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Ride interrupted")
+            .setContentText("Recording stopped unexpectedly. Tap to resume or save your ride.")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "Your phone stopped MotoLog in the background. Tap to resume or save your ride. " +
+                        "Allowing MotoLog to run unrestricted in battery settings prevents this."
+                )
+            )
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        try {
+            notificationManager.notify(INTERRUPTED_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS revoked; the in-app recovery prompt still appears on next launch.
+        }
+    }
+
+    fun cancelRideInterrupted() {
+        notificationManager.cancel(INTERRUPTED_NOTIFICATION_ID)
+    }
+
+    private fun ensureAlertChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (notificationManager.getNotificationChannel(ALERT_CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "Ride Alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerts when ride recording is interrupted"
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+    }
+
+    companion object {
+        const val ALERT_CHANNEL_ID = "motolog_ride_alerts_channel"
+        const val INTERRUPTED_NOTIFICATION_ID = 1002
+        const val EXTRA_INTERRUPTED_RIDE_ID = "EXTRA_INTERRUPTED_RIDE_ID"
     }
 }
