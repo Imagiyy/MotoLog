@@ -9,6 +9,23 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
+ * How much history is attached to a bike. Deleting a bike cascades to its fuel logs,
+ * maintenance items and mileage cycles, so a bike with any of these is archived instead.
+ */
+data class BikeDataCounts(
+    val rides: Int = 0,
+    val fuelLogs: Int = 0,
+    val maintenanceItems: Int = 0,
+    val mileageCycles: Int = 0
+) {
+    val hasAnyData: Boolean
+        get() = rides > 0 || fuelLogs > 0 || maintenanceItems > 0 || mileageCycles > 0
+
+    /** True when removing the bike must archive it rather than hard-delete it. */
+    val requiresArchive: Boolean get() = hasAnyData
+}
+
+/**
  * Repository interface for managing garage data:
  * motorcycles, odometer readings, maintenance schedules, and fuel logs.
  */
@@ -30,7 +47,14 @@ interface GarageRepository {
     ): Long
     suspend fun updateBike(bike: BikeEntity)
     suspend fun setOdometer(bikeId: Long, targetOdometerKm: Double)
+    /**
+     * Archives the bike when it has any rides, fuel logs, maintenance items or mileage
+     * cycles (see [BikeDataCounts.requiresArchive]); hard-deletes it only when it has none.
+     * @return true if deleted, false if archived (or not found).
+     */
     suspend fun archiveOrDeleteBike(bikeId: Long): Boolean
+    suspend fun getBikeDataCounts(bikeId: Long): BikeDataCounts
+    suspend fun restoreBike(bikeId: Long)
 
     // Maintenance
     fun observeMaintenanceItems(bikeId: Long): Flow<List<MaintenanceItemEntity>>

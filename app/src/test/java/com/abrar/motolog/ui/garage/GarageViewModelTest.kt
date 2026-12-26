@@ -10,6 +10,7 @@ import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.shared.domain.model.FuelMileageStats
 import com.abrar.motolog.shared.domain.model.MaintenanceEvaluation
+import com.abrar.motolog.domain.repository.BikeDataCounts
 import com.abrar.motolog.domain.repository.GarageRepository
 import com.abrar.motolog.domain.engine.calculate
 import com.abrar.motolog.shared.domain.engine.FuelMileageCalculator
@@ -78,7 +79,7 @@ class GarageViewModelTest {
         fakeGarageRepository.currentBikeIdFlow.value = 1L
         fakeRideDao.distanceMap[1L] = 150_000.0 // 150 km recorded
 
-        viewModel = GarageViewModel(fakeGarageRepository, fakeBikeDao, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -99,7 +100,7 @@ class GarageViewModelTest {
             FuelLogEntity(id = 2L, bikeId = 1L, odometerKm = 5350.0, litres = 10.0, totalCost = 1050.0, isFullTank = false)
         )
 
-        viewModel = GarageViewModel(fakeGarageRepository, fakeBikeDao, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -107,9 +108,11 @@ class GarageViewModelTest {
         val bikeItem = state.bikes[0]
         assertEquals(2, bikeItem.fuelLogsCount)
         assertNotNull(bikeItem.fuelStats.averageKmPerLitre)
-        assertEquals(5350.0 / 20.0, bikeItem.fuelStats.averageKmPerLitre!!, 0.001) // 5350 km odometer / 20 L total fuel
+        // Distance is measured from the first logged fill (5000 km), not from 0 km: the old
+        // expectation of 5350 km / 20 L = 267.5 km/l charged 5000 km of pre-logging riding to the logs.
+        assertEquals(350.0 / 20.0, bikeItem.fuelStats.averageKmPerLitre!!, 0.001)
         assertNotNull(bikeItem.fuelStats.averageKmPerCost)
-        assertEquals(5350.0 / 2050.0, bikeItem.fuelStats.averageKmPerCost!!, 0.001) // 5350 km / 2050 cost
+        assertEquals(350.0 / 2050.0, bikeItem.fuelStats.averageKmPerCost!!, 0.001)
         assertEquals(35.0, bikeItem.fuelStats.latestKmPerLitre!!, 0.001) // Latest interval: 350 km / 10 L
         assertEquals(350.0 / 1050.0, bikeItem.fuelStats.latestKmPerCost!!, 0.001) // Latest interval: 350 km / 1050 cost
     }
@@ -121,7 +124,7 @@ class GarageViewModelTest {
         fakeGarageRepository.activeBikesFlow.value = listOf(bike1, bike2)
         fakeGarageRepository.currentBikeIdFlow.value = 1L
 
-        viewModel = GarageViewModel(fakeGarageRepository, fakeBikeDao, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
         advanceUntilIdle()
 
         assertEquals(1L, viewModel.uiState.value.currentBikeId)
@@ -138,7 +141,7 @@ class GarageViewModelTest {
         fakeGarageRepository.activeBikesFlow.value = listOf(bike1)
         fakeGarageRepository.currentBikeIdFlow.value = 1L
 
-        viewModel = GarageViewModel(fakeGarageRepository, fakeBikeDao, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
         advanceUntilIdle()
 
         assertEquals(1L, viewModel.uiState.value.currentBikeId)
@@ -155,7 +158,7 @@ class GarageViewModelTest {
         fakeGarageRepository.activeBikesFlow.value = listOf(bike1)
         fakeGarageRepository.currentBikeIdFlow.value = 1L
 
-        viewModel = GarageViewModel(fakeGarageRepository, fakeBikeDao, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
         advanceUntilIdle()
 
         assertEquals(1L, viewModel.uiState.value.currentBikeId)
@@ -173,7 +176,7 @@ class GarageViewModelTest {
 
     @Test
     fun addBikeDialog_lifecycleAndSubmission() = runTest(testDispatcher) {
-        viewModel = GarageViewModel(fakeGarageRepository, fakeBikeDao, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isAddBikeDialogOpen)
@@ -193,9 +196,9 @@ class GarageViewModelTest {
     @Test
     fun requestArchiveOrDelete_identifiesBikesWithRidesForArchiving() = runTest(testDispatcher) {
         val bikeWithRides = BikeEntity(id = 1L, name = "Ridden Bike")
-        fakeBikeDao.rideCounts[1L] = 5
+        fakeGarageRepository.dataCounts[1L] = BikeDataCounts(rides = 5)
 
-        viewModel = GarageViewModel(fakeGarageRepository, fakeBikeDao, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
         advanceUntilIdle()
 
         viewModel.requestArchiveOrDelete(bikeWithRides)
@@ -203,11 +206,65 @@ class GarageViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(bikeWithRides, state.bikeToArchiveOrDelete)
-        assertTrue(state.bikeHasRides) // Should offer archive
+        assertTrue(state.bikeHasRides)
+        assertTrue(state.bikeRequiresArchive) // Should offer archive
 
         viewModel.dismissArchiveOrDeleteDialog()
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.bikeToArchiveOrDelete)
+        assertNull(viewModel.uiState.value.bikeDataCounts)
+    }
+
+    @Test
+    fun requestArchiveOrDelete_bikeWithoutRidesButWithFuelLogsIsArchivedNotDeleted() = runTest(testDispatcher) {
+        // Review finding: a ride-less bike was hard-deleted, cascading away its fuel logs,
+        // maintenance items and mileage cycles behind a "no recorded rides" prompt.
+        val bike = BikeEntity(id = 2L, name = "Garage Queen")
+        fakeGarageRepository.dataCounts[2L] = BikeDataCounts(fuelLogs = 4, maintenanceItems = 2, mileageCycles = 1)
+
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        advanceUntilIdle()
+        viewModel.requestArchiveOrDelete(bike)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.bikeHasRides)
+        assertTrue(state.bikeRequiresArchive)
+        assertEquals("4 fuel logs, 2 service schedules and 1 mileage cycle", describeBikeData(state.bikeDataCounts!!))
+    }
+
+    @Test
+    fun requestArchiveOrDelete_bikeWithNoHistoryOffersDelete() = runTest(testDispatcher) {
+        val bike = BikeEntity(id = 3L, name = "Typo Bike")
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        advanceUntilIdle()
+        viewModel.requestArchiveOrDelete(bike)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.bikeRequiresArchive)
+    }
+
+    @Test
+    fun archivedBikesAreExposedAndCanBeRestored() = runTest(testDispatcher) {
+        val archived = BikeEntity(id = 9L, name = "Old Bike", isArchived = true)
+        fakeGarageRepository.archivedBikesFlow.value = listOf(archived)
+
+        viewModel = GarageViewModel(fakeGarageRepository, fakeRideDao, fakeMaintenanceDao, settingsRepository)
+        advanceUntilIdle()
+        assertEquals(listOf(archived), viewModel.uiState.value.archivedBikes)
+
+        viewModel.restoreBike(9L)
+        advanceUntilIdle()
+        assertEquals(listOf(9L), fakeGarageRepository.restoredBikeIds)
+        assertTrue(viewModel.uiState.value.archivedBikes.isEmpty())
+        assertEquals(listOf(9L), viewModel.uiState.value.bikes.map { it.bike.id })
+    }
+
+    @Test
+    fun describeBikeData_formatsSingularsAndLists() {
+        assertEquals("1 ride", describeBikeData(BikeDataCounts(rides = 1)))
+        assertEquals("2 rides and 1 fuel log", describeBikeData(BikeDataCounts(rides = 2, fuelLogs = 1)))
+        assertFalse(BikeDataCounts().requiresArchive)
+        assertTrue(BikeDataCounts(mileageCycles = 1).requiresArchive)
     }
 
     private class FakeGarageRepository : GarageRepository {
@@ -243,6 +300,15 @@ class GarageViewModelTest {
         override suspend fun updateBike(bike: BikeEntity) {}
         override suspend fun setOdometer(bikeId: Long, targetOdometerKm: Double) {}
         override suspend fun archiveOrDeleteBike(bikeId: Long): Boolean = true
+        val dataCounts = mutableMapOf<Long, BikeDataCounts>()
+        val restoredBikeIds = mutableListOf<Long>()
+        override suspend fun getBikeDataCounts(bikeId: Long): BikeDataCounts = dataCounts[bikeId] ?: BikeDataCounts()
+        override suspend fun restoreBike(bikeId: Long) {
+            restoredBikeIds += bikeId
+            val bike = archivedBikesFlow.value.find { it.id == bikeId } ?: return
+            archivedBikesFlow.value = archivedBikesFlow.value - bike
+            activeBikesFlow.value = activeBikesFlow.value + bike.copy(isArchived = false)
+        }
         override fun observeMaintenanceItems(bikeId: Long): Flow<List<MaintenanceItemEntity>> = MutableStateFlow(emptyList())
         override fun observeMaintenanceEvaluations(bikeId: Long): Flow<List<MaintenanceEvaluation>> = MutableStateFlow(emptyList())
         override suspend fun addMaintenanceItem(bikeId: Long, name: String, intervalKm: Double?, intervalDays: Int?): Long = 1L

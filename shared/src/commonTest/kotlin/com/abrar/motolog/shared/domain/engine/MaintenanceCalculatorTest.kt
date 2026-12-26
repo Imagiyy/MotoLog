@@ -2,6 +2,7 @@ package com.abrar.motolog.shared.domain.engine
 
 import com.abrar.motolog.shared.domain.model.MaintenanceStatus
 import com.abrar.motolog.shared.domain.model.MaintenanceTask
+import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -147,5 +148,73 @@ class MaintenanceCalculatorTest {
             lastDoneDateEpochMs = sixDaysAgo + 1000L
         )
         assertTrue(MaintenanceCalculator.shouldNotify(servicedAfterNotified, MaintenanceStatus.OVERDUE, now, antiSpamDurationMs))
+    }
+}
+
+class MaintenanceCalculatorUnitsAndDatesTest {
+
+    private val oneHourMs = 60L * 60 * 1000
+    private val oneDayMs = 24 * oneHourMs
+
+    private fun kmItem(lastDoneKm: Double = 10_000.0) = MaintenanceTask(
+        id = 1, bikeId = 1, name = "Oil", intervalKm = 5_000.0, intervalDays = null,
+        lastDoneOdometerKm = lastDoneKm, lastDoneDateEpochMs = 0L
+    )
+
+    @Test
+    fun summaryUsesMilesWhenImperial() {
+        // 1,609.344 km left -> exactly 1,000 mi
+        val ok = MaintenanceCalculator.evaluate(kmItem(), 10_000.0 + 5_000.0 - 1_609.344, 0L, isMetric = false, timeZone = TimeZone.UTC)
+        assertEquals("1,000 mi left", ok.summary)
+        assertEquals(1_609.344, ok.remainingKm!!, 0.001) // numeric field stays in km
+
+        val overdue = MaintenanceCalculator.evaluate(kmItem(), 15_000.0 + 160.9344, 0L, isMetric = false, timeZone = TimeZone.UTC)
+        assertEquals("100 mi overdue", overdue.summary)
+
+        val metric = MaintenanceCalculator.evaluate(kmItem(), 15_000.0 + 160.9344, 0L, timeZone = TimeZone.UTC)
+        assertEquals("161 km overdue", metric.summary)
+    }
+
+    @Test
+    fun summaryForRerendersRepositoryEvaluationInUserUnits() {
+        val eval = MaintenanceCalculator.evaluate(kmItem(), 14_950.0, 0L, timeZone = TimeZone.UTC)
+        assertEquals("Due soon: 50 km remaining", eval.summary)
+        assertEquals("Due soon: 31 mi remaining", MaintenanceCalculator.summaryFor(eval, isMetric = false))
+        assertEquals(eval.summary, MaintenanceCalculator.summaryFor(eval, isMetric = true))
+    }
+
+    @Test
+    fun customDueSoonThresholdStillProducesASummaryPart() {
+        // Before, the summary re-checked the default 100 km threshold, so a 300 km threshold
+        // with 250 km left rendered as "Due soon: " with nothing after it.
+        val eval = MaintenanceCalculator.evaluate(kmItem(), 14_750.0, 0L, dueSoonKmThreshold = 300.0, timeZone = TimeZone.UTC)
+        assertEquals(MaintenanceStatus.DUE_SOON, eval.status)
+        assertEquals("Due soon: 250 km remaining", eval.summary)
+    }
+
+    @Test
+    fun dayIntervalsCountLocalCalendarDaysNotElapsed24HourBlocks() {
+        // Done at 23:00 UTC on day 0; checked at 09:00 on day 30 (29 days 10 hours later).
+        val doneAt = 1_700_000_000_000L - (1_700_000_000_000L % oneDayMs) + 23 * oneHourMs
+        val checkAt = doneAt + 29 * oneDayMs + 10 * oneHourMs
+        val item = MaintenanceTask(
+            id = 2, bikeId = 1, name = "Chain", intervalKm = null, intervalDays = 30,
+            lastDoneOdometerKm = 0.0, lastDoneDateEpochMs = doneAt
+        )
+        val eval = MaintenanceCalculator.evaluate(item, 0.0, checkAt, timeZone = TimeZone.UTC)
+        // 24h blocks gave 29 elapsed -> "1 days remaining"; it is the 30th calendar day: due today.
+        assertEquals(0, eval.remainingDays)
+        assertEquals(MaintenanceStatus.OVERDUE, eval.status)
+        assertEquals("Due today", eval.summary)
+
+        // The same instants in a UTC+6 zone fall on different local dates (05:00 day 1 -> 15:00 day 30).
+        val dhaka = MaintenanceCalculator.evaluate(item, 0.0, checkAt, timeZone = TimeZone.of("Asia/Dhaka"))
+        assertEquals(1, dhaka.remainingDays)
+        assertEquals("Due soon: 1 day remaining", dhaka.summary)
+    }
+
+    @Test
+    fun calendarDaysNeverNegativeForFutureLastDone() {
+        assertEquals(0, MaintenanceCalculator.calendarDaysBetween(10 * oneDayMs, 0L, TimeZone.UTC))
     }
 }

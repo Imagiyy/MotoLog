@@ -17,6 +17,7 @@ import com.abrar.motolog.shared.domain.engine.MaintenanceCalculator
 import com.abrar.motolog.shared.domain.engine.OdometerCalculator
 import com.abrar.motolog.shared.domain.model.FuelMileageStats
 import com.abrar.motolog.shared.domain.model.MaintenanceEvaluation
+import com.abrar.motolog.domain.repository.BikeDataCounts
 import com.abrar.motolog.domain.repository.GarageRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -117,22 +118,41 @@ class GarageRepositoryImpl @Inject constructor(
     }
 
     override suspend fun archiveOrDeleteBike(bikeId: Long): Boolean = withContext(Dispatchers.IO) {
-        val rideCount = bikeDao.getRideCountForBike(bikeId)
-        val bike = bikeDao.getBikeById(bikeId) ?: return@withContext false
-        val currentSelected = settingsRepository.currentBikeId.firstOrNull()
+        // Deleting cascades to fuel logs, maintenance items and mileage cycles, so only a bike
+        // with no history at all is hard-deleted; anything else is archived. Counting and
+        // acting run in one transaction so a log added in between cannot be wiped.
+        val deleted: Boolean? = database.withTransaction {
+            val bike = bikeDao.getBikeById(bikeId) ?: return@withTransaction null
+            if (countBikeData(bikeId).requiresArchive) {
+                bikeDao.setArchived(bikeId, true)
+                false
+            } else {
+                bikeDao.delete(bike)
+                true
+            }
+        }
+        if (deleted != null && settingsRepository.currentBikeId.firstOrNull() == bikeId) {
+            settingsRepository.setCurrentBikeId(null)
+        }
+        deleted ?: false
+    }
 
-        if (rideCount > 0) {
-            bikeDao.setArchived(bikeId, true)
-            if (currentSelected == bikeId) {
-                settingsRepository.setCurrentBikeId(null)
-            }
-            false // archived
-        } else {
-            bikeDao.delete(bike)
-            if (currentSelected == bikeId) {
-                settingsRepository.setCurrentBikeId(null)
-            }
-            true // deleted
+    override suspend fun getBikeDataCounts(bikeId: Long): BikeDataCounts = withContext(Dispatchers.IO) {
+        countBikeData(bikeId)
+    }
+
+    private suspend fun countBikeData(bikeId: Long): BikeDataCounts = BikeDataCounts(
+        rides = bikeDao.getRideCountForBike(bikeId),
+        fuelLogs = fuelLogDao.getLogsForBikeAscending(bikeId).size,
+        maintenanceItems = maintenanceDao.getItemsForBikeOnce(bikeId).size,
+        mileageCycles = mileageCycleDao.getCyclesForBike(bikeId).size
+    )
+
+    override suspend fun restoreBike(bikeId: Long): Unit = withContext(Dispatchers.IO) {
+        bikeDao.setArchived(bikeId, false)
+        // Mirror addBike: a restored bike that is the only active one becomes current.
+        if (bikeDao.getActiveBikeCount() == 1 && settingsRepository.currentBikeId.firstOrNull() == null) {
+            settingsRepository.setCurrentBikeId(bikeId)
         }
     }
 
@@ -302,10 +322,13 @@ class GarageRepositoryImpl @Inject constructor(
             } else {
                 logs.filter { it.odometerKm >= prevResetOdo }
             }
+            // Same baseline as observeFuelStats so the archived cycle's average matches what the
+            // rider saw: the explicit reset odometer, else the first logged fill (inside the
+            // calculator). Passing initialOdometerKm here would charge pre-logging distance.
             val currentStats = FuelMileageCalculator.calculate(
                 logs = activeLogs,
                 currentOdometerKm = currentOdometerKm,
-                startOdometerKm = prevResetOdo
+                startOdometerKm = bike?.mileageResetOdometerKm
             )
 
             val distance = (currentOdometerKm - prevResetOdo).coerceAtLeast(0.0)

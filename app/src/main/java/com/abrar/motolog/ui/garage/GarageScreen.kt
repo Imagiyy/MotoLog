@@ -23,6 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -69,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abrar.motolog.data.local.entity.BikeEntity
+import com.abrar.motolog.domain.repository.BikeDataCounts
 import com.abrar.motolog.shared.domain.engine.UnitConverter
 import java.util.Locale
 
@@ -80,6 +85,7 @@ fun GarageScreen(
     viewModel: GarageViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var archivedExpanded by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -124,7 +130,7 @@ fun GarageScreen(
                         CircularProgressIndicator()
                     }
                 }
-                uiState.bikes.isEmpty() -> {
+                uiState.bikes.isEmpty() && uiState.archivedBikes.isEmpty() -> {
                     EmptyGarageView(
                         onAddBike = { viewModel.openAddBikeDialog() },
                         modifier = Modifier.fillMaxSize()
@@ -148,6 +154,28 @@ fun GarageScreen(
                                 onDeleteOrArchive = { viewModel.requestArchiveOrDelete(item.bike) }
                             )
                         }
+                        if (uiState.bikes.isEmpty()) {
+                            item(key = "no_active_bikes") {
+                                EmptyGarageView(onAddBike = { viewModel.openAddBikeDialog() })
+                            }
+                        }
+                        if (uiState.archivedBikes.isNotEmpty()) {
+                            item(key = "archived_header") {
+                                ArchivedBikesHeader(
+                                    count = uiState.archivedBikes.size,
+                                    expanded = archivedExpanded,
+                                    onToggle = { archivedExpanded = !archivedExpanded }
+                                )
+                            }
+                            if (archivedExpanded) {
+                                items(uiState.archivedBikes, key = { "archived_${it.id}" }) { bike ->
+                                    ArchivedBikeRow(
+                                        bike = bike,
+                                        onRestore = { viewModel.restoreBike(bike.id) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -167,7 +195,7 @@ fun GarageScreen(
     uiState.bikeToArchiveOrDelete?.let { bike ->
         ArchiveOrDeleteDialog(
             bike = bike,
-            hasRides = uiState.bikeHasRides,
+            counts = uiState.bikeDataCounts,
             onDismiss = { viewModel.dismissArchiveOrDeleteDialog() },
             onConfirm = { viewModel.confirmArchiveOrDelete() }
         )
@@ -720,29 +748,124 @@ private fun AddBikeDialog(
 }
 
 @Composable
+private fun ArchivedBikesHeader(
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onToggle)
+            .padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.Archive,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Archived bikes ($count)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = if (expanded) "Hide archived bikes" else "Show archived bikes",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ArchivedBikeRow(
+    bike: BikeEntity,
+    onRestore: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = bike.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (bike.makeModel.isNotBlank()) {
+                    Text(
+                        text = bike.makeModel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            TextButton(onClick = onRestore) {
+                Icon(Icons.Default.Unarchive, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Restore")
+            }
+        }
+    }
+}
+
+/** Human-readable list of the history that archiving keeps, e.g. "3 rides and 5 fuel logs". */
+internal fun describeBikeData(counts: BikeDataCounts): String {
+    fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
+    val parts = buildList {
+        if (counts.rides > 0) add(plural(counts.rides, "ride", "rides"))
+        if (counts.fuelLogs > 0) add(plural(counts.fuelLogs, "fuel log", "fuel logs"))
+        if (counts.maintenanceItems > 0) add(plural(counts.maintenanceItems, "service schedule", "service schedules"))
+        if (counts.mileageCycles > 0) add(plural(counts.mileageCycles, "mileage cycle", "mileage cycles"))
+    }
+    return when (parts.size) {
+        0 -> "no history"
+        1 -> parts[0]
+        else -> parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+    }
+}
+
+@Composable
 private fun ArchiveOrDeleteDialog(
     bike: BikeEntity,
-    hasRides: Boolean,
+    counts: BikeDataCounts?,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
+    // Unknown counts are treated as "has data" so we never offer a destructive delete blindly.
+    val archive = counts?.requiresArchive ?: true
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(if (hasRides) "Archive Motorcycle" else "Delete Motorcycle")
+            Text(if (archive) "Archive Motorcycle" else "Delete Motorcycle")
         },
         text = {
             Text(
-                if (hasRides) {
-                    "${bike.name} has recorded rides in MotoLog and cannot be permanently deleted. Archiving will hide it from the active garage and selection, while preserving all existing ride history."
+                if (archive && counts != null) {
+                    "${bike.name} has ${describeBikeData(counts)}. Archiving hides it from the garage and bike selection but keeps all of this. You can restore it from Archived bikes."
+                } else if (archive) {
+                    "Archiving hides ${bike.name} from the garage and bike selection but keeps its history. You can restore it from Archived bikes."
                 } else {
-                    "Are you sure you want to delete ${bike.name}? This motorcycle has no recorded rides."
+                    "Delete ${bike.name}? It has no rides, fuel logs, service schedules or mileage cycles. This cannot be undone."
                 }
             )
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(if (hasRides) "Archive" else "Delete")
+                Text(if (archive) "Archive" else "Delete")
             }
         },
         dismissButton = {

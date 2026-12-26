@@ -5,6 +5,10 @@ import com.abrar.motolog.shared.domain.model.MaintenanceEvaluation
 import com.abrar.motolog.shared.domain.model.MaintenanceStatus
 import com.abrar.motolog.shared.domain.model.MaintenanceTask
 import com.abrar.motolog.shared.domain.util.PlatformFormatter
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -16,14 +20,20 @@ import kotlin.math.max
  */
 object MaintenanceCalculator {
 
-    private const val MS_PER_DAY = 86_400_000L
-
+    /**
+     * @param isMetric only affects the human-readable [MaintenanceEvaluation.summary]
+     *   (km vs mi); all numeric fields stay in km.
+     * @param timeZone day intervals are counted in local calendar days, so a 30-day service
+     *   done at 23:00 on the 1st is due on the 31st regardless of the hour.
+     */
     fun evaluate(
         item: MaintenanceTask,
         currentOdometerKm: Double,
         currentEpochMs: Long,
         dueSoonKmThreshold: Double = TrackingConstants.DUE_SOON_KM_THRESHOLD,
-        dueSoonDaysThreshold: Int = TrackingConstants.DUE_SOON_DAYS_THRESHOLD
+        dueSoonDaysThreshold: Int = TrackingConstants.DUE_SOON_DAYS_THRESHOLD,
+        isMetric: Boolean = true,
+        timeZone: TimeZone = TimeZone.currentSystemDefault()
     ): MaintenanceEvaluation {
         val hasKm = item.intervalKm != null && item.intervalKm > 0.0
         val hasDays = item.intervalDays != null && item.intervalDays > 0
@@ -61,8 +71,7 @@ object MaintenanceCalculator {
 
         if (hasDays) {
             val intervalDays = item.intervalDays
-            val elapsedMs = (currentEpochMs - item.lastDoneDateEpochMs).coerceAtLeast(0L)
-            val daysElapsed = (elapsedMs / MS_PER_DAY).toInt()
+            val daysElapsed = calendarDaysBetween(item.lastDoneDateEpochMs, currentEpochMs, timeZone)
             val rem = intervalDays - daysElapsed
             remainingDays = rem
             daysProgress = (daysElapsed.toFloat() / intervalDays.toFloat())
@@ -78,7 +87,14 @@ object MaintenanceCalculator {
 
         val progress = max(kmProgress, daysProgress).coerceAtLeast(0f)
 
-        val summary = buildSummary(status, remainingKm, remainingDays)
+        val summary = buildSummary(
+            status = status,
+            remainingKm = remainingKm,
+            remainingDays = remainingDays,
+            isMetric = isMetric,
+            dueSoonKmThreshold = dueSoonKmThreshold,
+            dueSoonDaysThreshold = dueSoonDaysThreshold
+        )
 
         return MaintenanceEvaluation(
             item = item,
@@ -107,35 +123,81 @@ object MaintenanceCalculator {
         return (currentEpochMs - lastNotified) >= antiSpamDurationMs
     }
 
-    private fun buildSummary(status: MaintenanceStatus, remainingKm: Double?, remainingDays: Int?): String {
+    /**
+     * Re-renders [evaluation]'s summary in the user's distance unit. Lets callers that receive
+     * evaluations computed elsewhere (e.g. a repository flow) honour the km/mi setting.
+     */
+    fun summaryFor(
+        evaluation: MaintenanceEvaluation,
+        isMetric: Boolean,
+        dueSoonKmThreshold: Double = TrackingConstants.DUE_SOON_KM_THRESHOLD,
+        dueSoonDaysThreshold: Int = TrackingConstants.DUE_SOON_DAYS_THRESHOLD
+    ): String {
+        val hasKm = evaluation.item.intervalKm != null && evaluation.item.intervalKm > 0.0
+        val hasDays = evaluation.item.intervalDays != null && evaluation.item.intervalDays > 0
+        if (!hasKm && !hasDays) return evaluation.summary
+        return buildSummary(
+            status = evaluation.status,
+            remainingKm = evaluation.remainingKm,
+            remainingDays = evaluation.remainingDays,
+            isMetric = isMetric,
+            dueSoonKmThreshold = dueSoonKmThreshold,
+            dueSoonDaysThreshold = dueSoonDaysThreshold
+        )
+    }
+
+    /** Whole local calendar days from [fromEpochMs] to [toEpochMs], never negative. */
+    internal fun calendarDaysBetween(fromEpochMs: Long, toEpochMs: Long, timeZone: TimeZone): Int {
+        if (toEpochMs <= fromEpochMs) return 0
+        val from = Instant.fromEpochMilliseconds(fromEpochMs).toLocalDateTime(timeZone).date
+        val to = Instant.fromEpochMilliseconds(toEpochMs).toLocalDateTime(timeZone).date
+        return from.daysUntil(to).coerceAtLeast(0)
+    }
+
+    private fun formatDistance(km: Double, isMetric: Boolean): String =
+        "${PlatformFormatter.formatThousands(UnitConverter.kmToUserDistance(km, isMetric))} ${UnitConverter.distanceUnit(isMetric)}"
+
+    private fun days(count: Int): String = if (count == 1) "1 day" else "$count days"
+
+    private fun buildSummary(
+        status: MaintenanceStatus,
+        remainingKm: Double?,
+        remainingDays: Int?,
+        isMetric: Boolean,
+        dueSoonKmThreshold: Double,
+        dueSoonDaysThreshold: Int
+    ): String {
         return when (status) {
             MaintenanceStatus.OVERDUE -> {
                 val parts = mutableListOf<String>()
                 if (remainingKm != null && remainingKm <= 0.0) {
-                    parts.add("${PlatformFormatter.formatThousands(abs(remainingKm))} km overdue")
+                    parts.add("${formatDistance(abs(remainingKm), isMetric)} overdue")
                 }
-                if (remainingDays != null && remainingDays <= 0) {
-                    parts.add("${abs(remainingDays)} days overdue")
+                if (remainingDays != null && remainingDays < 0) {
+                    parts.add("${days(abs(remainingDays))} overdue")
+                } else if (remainingDays == 0) {
+                    parts.add("due today")
                 }
                 parts.joinToString(", ").ifEmpty { "Service overdue" }
+                    .replaceFirstChar { it.uppercaseChar() }
             }
             MaintenanceStatus.DUE_SOON -> {
                 val parts = mutableListOf<String>()
-                if (remainingKm != null && remainingKm <= TrackingConstants.DUE_SOON_KM_THRESHOLD) {
-                    parts.add("${PlatformFormatter.formatThousands(remainingKm)} km remaining")
+                if (remainingKm != null && remainingKm <= dueSoonKmThreshold) {
+                    parts.add("${formatDistance(remainingKm, isMetric)} remaining")
                 }
-                if (remainingDays != null && remainingDays <= TrackingConstants.DUE_SOON_DAYS_THRESHOLD) {
-                    parts.add("$remainingDays days remaining")
+                if (remainingDays != null && remainingDays <= dueSoonDaysThreshold) {
+                    parts.add("${days(remainingDays)} remaining")
                 }
-                "Due soon: ${parts.joinToString(", ")}"
+                if (parts.isEmpty()) "Due soon" else "Due soon: ${parts.joinToString(", ")}"
             }
             MaintenanceStatus.OK -> {
                 val parts = mutableListOf<String>()
                 if (remainingKm != null) {
-                    parts.add("${PlatformFormatter.formatThousands(remainingKm)} km left")
+                    parts.add("${formatDistance(remainingKm, isMetric)} left")
                 }
                 if (remainingDays != null) {
-                    parts.add("$remainingDays days left")
+                    parts.add("${days(remainingDays)} left")
                 }
                 parts.joinToString(", ").ifEmpty { "Service up to date" }
             }
