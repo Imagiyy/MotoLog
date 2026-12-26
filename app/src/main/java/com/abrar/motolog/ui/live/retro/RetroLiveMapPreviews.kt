@@ -81,7 +81,8 @@ internal val previewRideStats = RideStats(
 @Composable
 internal fun RetroLiveMapLayoutPreviewContent(
     navState: NavigationUiState.Navigating?,
-    isIdle: Boolean = false
+    isIdle: Boolean = false,
+    statusBanner: LiveStatusBanner? = null
 ) {
     MotoLogTheme {
         val themeColors = MaterialTheme.motoColors
@@ -116,7 +117,8 @@ internal fun RetroLiveMapLayoutPreviewContent(
             onStartClick = {},
             modifier = Modifier
                 .fillMaxSize()
-                .background(themeColors.background)
+                .background(themeColors.background),
+            statusBanner = statusBanner
         ) {
             // Stand-in for MaplibreMap, which can't render in Layout Preview.
             Box(
@@ -165,4 +167,21 @@ private fun PortraitNavSmallPreview() {
 @Composable
 private fun PortraitIdleSmallPreview() {
     RetroLiveMapLayoutPreviewContent(navState = null, isIdle = true)
+}
+
+internal val previewLocationBanner = LiveStatusBanner(
+    message = "Battery Saver is turning GPS off. Disable it to keep recording.",
+    isBlocking = true
+)
+
+@Preview(name = "Landscape nav + location banner 640x360", widthDp = 640, heightDp = 360, showBackground = true)
+@Composable
+private fun LandscapeNavBannerPreview() {
+    RetroLiveMapLayoutPreviewContent(navState = previewNavigatingState(), statusBanner = previewLocationBanner)
+}
+
+@Preview(name = "Portrait nav + location banner 360x640", widthDp = 360, heightDp = 640, showBackground = true)
+@Composable
+private fun PortraitNavBannerPreview() {
+    RetroLiveMapLayoutPreviewContent(navState = previewNavigatingState(), statusBanner = previewLocationBanner)
 }

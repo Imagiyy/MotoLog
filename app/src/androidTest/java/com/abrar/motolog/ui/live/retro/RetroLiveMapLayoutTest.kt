@@ -31,10 +31,15 @@ class RetroLiveMapLayoutTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun setContent(width: Dp, height: Dp, navState: NavigationUiState.Navigating?) {
+    private fun setContent(
+        width: Dp,
+        height: Dp,
+        navState: NavigationUiState.Navigating?,
+        statusBanner: LiveStatusBanner? = null
+    ) {
         composeRule.setContent {
             Box(modifier = Modifier.size(width, height)) {
-                RetroLiveMapLayoutPreviewContent(navState = navState)
+                RetroLiveMapLayoutPreviewContent(navState = navState, statusBanner = statusBanner)
             }
         }
         composeRule.waitForIdle()
@@ -97,5 +102,30 @@ class RetroLiveMapLayoutTest {
 
         assertFalse(bounds(LiveMapTestTags.SIDE_PANEL).overlaps(bounds(LiveMapTestTags.MAP_PANE)))
         composeRule.onNodeWithText("Route").assertIsDisplayed()
+    }
+
+    @Test
+    fun landscapeLocationBanner_staysInSidePanelAboveControls() {
+        setContent(640.dp, 360.dp, previewNavigatingState(), previewLocationBanner)
+
+        val panel = bounds(LiveMapTestTags.SIDE_PANEL)
+        val banner = bounds(LiveMapTestTags.LOCATION_BANNER)
+        val controls = bounds(LiveMapTestTags.SPEED_CONTROLS)
+        assertTrue("banner outside side panel", panel.contains(banner))
+        assertFalse("banner overlaps map pane", banner.overlaps(bounds(LiveMapTestTags.MAP_PANE)))
+        assertFalse("banner overlaps speed/controls", banner.overlaps(controls))
+        assertTrue("speed/controls clipped by screen", controls.bottom <= 360.dp + 0.5.dp)
+    }
+
+    @Test
+    fun portraitLocationBanner_sitsBetweenTurnCardAndBottomHud() {
+        setContent(360.dp, 640.dp, previewNavigatingState(), previewLocationBanner)
+
+        val banner = bounds(LiveMapTestTags.LOCATION_BANNER)
+        val turnCard = bounds(LiveMapTestTags.TURN_CARD)
+        val bottomHud = bounds(LiveMapTestTags.BOTTOM_HUD)
+        assertTrue("banner overlaps turn card", banner.top >= turnCard.bottom)
+        assertTrue("bottom HUD drawn over banner", bottomHud.top >= banner.bottom)
+        assertTrue("bottom HUD clipped", bottomHud.bottom <= 640.dp + 0.5.dp)
     }
 }

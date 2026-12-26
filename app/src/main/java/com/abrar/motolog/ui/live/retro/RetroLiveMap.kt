@@ -147,7 +147,8 @@ fun RetroLiveMap(
     modifier: Modifier = Modifier,
     themeColors: ThemeColors = MaterialTheme.motoColors,
     isIdle: Boolean = false,
-    onStartClick: () -> Unit = {}
+    onStartClick: () -> Unit = {},
+    statusBanner: LiveStatusBanner? = null
 ) {
     val isNativeSupported = remember { MapSupport.isNativeSupported }
     if (!isNativeSupported) {
@@ -168,6 +169,7 @@ fun RetroLiveMap(
             themeColors = themeColors,
             isIdle = isIdle,
             onStartClick = onStartClick,
+            statusBanner = statusBanner,
             modifier = modifier
         )
         return
@@ -398,7 +400,8 @@ fun RetroLiveMap(
         themeColors = themeColors,
         isIdle = isIdle,
         onStartClick = onStartClick,
-        modifier = modifier
+        modifier = modifier,
+        statusBanner = statusBanner
     ) { cameraPadding ->
         // cameraPadding keeps the rider puck centred in the part of the map that is not
         // covered by HUD cards, and moves MapLibre's logo/attribution ornaments with it.
@@ -429,6 +432,7 @@ private fun RetroMapUnavailableFallback(
     themeColors: ThemeColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
+    statusBanner: LiveStatusBanner? = null,
     modifier: Modifier = Modifier
 ) {
     // One scrolling column: the notice, controls and stats can never overlap or be clipped,
@@ -448,6 +452,13 @@ private fun RetroMapUnavailableFallback(
             onClick = onSwitchToCockpit,
             themeColors = themeColors
         )
+        if (statusBanner != null) {
+            LocationIssueBanner(
+                message = statusBanner.message,
+                isBlocking = statusBanner.isBlocking,
+                themeColors = themeColors
+            )
+        }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()

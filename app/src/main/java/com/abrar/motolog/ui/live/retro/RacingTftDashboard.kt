@@ -277,7 +277,8 @@ fun RacingTftDashboard(
     speedAlertEnabled: Boolean = false,
     speedAlertThresholdKmh: Double = TrackingConstants.SPEED_ALERT_DEFAULT_THRESHOLD_KMH,
     navigationUiState: NavigationUiState = NavigationUiState.Idle,
-    themeColors: ThemeColors = MaterialTheme.motoColors
+    themeColors: ThemeColors = MaterialTheme.motoColors,
+    statusBanner: LiveStatusBanner? = null
 ) {
     val timeFormat = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     var currentTimeString by remember { mutableStateOf(timeFormat.format(Date())) }
@@ -319,95 +320,111 @@ fun RacingTftDashboard(
         CockpitUtils.formatDurationMs(stats.elapsedTimeMs)
     }
 
-    BoxWithConstraints(
+    // The location banner sits above the cockpit in the same column, so the cockpit only gets
+    // the remaining height and nothing is drawn over the gauge or the controls.
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(themeColors.background)
     ) {
-        val isLandscape = maxWidth > maxHeight
+        if (statusBanner != null) {
+            LocationIssueBanner(
+                message = statusBanner.message,
+                isBlocking = statusBanner.isBlocking,
+                themeColors = themeColors,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            )
+        }
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val isLandscape = maxWidth > maxHeight
 
-        if (isLandscape) {
-            TftLandscapeView(
-                displaySpeed = displaySpeed,
-                speedUnit = speedUnit,
-                displayDistance = displayDistance,
-                distanceUnit = distanceUnit,
-                avgMovingSpeedDisplay = avgMovingSpeedDisplay,
-                avgOverallSpeedDisplay = avgOverallSpeedDisplay,
-                maxSpeedDisplay = maxSpeedDisplay,
-                movingTimeDisplay = movingTimeDisplay,
-                overallTimeDisplay = overallTimeDisplay,
-                showOverallStats = showOverallStats,
-                onSelectStatsMode = { showOverallStats = it },
-                speedKmh = speedKmh,
-                maxScaleKmh = maxScaleKmh,
-                maxScaleDisplay = maxScaleDisplay,
-                speedAlertEnabled = speedAlertEnabled,
-                speedAlertThresholdKmh = speedAlertThresholdKmh,
-                currentTimeString = currentTimeString,
-                isSpeedAlert = isSpeedAlert,
-                isGpsLost = isGpsLost,
-                pauseState = pauseState,
-                bikeName = bikeName,
-                onSelectBikeClick = onSelectBikeClick,
-                accuracyMeters = accuracyMeters,
-                isMetric = isMetric,
-                isIdle = isIdle,
-                onStartClick = onStartClick,
-                onPauseClick = onPauseClick,
-                onResumeClick = onResumeClick,
-                onStopConfirmed = onStopConfirmed,
-                onSwitchToMap = onSwitchToMap,
-                onNavigateToDestination = onNavigateToDestination,
-                isNavigationEnabled = isNavigationEnabled,
-                themeColors = themeColors,
-                batteryState = batteryState,
-                altitudeDisplay = altitudeDisplay,
-                headingDisplay = headingDisplay,
-                showExtendedInfo = maxWidth >= LANDSCAPE_NARROW_WIDTH
-            )
-        } else {
-            TftPortraitView(
-                displaySpeed = displaySpeed,
-                speedUnit = speedUnit,
-                displayDistance = displayDistance,
-                distanceUnit = distanceUnit,
-                avgMovingSpeedDisplay = avgMovingSpeedDisplay,
-                avgOverallSpeedDisplay = avgOverallSpeedDisplay,
-                maxSpeedDisplay = maxSpeedDisplay,
-                movingTimeDisplay = movingTimeDisplay,
-                overallTimeDisplay = overallTimeDisplay,
-                showOverallStats = showOverallStats,
-                onSelectStatsMode = { showOverallStats = it },
-                speedKmh = speedKmh,
-                maxScaleKmh = maxScaleKmh,
-                maxScaleDisplay = maxScaleDisplay,
-                speedAlertEnabled = speedAlertEnabled,
-                speedAlertThresholdKmh = speedAlertThresholdKmh,
-                currentTimeString = currentTimeString,
-                isSpeedAlert = isSpeedAlert,
-                isGpsLost = isGpsLost,
-                pauseState = pauseState,
-                bikeName = bikeName,
-                onSelectBikeClick = onSelectBikeClick,
-                accuracyMeters = accuracyMeters,
-                isMetric = isMetric,
-                isIdle = isIdle,
-                keepScreenOn = keepScreenOn,
-                onToggleKeepScreenOn = onToggleKeepScreenOn,
-                onNavigateToDestination = onNavigateToDestination,
-                isNavigationEnabled = isNavigationEnabled,
-                navigationUiState = navigationUiState,
-                onStartClick = onStartClick,
-                onPauseClick = onPauseClick,
-                onResumeClick = onResumeClick,
-                onStopConfirmed = onStopConfirmed,
-                onSwitchToMap = onSwitchToMap,
-                themeColors = themeColors,
-                batteryState = batteryState,
-                altitudeDisplay = altitudeDisplay,
-                headingDisplay = headingDisplay
-            )
+            if (isLandscape) {
+                TftLandscapeView(
+                    displaySpeed = displaySpeed,
+                    speedUnit = speedUnit,
+                    displayDistance = displayDistance,
+                    distanceUnit = distanceUnit,
+                    avgMovingSpeedDisplay = avgMovingSpeedDisplay,
+                    avgOverallSpeedDisplay = avgOverallSpeedDisplay,
+                    maxSpeedDisplay = maxSpeedDisplay,
+                    movingTimeDisplay = movingTimeDisplay,
+                    overallTimeDisplay = overallTimeDisplay,
+                    showOverallStats = showOverallStats,
+                    onSelectStatsMode = { showOverallStats = it },
+                    speedKmh = speedKmh,
+                    maxScaleKmh = maxScaleKmh,
+                    maxScaleDisplay = maxScaleDisplay,
+                    speedAlertEnabled = speedAlertEnabled,
+                    speedAlertThresholdKmh = speedAlertThresholdKmh,
+                    currentTimeString = currentTimeString,
+                    isSpeedAlert = isSpeedAlert,
+                    isGpsLost = isGpsLost,
+                    pauseState = pauseState,
+                    bikeName = bikeName,
+                    onSelectBikeClick = onSelectBikeClick,
+                    accuracyMeters = accuracyMeters,
+                    isMetric = isMetric,
+                    isIdle = isIdle,
+                    onStartClick = onStartClick,
+                    onPauseClick = onPauseClick,
+                    onResumeClick = onResumeClick,
+                    onStopConfirmed = onStopConfirmed,
+                    onSwitchToMap = onSwitchToMap,
+                    onNavigateToDestination = onNavigateToDestination,
+                    isNavigationEnabled = isNavigationEnabled,
+                    themeColors = themeColors,
+                    batteryState = batteryState,
+                    altitudeDisplay = altitudeDisplay,
+                    headingDisplay = headingDisplay,
+                    showExtendedInfo = maxWidth >= LANDSCAPE_NARROW_WIDTH
+                )
+            } else {
+                TftPortraitView(
+                    displaySpeed = displaySpeed,
+                    speedUnit = speedUnit,
+                    displayDistance = displayDistance,
+                    distanceUnit = distanceUnit,
+                    avgMovingSpeedDisplay = avgMovingSpeedDisplay,
+                    avgOverallSpeedDisplay = avgOverallSpeedDisplay,
+                    maxSpeedDisplay = maxSpeedDisplay,
+                    movingTimeDisplay = movingTimeDisplay,
+                    overallTimeDisplay = overallTimeDisplay,
+                    showOverallStats = showOverallStats,
+                    onSelectStatsMode = { showOverallStats = it },
+                    speedKmh = speedKmh,
+                    maxScaleKmh = maxScaleKmh,
+                    maxScaleDisplay = maxScaleDisplay,
+                    speedAlertEnabled = speedAlertEnabled,
+                    speedAlertThresholdKmh = speedAlertThresholdKmh,
+                    currentTimeString = currentTimeString,
+                    isSpeedAlert = isSpeedAlert,
+                    isGpsLost = isGpsLost,
+                    pauseState = pauseState,
+                    bikeName = bikeName,
+                    onSelectBikeClick = onSelectBikeClick,
+                    accuracyMeters = accuracyMeters,
+                    isMetric = isMetric,
+                    isIdle = isIdle,
+                    keepScreenOn = keepScreenOn,
+                    onToggleKeepScreenOn = onToggleKeepScreenOn,
+                    onNavigateToDestination = onNavigateToDestination,
+                    isNavigationEnabled = isNavigationEnabled,
+                    navigationUiState = navigationUiState,
+                    onStartClick = onStartClick,
+                    onPauseClick = onPauseClick,
+                    onResumeClick = onResumeClick,
+                    onStopConfirmed = onStopConfirmed,
+                    onSwitchToMap = onSwitchToMap,
+                    themeColors = themeColors,
+                    batteryState = batteryState,
+                    altitudeDisplay = altitudeDisplay,
+                    headingDisplay = headingDisplay
+                )
+            }
         }
     }
 }

@@ -110,6 +110,7 @@ internal fun RetroLiveMapLayout(
     isIdle: Boolean,
     onStartClick: () -> Unit,
     modifier: Modifier = Modifier,
+    statusBanner: LiveStatusBanner? = null,
     map: @Composable (cameraPadding: PaddingValues) -> Unit
 ) {
     var isHudMinimized by rememberSaveable { mutableStateOf(false) }
@@ -164,6 +165,7 @@ internal fun RetroLiveMapLayout(
                     themeColors = themeColors,
                     isIdle = isIdle,
                     onStartClick = onStartClick,
+                    statusBanner = statusBanner,
                     modifier = Modifier
                         .width(panelWidth)
                         .fillMaxHeight()
@@ -226,6 +228,15 @@ internal fun RetroLiveMapLayout(
                                 onToggleMute = onToggleMute,
                                 compact = isShortScreen,
                                 modifier = Modifier.testTag(LiveMapTestTags.TURN_CARD)
+                            )
+                        }
+                        // Portrait: the banner joins the top column (counted in the camera padding),
+                        // so the bottom HUD only gets the space left below it.
+                        if (!isLandscape && statusBanner != null) {
+                            LocationIssueBanner(
+                                message = statusBanner.message,
+                                isBlocking = statusBanner.isBlocking,
+                                themeColors = themeColors
                             )
                         }
                     }
@@ -421,6 +432,7 @@ private fun LandscapeSidePanel(
     themeColors: ThemeColors,
     isIdle: Boolean,
     onStartClick: () -> Unit,
+    statusBanner: LiveStatusBanner?,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -432,6 +444,14 @@ private fun LandscapeSidePanel(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Pinned above the scrolling content so a location problem is never scrolled out of view.
+        if (statusBanner != null) {
+            LocationIssueBanner(
+                message = statusBanner.message,
+                isBlocking = statusBanner.isBlocking,
+                themeColors = themeColors
+            )
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -651,4 +671,5 @@ internal object LiveMapTestTags {
     const val STATS_TOGGLE = "live_map_stats_toggle"
     const val SPEED_CONTROLS = "live_map_speed_controls"
     const val ATTRIBUTION = "live_map_attribution"
+    const val LOCATION_BANNER = "live_location_banner"
 }

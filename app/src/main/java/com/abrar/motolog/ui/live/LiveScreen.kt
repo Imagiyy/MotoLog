@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -56,6 +57,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,11 +85,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.abrar.motolog.service.LocationIssue
+import com.abrar.motolog.util.LocationSettingsCheck
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
 import com.abrar.motolog.ui.live.retro.CockpitUtils
+import com.abrar.motolog.ui.live.retro.LiveStatusBanner
+import com.abrar.motolog.ui.live.retro.LocationIssueBanner
 import com.abrar.motolog.ui.live.retro.RacingTftDashboard
 import com.abrar.motolog.ui.live.retro.RetroHoldToStopButton
 import com.abrar.motolog.ui.live.retro.RetroLiveMap
@@ -120,7 +130,8 @@ fun LiveScreen(
     val availableBikes by viewModel.availableBikes.collectAsStateWithLifecycle()
     val isDisclaimerAccepted by viewModel.isDisclaimerAccepted.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
-    val batteryGuidanceSeen by viewModel.batteryGuidanceSeen.collectAsStateWithLifecycle()
+    val shouldShowBatteryGuidance by viewModel.shouldShowBatteryGuidance.collectAsStateWithLifecycle()
+    val serviceHealth by viewModel.serviceHealth.collectAsStateWithLifecycle()
     val speedAlertEnabled by viewModel.speedAlertEnabled.collectAsStateWithLifecycle()
     val speedAlertThresholdKmh by viewModel.speedAlertThresholdKmh.collectAsStateWithLifecycle()
 
@@ -162,12 +173,49 @@ fun LiveScreen(
     // notification permission must never block a ride: the location foreground
     // service runs without it, only the visible notification is suppressed.
     var notificationPromptedThisSession by rememberSaveable { mutableStateOf(false) }
+    // Location settings problem found before a start (location off / Battery Saver GPS mode).
+    var startLocationIssue by rememberSaveable { mutableStateOf<LocationIssue?>(null) }
 
-    fun proceedToStart() {
-        if (!batteryGuidanceSeen) {
+    // Mirror the navigation banner into the ride notification (works with the screen off).
+    LaunchedEffect(navigationViewModel) {
+        viewModel.bindNavigationGuidance(navigationViewModel.uiState)
+    }
+
+    fun proceedToStart(skipBatteryGuidance: Boolean = false) {
+        if (shouldShowBatteryGuidance && !skipBatteryGuidance) {
             showBatteryGuidanceDialog = true
         } else {
             handleStart()
+        }
+    }
+
+    // Play services "turn on location" dialog; the ride starts only if the rider accepts it.
+    var resolutionSkipsBatteryGuidance by rememberSaveable { mutableStateOf(false) }
+    val locationResolutionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            proceedToStart(resolutionSkipsBatteryGuidance)
+        } else {
+            Toast.makeText(context, "Location is off. Turn it on to record a ride.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Permissions are fine: make sure location settings allow a GPS ride, then continue. */
+    fun checkLocationThenStart(skipBatteryGuidance: Boolean) {
+        viewModel.checkLocationSettings { result ->
+            when (result) {
+                is LocationSettingsCheck.Satisfied -> proceedToStart(skipBatteryGuidance)
+                is LocationSettingsCheck.Resolvable -> {
+                    resolutionSkipsBatteryGuidance = skipBatteryGuidance
+                    runCatching {
+                        locationResolutionLauncher.launch(
+                            IntentSenderRequest.Builder(result.resolution).build()
+                        )
+                    }.onFailure { startLocationIssue = LocationIssue.LOCATION_DISABLED }
+                }
+                is LocationSettingsCheck.Unavailable -> startLocationIssue = result.issue
+            }
         }
     }
 
@@ -206,7 +254,7 @@ fun LiveScreen(
         when {
             fineGranted -> {
                 if (!notifGranted) onNotificationPermissionDenied()
-                proceedToStart()
+                checkLocationThenStart(skipBatteryGuidance = false)
             }
             coarseGranted -> {
                 showApproximatePermissionDialog = true
@@ -223,7 +271,7 @@ fun LiveScreen(
         }
     }
 
-    fun initiateStart() {
+    fun initiateStart(skipBatteryGuidance: Boolean = false) {
         if (!isDisclaimerAccepted) {
             showDisclaimerDialog = true
             return
@@ -242,14 +290,14 @@ fun LiveScreen(
         } else true
 
         when {
-            fineGranted && notifGranted -> proceedToStart()
+            fineGranted && notifGranted -> checkLocationThenStart(skipBatteryGuidance)
             fineGranted && !notificationPromptedThisSession &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
                 // Ask once; the launcher callback starts the ride whatever the answer.
                 notificationPromptedThisSession = true
                 permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
             }
-            fineGranted -> proceedToStart()
+            fineGranted -> checkLocationThenStart(skipBatteryGuidance)
             else -> showPermissionRationaleDialog = true
         }
     }
@@ -257,6 +305,36 @@ fun LiveScreen(
     val useMetricUnits by viewModel.useMetricUnits.collectAsStateWithLifecycle()
     val defaultMapTheme by viewModel.defaultMapTheme.collectAsStateWithLifecycle()
     var currentViewMode by rememberSaveable { mutableStateOf(LiveViewMode.COCKPIT) }
+
+    // The live polyline is only simplified and published while the map is on screen.
+    LaunchedEffect(currentViewMode) {
+        viewModel.setRouteMapVisible(currentViewMode == LiveViewMode.MAP)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestViewMode by rememberUpdatedState(currentViewMode)
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                // Back from system battery settings: hide the guidance once MotoLog is unrestricted.
+                Lifecycle.Event.ON_RESUME -> viewModel.refreshBatteryOptimizationStatus()
+                Lifecycle.Event.ON_START -> viewModel.setRouteMapVisible(latestViewMode == LiveViewMode.MAP)
+                Lifecycle.Event.ON_STOP -> viewModel.setRouteMapVisible(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Mid-ride location problem reported by the service, shown inside the layout (not floating).
+    val liveLocationIssue = when (val state = uiState) {
+        is LiveUiState.Tracking -> state.locationIssue
+        is LiveUiState.WaitingForGps -> state.locationIssue
+        else -> LocationIssue.NONE
+    }
+    val statusBanner = liveLocationIssue.message?.let { message ->
+        LiveStatusBanner(message = message, isBlocking = liveLocationIssue.isBlocking)
+    }
 
     // When an active route navigation session starts or resumes, auto-switch to Map view
     LaunchedEffect(navState) {
@@ -297,6 +375,7 @@ fun LiveScreen(
                     defaultMapTheme = defaultMapTheme,
                     bikeName = state.bikeName,
                     themeColors = themeColors,
+                    statusBanner = statusBanner,
                     modifier = modifier.fillMaxSize()
                 )
             } else {
@@ -323,6 +402,7 @@ fun LiveScreen(
                     speedAlertThresholdKmh = speedAlertThresholdKmh,
                     navigationUiState = navState,
                     themeColors = themeColors,
+                    statusBanner = statusBanner,
                     modifier = modifier.fillMaxSize()
                 )
             }
@@ -338,6 +418,7 @@ fun LiveScreen(
                 isNavigationEnabled = isNavigationFeatureEnabled,
                 onStopConfirmed = { viewModel.stopTracking() },
                 themeColors = themeColors,
+                statusBanner = statusBanner,
                 modifier = modifier.fillMaxSize()
             )
         }
@@ -610,91 +691,207 @@ fun LiveScreen(
         )
     }
 
-    // Battery Optimization Guidance Dialog (shown once before first ride)
+    // Battery / OEM background-kill guidance, shown before a ride while MotoLog is still
+    // battery-optimized (until "Continue" snoozes it for this app session).
     if (showBatteryGuidanceDialog) {
+        val guideTargets = remember { viewModel.batteryGuideTargets() }
         AlertDialog(
-            onDismissRequest = {
-                showBatteryGuidanceDialog = false
-                viewModel.setBatteryGuidanceSeen(true)
-                initiateStart()
-            },
+            onDismissRequest = { showBatteryGuidanceDialog = false },
             title = {
                 Text(
-                    text = "Battery Optimization Guidance",
+                    text = "Keep MotoLog recording",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Text(
-                    "Many phone manufacturers (Samsung, Xiaomi, OnePlus, Oppo, Vivo) aggressively kill background tracking when the screen turns off.\n\n" +
-                    "To guarantee your ride is recorded uninterrupted in your pocket or handlebar mount, we recommend setting MotoLog to 'Unrestricted' battery usage in system settings."
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Some phones close apps in the background when the screen turns off. " +
+                            "That stops ride recording while the phone is in your pocket or on the mount."
+                    )
+                    Text(
+                        "On Xiaomi, Redmi and POCO (HyperOS / MIUI):\n" +
+                            "1. Turn on Autostart for MotoLog.\n" +
+                            "2. Set Battery saver to \"No restrictions\".\n" +
+                            "3. Open recent apps, long-press MotoLog and lock it.",
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text("On other phones, set MotoLog's battery usage to \"Unrestricted\".")
+                    if (guideTargets.isEmpty()) {
+                        BatteryGuideButton(label = "Open battery settings") {
+                            if (!viewModel.openBatteryGuide(context)) {
+                                Toast.makeText(context, "Couldn't open battery settings", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    } else {
+                        guideTargets.forEach { target ->
+                            BatteryGuideButton(label = target.label) {
+                                if (!viewModel.openBatteryGuide(context, target)) {
+                                    Toast.makeText(context, "Couldn't open ${target.label}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showBatteryGuidanceDialog = false
-                        viewModel.setBatteryGuidanceSeen(true)
-                        val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        runCatching { context.startActivity(batteryIntent) }
-                            .onFailure {
-                                val appSettings = Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.fromParts("package", context.packageName, null)
-                                )
-                                runCatching { context.startActivity(appSettings) }
-                            }
+                        viewModel.snoozeBatteryGuidance()
+                        initiateStart(skipBatteryGuidance = true)
                     },
-                    modifier = Modifier.height(56.dp)
+                    modifier = Modifier.heightIn(min = 56.dp)
                 ) {
-                    Text("Open Battery Settings")
+                    Text("Continue")
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        showBatteryGuidanceDialog = false
-                        viewModel.setBatteryGuidanceSeen(true)
-                        initiateStart()
-                    }
+                    onClick = { showBatteryGuidanceDialog = false },
+                    modifier = Modifier.heightIn(min = 56.dp)
                 ) {
-                    Text("Continue")
+                    Text("Cancel")
                 }
             }
         )
     }
 
-    // Crash / Force-Kill Recovery Prompt Dialog
-    if (uiState is LiveUiState.RecoveryPrompt) {
-        val activeRide = (uiState as LiveUiState.RecoveryPrompt).activeRide
+    // Location settings block a ride (could not be fixed with the Play services dialog).
+    startLocationIssue?.let { issue ->
+        val isBatterySaver = issue == LocationIssue.BATTERY_SAVER_GPS_OFF
         AlertDialog(
-            onDismissRequest = { /* Rider must choose recover or discard */ },
+            onDismissRequest = { startLocationIssue = null },
             title = {
                 Text(
-                    text = "Unfinished Ride Detected",
+                    text = if (isBatterySaver) "Battery Saver limits GPS" else "Location is off",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    "An unfinished ride was detected from a previous session (interrupted by an app force-close or device crash).\n\n" +
-                    "Would you like to reconstruct and save your ride stats up to the last recorded point, or discard it?"
+                    issue.message ?: "Location is unavailable.",
+                    modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
             confirmButton = {
                 Button(
-                    onClick = { viewModel.recoverRide(activeRide) },
-                    modifier = Modifier.height(56.dp)
+                    onClick = {
+                        startLocationIssue = null
+                        val opened = runCatching {
+                            context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                        }.isSuccess
+                        if (!opened) {
+                            Toast.makeText(context, "Couldn't open location settings", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp)
                 ) {
-                    Text("Recover Ride")
+                    Text("Open settings")
+                }
+            },
+            dismissButton = {
+                if (isBatterySaver) {
+                    TextButton(
+                        onClick = {
+                            startLocationIssue = null
+                            proceedToStart()
+                        },
+                        modifier = Modifier.heightIn(min = 56.dp)
+                    ) {
+                        Text("Start anyway")
+                    }
+                } else {
+                    TextButton(
+                        onClick = { startLocationIssue = null },
+                        modifier = Modifier.heightIn(min = 56.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
+    }
+
+    // Interrupted ride: found at startup (app closed / phone restarted) or reported by the
+    // service mid-session (the system stopped the recording in the background).
+    if (uiState is LiveUiState.RecoveryPrompt) {
+        val activeRide = (uiState as LiveUiState.RecoveryPrompt).activeRide
+        AlertDialog(
+            onDismissRequest = { /* Rider must choose continue, save or discard */ },
+            title = {
+                Text(
+                    text = "Ride interrupted",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "MotoLog stopped recording a ride before you ended it. The app may have been " +
+                            "closed, the phone restarted, or the system stopped the recording in the background."
+                    )
+                    Text(
+                        if (viewModel.canContinueInterruptedRide) {
+                            "Continue to keep recording into the same ride (the missed stretch is marked as a gap), " +
+                                "save it up to the last recorded point, or discard it."
+                        } else {
+                            "Save the ride up to the last recorded point, or discard it."
+                        }
+                    )
+                    if (viewModel.canContinueInterruptedRide) {
+                        Button(
+                            onClick = { viewModel.continueRide(activeRide) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                        ) {
+                            Text("Continue ride")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.recoverRide(activeRide) },
+                    modifier = Modifier.heightIn(min = 56.dp)
+                ) {
+                    Text("Save ride")
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = { viewModel.discardRide(activeRide) },
-                    modifier = Modifier.height(56.dp)
+                    modifier = Modifier.heightIn(min = 56.dp)
                 ) {
                     Text("Discard")
+                }
+            }
+        )
+    }
+
+    // Service start / save failure reported by the tracking service.
+    serviceHealth.errorMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissServiceError() },
+            title = { Text("Ride recording problem", fontWeight = FontWeight.Bold) },
+            text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.dismissServiceError() },
+                    modifier = Modifier.heightIn(min = 56.dp)
+                ) {
+                    Text("OK")
                 }
             }
         )
@@ -709,8 +906,9 @@ fun LiveScreen(
                 Text(
                     "MotoLog needs Precise (Fine) Location access to track your motorcycle speed, " +
                     "distance, and route accurately.\n\n" +
-                    "Tracking only runs between Start and Stop. Your location data is stored strictly " +
-                    "on your device and is never uploaded to any server or shared."
+                    "Tracking only runs between Start and Stop, and your rides are stored on your device. " +
+                    "Coordinates are sent to routing and place-name services only to plan a route, " +
+                    "search for a place, or name a finished ride."
                 )
             },
             confirmButton = {
@@ -861,6 +1059,19 @@ fun LiveScreen(
     }
 }
 
+@Composable
+private fun BatteryGuideButton(label: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Text(label, textAlign = TextAlign.Center)
+    }
+}
+
 enum class LiveViewMode {
     COCKPIT,
     MAP
@@ -879,7 +1090,8 @@ private fun TftWaitingForGpsView(
     isNavigationEnabled: Boolean = true,
     onStopConfirmed: () -> Unit,
     modifier: Modifier = Modifier,
-    themeColors: ThemeColors = MaterialTheme.motoColors
+    themeColors: ThemeColors = MaterialTheme.motoColors,
+    statusBanner: LiveStatusBanner? = null
 ) {
     Box(
         modifier = modifier
@@ -891,46 +1103,60 @@ private fun TftWaitingForGpsView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar (Settings moved to main navigation)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(themeColors.surface)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "MotoLog",
-                    color = themeColors.onSurface,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                // Top bar (Settings moved to main navigation)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(themeColors.surface)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "MotoLog",
+                        color = themeColors.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleKeepScreenOn,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (keepScreenOn) Icons.Default.ScreenLockPortrait else Icons.Default.ScreenRotation,
-                            contentDescription = if (keepScreenOn) "Screen stay awake enabled" else "Screen stay awake disabled",
-                            tint = if (keepScreenOn) themeColors.accent else themeColors.mutedText
-                        )
-                    }
-                    if (isNavigationEnabled) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = onNavigateToDestination,
+                            onClick = onToggleKeepScreenOn,
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Navigation,
-                                contentDescription = "Navigate",
-                                tint = themeColors.accent
+                                imageVector = if (keepScreenOn) Icons.Default.ScreenLockPortrait else Icons.Default.ScreenRotation,
+                                contentDescription = if (keepScreenOn) "Screen stay awake enabled" else "Screen stay awake disabled",
+                                tint = if (keepScreenOn) themeColors.accent else themeColors.mutedText
                             )
                         }
+                        if (isNavigationEnabled) {
+                            IconButton(
+                                onClick = onNavigateToDestination,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Navigation,
+                                    contentDescription = "Navigate",
+                                    tint = themeColors.accent
+                                )
+                            }
+                        }
                     }
+                }
+
+                // Location off / Battery Saver: why the GPS lock may never come.
+                if (statusBanner != null) {
+                    LocationIssueBanner(
+                        message = statusBanner.message,
+                        isBlocking = statusBanner.isBlocking,
+                        themeColors = themeColors
+                    )
                 }
             }
 
