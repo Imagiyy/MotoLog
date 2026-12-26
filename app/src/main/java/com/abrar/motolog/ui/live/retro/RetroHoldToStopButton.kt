@@ -1,5 +1,11 @@
 package com.abrar.motolog.ui.live.retro
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -68,6 +74,34 @@ fun ThemedHoldToStopButton(
     val haptic = LocalHapticFeedback.current
     var isHolding by remember { mutableStateOf(false) }
     var rawProgress by remember { mutableFloatStateOf(0f) }
+    var showAccessibleConfirm by remember { mutableStateOf(false) }
+
+    if (showAccessibleConfirm) {
+        AlertDialog(
+            onDismissRequest = { showAccessibleConfirm = false },
+            title = { Text("Stop ride?", fontWeight = FontWeight.Bold) },
+            text = { Text("The ride will be stopped and saved.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showAccessibleConfirm = false
+                        currentOnStopConfirmed()
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp)
+                ) {
+                    Text("Stop ride")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAccessibleConfirm = false },
+                    modifier = Modifier.heightIn(min = 56.dp)
+                ) {
+                    Text("Keep riding")
+                }
+            }
+        )
+    }
 
     val animatedProgress by animateFloatAsState(
         targetValue = rawProgress,
@@ -105,6 +139,16 @@ fun ThemedHoldToStopButton(
             .semantics {
                 role = Role.Button
                 contentDescription = "Hold for ${holdDurationMs / 1000} seconds to stop ride"
+                // Accessibility services (TalkBack, Switch Access) cannot perform a timed
+                // press-and-hold, so expose click/long-click actions that open a confirmation.
+                onClick(label = "Stop ride") {
+                    showAccessibleConfirm = true
+                    true
+                }
+                onLongClick(label = "Stop ride") {
+                    showAccessibleConfirm = true
+                    true
+                }
             }
             .pointerInput(holdDurationMs) {
                 awaitEachGesture {

@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -64,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,13 +150,42 @@ fun LiveScreen(
     }
 
     // Permission, Bike Picker and Disclaimer Dialog States
-    var showBikePickerDialog by remember { mutableStateOf(false) }
-    var showDisclaimerDialog by remember { mutableStateOf(false) }
-    var showBatteryGuidanceDialog by remember { mutableStateOf(false) }
-    var showPermissionRationaleDialog by remember { mutableStateOf(false) }
-    var showNotificationRationaleDialog by remember { mutableStateOf(false) }
-    var showApproximatePermissionDialog by remember { mutableStateOf(false) }
-    var showPermanentlyDeniedDialog by remember { mutableStateOf(false) }
+    // rememberSaveable so an open dialog survives rotation / activity recreation.
+    var showBikePickerDialog by rememberSaveable { mutableStateOf(false) }
+    var showDisclaimerDialog by rememberSaveable { mutableStateOf(false) }
+    var showBatteryGuidanceDialog by rememberSaveable { mutableStateOf(false) }
+    var showPermissionRationaleDialog by rememberSaveable { mutableStateOf(false) }
+    var showNotificationSettingsDialog by rememberSaveable { mutableStateOf(false) }
+    var showApproximatePermissionDialog by rememberSaveable { mutableStateOf(false) }
+    var showPermanentlyDeniedDialog by rememberSaveable { mutableStateOf(false) }
+    // POST_NOTIFICATIONS is requested at most once per screen session. A denied
+    // notification permission must never block a ride: the location foreground
+    // service runs without it, only the visible notification is suppressed.
+    var notificationPromptedThisSession by rememberSaveable { mutableStateOf(false) }
+
+    fun proceedToStart() {
+        if (!batteryGuidanceSeen) {
+            showBatteryGuidanceDialog = true
+        } else {
+            handleStart()
+        }
+    }
+
+    fun onNotificationPermissionDenied() {
+        Toast.makeText(
+            context,
+            "Ride recording without notification. Lock-screen controls are off.",
+            Toast.LENGTH_LONG
+        ).show()
+        val canAskAgain = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.POST_NOTIFICATIONS)
+            } == true
+        if (!canAskAgain) {
+            // Permanently denied (or system auto-denied): offer the settings deep link.
+            showNotificationSettingsDialog = true
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -173,14 +204,12 @@ fun LiveScreen(
         } else true
 
         when {
-            fineGranted && notifGranted -> {
-                handleStart()
+            fineGranted -> {
+                if (!notifGranted) onNotificationPermissionDenied()
+                proceedToStart()
             }
-            coarseGranted && !fineGranted -> {
+            coarseGranted -> {
                 showApproximatePermissionDialog = true
-            }
-            fineGranted && !notifGranted -> {
-                showNotificationRationaleDialog = true
             }
             else -> {
                 val shouldShowRationale = activity?.let {
@@ -212,20 +241,22 @@ fun LiveScreen(
             ) == PackageManager.PERMISSION_GRANTED
         } else true
 
-        if (fineGranted && notifGranted) {
-            if (!batteryGuidanceSeen) {
-                showBatteryGuidanceDialog = true
-            } else {
-                handleStart()
+        when {
+            fineGranted && notifGranted -> proceedToStart()
+            fineGranted && !notificationPromptedThisSession &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                // Ask once; the launcher callback starts the ride whatever the answer.
+                notificationPromptedThisSession = true
+                permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
             }
-        } else {
-            showPermissionRationaleDialog = true
+            fineGranted -> proceedToStart()
+            else -> showPermissionRationaleDialog = true
         }
     }
 
     val useMetricUnits by viewModel.useMetricUnits.collectAsStateWithLifecycle()
     val defaultMapTheme by viewModel.defaultMapTheme.collectAsStateWithLifecycle()
-    var currentViewMode by remember { mutableStateOf(LiveViewMode.COCKPIT) }
+    var currentViewMode by rememberSaveable { mutableStateOf(LiveViewMode.COCKPIT) }
 
     // When an active route navigation session starts or resumes, auto-switch to Map view
     LaunchedEffect(navState) {
@@ -686,6 +717,7 @@ fun LiveScreen(
                 Button(
                     onClick = {
                         showPermissionRationaleDialog = false
+                        notificationPromptedThisSession = true
                         val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             arrayOf(
                                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -713,34 +745,48 @@ fun LiveScreen(
         )
     }
 
-    // Notification Permission Rationale Dialog (Android 13+)
-    if (showNotificationRationaleDialog) {
+    // Notification permission denied permanently: the ride still records, offer Settings.
+    if (showNotificationSettingsDialog) {
         AlertDialog(
-            onDismissRequest = { showNotificationRationaleDialog = false },
-            title = { Text("Notification Permission Required", fontWeight = FontWeight.Bold) },
+            onDismissRequest = { showNotificationSettingsDialog = false },
+            title = { Text("Notifications are off", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "MotoLog needs notification permission to show live speed, distance, and lock-screen controls " +
-                    "while your screen is off.\n\n" +
-                    "This guarantees lock-screen controls so you can pause or stop without navigating menus while wearing gloves."
+                    "Your ride is recording. Without notification permission MotoLog can't show live " +
+                    "speed or the lock-screen Pause and Stop controls.\n\n" +
+                    "You can turn notifications on in system settings at any time."
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        showNotificationRationaleDialog = false
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                        showNotificationSettingsDialog = false
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
+                        runCatching { context.startActivity(intent) }
+                            .onFailure {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null)
+                                        )
+                                    )
+                                }
+                            }
                     },
                     modifier = Modifier.height(56.dp)
                 ) {
-                    Text("Grant Permission")
+                    Text("Notification settings")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showNotificationRationaleDialog = false }) {
-                    Text("Not Now")
+                TextButton(
+                    onClick = { showNotificationSettingsDialog = false },
+                    modifier = Modifier.heightIn(min = 56.dp)
+                ) {
+                    Text("Not now")
                 }
             }
         )
