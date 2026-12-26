@@ -1,11 +1,23 @@
 package com.abrar.motolog.service
 
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.util.Log
 import androidx.core.app.ServiceCompat
+import com.abrar.motolog.data.local.dao.BikeDao
 import com.abrar.motolog.data.local.dao.RideDao
 import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.local.entity.RideEntity
@@ -13,19 +25,25 @@ import com.abrar.motolog.data.local.entity.RidePointEntity
 import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.data.sensor.BarometerSource
 import com.abrar.motolog.data.settings.SettingsRepository
+import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.TrackingConstants
+import com.abrar.motolog.shared.domain.engine.AutoPauseStateMachine
 import com.abrar.motolog.shared.domain.engine.ElevationCalculator
 import com.abrar.motolog.shared.domain.engine.PointFilterResult
 import com.abrar.motolog.shared.domain.engine.RideCalculator
+import com.abrar.motolog.shared.domain.engine.SpeedAlertEngine
 import com.abrar.motolog.shared.domain.location.LocationSource
 import com.abrar.motolog.shared.domain.model.GpsPoint
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
-import com.abrar.motolog.domain.repository.TrackingRepository
+import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
+import com.abrar.motolog.shared.domain.model.TrackingMode
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
 import com.abrar.motolog.shared.domain.time.Clock
+import com.abrar.motolog.util.LocationSettingsHelper
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,8 +52,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -43,21 +63,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.PowerManager
-import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
-import android.util.Log
-import com.abrar.motolog.shared.domain.engine.AutoPauseStateMachine
-import com.abrar.motolog.shared.domain.engine.SpeedAlertEngine
-import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
-import com.abrar.motolog.shared.domain.model.TrackingMode
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 /**
@@ -65,8 +72,18 @@ import javax.inject.Inject
  *
  * Runs with foregroundServiceType="location" independently of any UI.
  * Collects GPS updates, feeds RideCalculator, coordinates auto-pause and manual pause,
- * monitors GPS signal loss, buffers and batch-writes points to Room, periodically checkpoints
- * the active ride, and maintains an ongoing notification with live glanceable stats and controls.
+ * monitors GPS signal loss and location settings, buffers and batch-writes points to Room,
+ * periodically checkpoints the active ride, and maintains an ongoing notification with live
+ * glanceable stats, turn guidance and controls.
+ *
+ * Lifecycle rules:
+ * - Commands are processed strictly in arrival order by one consumer (a START sent right after a STOP
+ *   runs after the stop finished, never before it).
+ * - START / CONTINUE_RIDE always call startForeground() synchronously in onStartCommand; failures
+ *   (no permission, background start not allowed) are caught and reported instead of crashing.
+ * - The service stops itself with stopSelfResult(startId) so a command that arrived meanwhile keeps it alive.
+ * - START_STICKY: if an OEM kills the process mid-ride, the restart resumes the same ride with a gap
+ *   marker, or posts a "Ride interrupted" notification when it is not allowed to run in the foreground.
  */
 @AndroidEntryPoint
 class TrackingService : Service() {
@@ -77,18 +94,35 @@ class TrackingService : Service() {
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var rideDao: RideDao
     @Inject lateinit var ridePointDao: RidePointDao
+    @Inject lateinit var bikeDao: BikeDao
     @Inject lateinit var clock: Clock
     @Inject lateinit var maintenanceNotificationManager: MaintenanceNotificationManager
     @Inject lateinit var barometerSource: BarometerSource
     @Inject lateinit var voiceAnnouncer: HelmetVoiceAnnouncer
+    @Inject lateinit var serviceStatus: TrackingServiceStatus
+    @Inject lateinit var guidanceBridge: RideGuidanceBridge
+    @Inject lateinit var locationSettings: LocationSettingsHelper
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Uncaught error in tracking coroutine", throwable)
+    }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
+
+    /** Outlives [serviceScope] so onDestroy can drain the point writer after cancelling producers. */
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
 
     /**
      * Explicit service lifecycle states to prevent start/stop races.
      * Transitions: IDLE -> STARTING -> TRACKING -> STOPPING -> IDLE
      */
     private enum class ServiceState { IDLE, STARTING, TRACKING, STOPPING }
+
+    private data class PendingCommand(val command: ServiceCommand, val startId: Int, val rideId: Long)
+
+    /** Single ordered command queue (onStartCommand -> one consumer coroutine). */
+    private val commandChannel = Channel<PendingCommand>(Channel.UNLIMITED)
+    private var commandConsumerJob: Job? = null
+    private val startIds = StartIdTracker()
 
     /** Mutex serializing all command handling to prevent concurrent state mutations. */
     private val commandMutex = Mutex()
@@ -101,41 +135,59 @@ class TrackingService : Service() {
     @Volatile private var serviceState: ServiceState = ServiceState.IDLE
     private val isGpsLost = AtomicBoolean(false)
 
+    /** Set after resuming a ride in place: the first accepted fix is flagged as a gap (see resumeSession). */
+    private val resumeGapPending = AtomicBoolean(false)
+
     private var locationJob: Job? = null
     private var signalLossMonitorJob: Job? = null
     private var settingsJob: Job? = null
     private var batchWriterJob: Job? = null
     private var checkpointJob: Job? = null
     private var barometerJob: Job? = null
+    private var wakeLockRefreshJob: Job? = null
+    private var guidanceJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
-    /** Latest barometer altitude reading. Null if barometer not available. */
-    private val latestBarometerAltitude = AtomicReference<Double?>(null)
-    @Volatile private var usingBarometer = false
+    @Volatile private var altitudeSelector = AltitudeSourceSelector(barometerAvailable = false, sessionStartMs = 0L)
 
     // Bounded queue for batching points to Room. Backpressure suspends location processing
     // rather than growing the heap unboundedly if Room writes stall.
     private var pointChannel = Channel<RidePointEntity>(capacity = 5_000)
 
     /** Monotonic elapsedRealtime millis when we last accepted a valid GPS fix. */
-    private var lastValidFixTime = 0L
+    @Volatile private var lastValidFixTime = 0L
     private var lastNotificationUpdateTime = 0L
     private var rideStartElapsedMs = 0L
     private var firstFixElapsedMs: Long? = null
     private var anchorWallEpochMs = 0L
-    private var lastObservedAccuracy = Float.MAX_VALUE
-    private var lastKnownLatitude: Double? = null
-    private var lastKnownLongitude: Double? = null
+    @Volatile private var lastObservedAccuracy = Float.MAX_VALUE
+    @Volatile private var lastKnownLatitude: Double? = null
+    @Volatile private var lastKnownLongitude: Double? = null
 
     private val speedAlertEngine = SpeedAlertEngine()
-    private var isMetricUnits = true
-    private var speedAlertEnabled = false
-    private var speedAlertThresholdKmh = TrackingConstants.SPEED_ALERT_DEFAULT_THRESHOLD_KMH
-    private var speedAlertStyle = SpeedAlertStyle.ALL
-    private var activeTrackingMode = TrackingMode.HIGH_ACCURACY
+    @Volatile private var isMetricUnits = true
+    @Volatile private var speedAlertEnabled = false
+    @Volatile private var speedAlertThresholdKmh = TrackingConstants.SPEED_ALERT_DEFAULT_THRESHOLD_KMH
+    @Volatile private var speedAlertStyle = SpeedAlertStyle.ALL
+    @Volatile private var activeTrackingMode = TrackingMode.HIGH_ACCURACY
     private var toneGenerator: ToneGenerator? = null
 
-    private val currentSamplingRateMs = java.util.concurrent.atomic.AtomicLong(TrackingConstants.LOCATION_UPDATE_INTERVAL_MS)
+    /** Inputs of the last notification, so guidance / location changes can rebuild it. */
+    private data class NotificationInputs(
+        val stats: RideStats = RideStats(),
+        val pauseState: PauseState = PauseState.RECORDING,
+        val isGpsLost: Boolean = false,
+        val accuracyMeters: Float = Float.MAX_VALUE,
+        val isWaitingGps: Boolean = true
+    )
+
+    @Volatile private var lastNotificationInputs = NotificationInputs()
+    @Volatile private var lastNotification: Notification? = null
+    @Volatile private var currentLocationIssue = LocationIssue.NONE
+
+    private val currentSamplingRateMs = AtomicLong(TrackingConstants.LOCATION_UPDATE_INTERVAL_MS)
+
+    private val sessionPrefs by lazy { getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE) }
 
     private fun updateAdaptiveSampling(pauseState: PauseState) {
         if (activeTrackingMode == TrackingMode.BATTERY_SAVER) return
@@ -158,10 +210,15 @@ class TrackingService : Service() {
         }
     }
 
+    /**
+     * Acquires (or re-arms) the partial wake lock. Calling acquire(timeout) again on a held,
+     * non-reference-counted lock restarts its timeout, which is how [startWakeLockRefresher] keeps very
+     * long rides covered without an unbounded acquire.
+     */
     private fun acquireTrackingWakeLock() {
         try {
             val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-            val existing = wakeLock ?: powerManager.newWakeLock(
+            val lock = wakeLock ?: powerManager.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "MotoLog:TrackingWakeLock"
             ).apply {
@@ -169,14 +226,25 @@ class TrackingService : Service() {
             }.also {
                 wakeLock = it
             }
-            if (!existing.isHeld) {
-                existing.acquire(12 * 60 * 60 * 1000L)
-            }
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
         } catch (_: Exception) {
         }
     }
 
+    private fun startWakeLockRefresher() {
+        wakeLockRefreshJob?.cancel()
+        wakeLockRefreshJob = serviceScope.launch {
+            while (isActive) {
+                delay(WAKE_LOCK_REFRESH_MS)
+                if (serviceState != ServiceState.TRACKING) break
+                acquireTrackingWakeLock()
+            }
+        }
+    }
+
     private fun releaseTrackingWakeLock() {
+        wakeLockRefreshJob?.cancel()
+        wakeLockRefreshJob = null
         try {
             wakeLock?.let { lock ->
                 if (lock.isHeld) {
@@ -189,53 +257,220 @@ class TrackingService : Service() {
     }
 
     companion object {
+        private const val TAG = "TrackingService"
         const val ACTION_START = "com.abrar.motolog.action.START"
         const val ACTION_PAUSE = "com.abrar.motolog.action.PAUSE"
         const val ACTION_RESUME = "com.abrar.motolog.action.RESUME"
         const val ACTION_STOP = "com.abrar.motolog.action.STOP"
+
+        /** Continue an interrupted ACTIVE ride in place (from the recovery prompt). */
+        const val ACTION_CONTINUE_RIDE = "com.abrar.motolog.action.CONTINUE_RIDE"
+        const val EXTRA_RIDE_ID = "com.abrar.motolog.extra.RIDE_ID"
+
+        private const val WAKE_LOCK_TIMEOUT_MS = 12 * 60 * 60 * 1000L
+        private const val WAKE_LOCK_REFRESH_MS = 60 * 60 * 1000L
+        private const val LOCATION_CHECK_INTERVAL_MS = 5_000L
+        private const val HEARTBEAT_INTERVAL_MS = 30_000L
+        private const val COMPLETION_SPEECH_TIMEOUT_MS = 10_000L
+
+        private const val SESSION_PREFS = "motolog_tracking_session"
+        private const val KEY_RIDE_ID = "active_ride_id"
+        private const val KEY_HEARTBEAT = "heartbeat_wall_ms"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: return START_NOT_STICKY
-
-        // Call startForeground synchronously before coroutine dispatch to avoid Android 12+/14+ start timeouts.
-        if (action == ACTION_START && serviceState == ServiceState.IDLE) {
-            promoteToForeground(
-                stats = RideStats(),
-                pauseState = PauseState.RECORDING,
-                isGpsLost = false,
-                accuracyMeters = Float.MAX_VALUE,
-                isWaitingGps = true
-            )
-        }
-
-        // Serialize all commands through the mutex to prevent races
-        serviceScope.launch {
-            commandMutex.withLock {
-                when (action) {
-                    ACTION_START -> handleStart()
-                    ACTION_PAUSE -> handlePause()
-                    ACTION_RESUME -> handleResume()
-                    ACTION_STOP -> handleStop()
+    override fun onCreate() {
+        super.onCreate()
+        commandConsumerJob = serviceScope.launch {
+            for (pending in commandChannel) {
+                var selfManagedStop = false
+                try {
+                    commandMutex.withLock {
+                        selfManagedStop = dispatch(pending)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Command ${pending.command} failed", e)
+                }
+                if (!selfManagedStop && TrackingCommandPolicy.shouldStopAfter(serviceState == ServiceState.IDLE)) {
+                    // Nothing is running (e.g. Pause from a stale notification): do not linger as a
+                    // started service. A newer queued command makes this a no-op.
+                    withContext(Dispatchers.Main) { stopSelfResult(pending.startId) }
                 }
             }
         }
+    }
 
-        return START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startIds.record(startId)
+        val command = TrackingCommandPolicy.fromAction(intent?.action)
+        if (command == null) {
+            if (serviceState == ServiceState.IDLE) stopSelfResult(startId)
+            return START_STICKY
+        }
+
+        // startForegroundService() requires startForeground() within a few seconds, whatever state we
+        // are in (a START that arrives while a previous ride is still STOPPING included), so promote
+        // synchronously before queueing.
+        if (TrackingCommandPolicy.needsImmediateForeground(command)) {
+            val notification = if (serviceState == ServiceState.IDLE) {
+                buildRideNotification(NotificationInputs())
+            } else {
+                lastNotification ?: buildRideNotification(lastNotificationInputs)
+            }
+            if (!tryStartForeground(notification)) {
+                if (serviceState == ServiceState.IDLE) {
+                    serviceStatus.reportError(
+                        "Couldn't start ride recording. Check that MotoLog has location and notification permission, then try again."
+                    )
+                    trackingRepository.updateState(TrackingSessionState.Idle)
+                    stopSelfResult(startId)
+                    return START_STICKY
+                }
+                // Already recording: foreground was established when the session started.
+            }
+        }
+
+        val rideId = intent?.getLongExtra(EXTRA_RIDE_ID, 0L) ?: 0L
+        commandChannel.trySend(PendingCommand(command, startId, rideId))
+        return START_STICKY
+    }
+
+    /** @return true when the handler schedules its own stopSelfResult (normal stop). */
+    private suspend fun dispatch(pending: PendingCommand): Boolean {
+        return when (pending.command) {
+            ServiceCommand.START -> {
+                handleStart()
+                false
+            }
+            ServiceCommand.CONTINUE_RIDE -> {
+                handleContinueRide(pending.rideId.takeIf { it > 0L }, fromStickyRestart = false)
+                false
+            }
+            ServiceCommand.STICKY_RESTART -> {
+                handleStickyRestart()
+                false
+            }
+            ServiceCommand.PAUSE -> {
+                handlePause()
+                false
+            }
+            ServiceCommand.RESUME -> {
+                handleResume()
+                false
+            }
+            ServiceCommand.STOP -> handleStop()
+        }
     }
 
     /**
-     * Start ride tracking session inside commandMutex.
+     * Calls startForeground with the location type, catching what Android 12+/14+ can throw:
+     * ForegroundServiceStartNotAllowedException (background start), SecurityException (location
+     * permission missing or not usable while in the background), and invalid/missing type errors.
      */
+    private fun tryStartForeground(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(
+                    this,
+                    TrackingConstants.NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(TrackingConstants.NOTIFICATION_ID, notification)
+            }
+            lastNotification = notification
+            true
+        } catch (e: SecurityException) {
+            Log.e(TAG, "startForeground refused: missing permission", e)
+            false
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                Log.e(TAG, "startForeground refused: background start not allowed", e)
+            } else {
+                Log.e(TAG, "startForeground failed", e)
+            }
+            false
+        }
+    }
+
+    private suspend fun promoteToForegroundOnMain(inputs: NotificationInputs): Boolean =
+        withContext(Dispatchers.Main) { tryStartForeground(buildRideNotification(inputs)) }
+
     private suspend fun handleStart() {
         if (serviceState != ServiceState.IDLE) {
             // Already tracking or in transition; ignore duplicate start
             return
         }
+        startSession(resumeRide = null)
+    }
+
+    /**
+     * The process was killed while the service was running and Android restarted it (START_STICKY,
+     * null intent). Resume the ride this service was recording, if it is recent and still ACTIVE.
+     */
+    private suspend fun handleStickyRestart() {
+        if (serviceState != ServiceState.IDLE) return
+        val storedRideId = sessionPrefs.getLong(KEY_RIDE_ID, 0L)
+        val heartbeat = sessionPrefs.getLong(KEY_HEARTBEAT, 0L)
+        if (storedRideId <= 0L) return
+        val ride = withContext(Dispatchers.IO) { rideDao.getRideById(storedRideId) }
+        if (ride == null || ride.status != RideStatus.ACTIVE) {
+            clearSessionRecord()
+            return
+        }
+        if (!TrackingCommandPolicy.shouldAutoResume(storedRideId, heartbeat, System.currentTimeMillis())) {
+            Log.w(TAG, "Sticky restart: ride $storedRideId too old to resume automatically")
+            reportInterrupted(storedRideId)
+            clearSessionRecord()
+            return
+        }
+        handleContinueRide(storedRideId, fromStickyRestart = true)
+    }
+
+    /**
+     * Continue an ACTIVE ride in place, either after a sticky restart or from the recovery prompt.
+     */
+    private suspend fun handleContinueRide(rideId: Long?, fromStickyRestart: Boolean) {
+        if (serviceState != ServiceState.IDLE) return
+        val ride = withContext(Dispatchers.IO) {
+            val byId = rideId?.let { rideDao.getRideById(it) }
+            byId ?: if (rideId == null) rideDao.findActiveRide() else null
+        }?.takeIf { it.status == RideStatus.ACTIVE }
+        if (ride == null) {
+            if (!fromStickyRestart) {
+                serviceStatus.reportError("That ride can no longer be continued.")
+                withContext(Dispatchers.Main) { stopForeground(STOP_FOREGROUND_REMOVE) }
+            }
+            trackingRepository.updateState(TrackingSessionState.Idle)
+            return
+        }
+        if (fromStickyRestart && !promoteToForegroundOnMain(NotificationInputs())) {
+            // Android 12+ usually forbids a background restart from entering the foreground, and
+            // Android 14 refuses location-type services started from the background. Tell the rider.
+            reportInterrupted(ride.id)
+            clearSessionRecord()
+            return
+        }
+        startSession(resumeRide = ride)
+    }
+
+    private fun reportInterrupted(rideId: Long) {
+        serviceStatus.markInterrupted(rideId)
+        trackingRepository.updateState(TrackingSessionState.Idle)
+        rideNotificationManager.showRideInterrupted(rideId)
+    }
+
+    /**
+     * Start (or resume in place) a ride tracking session inside commandMutex.
+     */
+    private suspend fun startSession(resumeRide: RideEntity?) {
         serviceState = ServiceState.STARTING
         isGpsLost.set(false)
+        resumeGapPending.set(false)
         lastValidFixTime = 0L
         lastNotificationUpdateTime = 0L
         rideStartElapsedMs = SystemClock.elapsedRealtime()
@@ -244,22 +479,23 @@ class TrackingService : Service() {
         lastObservedAccuracy = Float.MAX_VALUE
         lastKnownLatitude = null
         lastKnownLongitude = null
+        currentLocationIssue = LocationIssue.NONE
+        lastNotificationInputs = NotificationInputs()
         speedAlertEngine.reset()
+        serviceStatus.onSessionStarted()
+        rideNotificationManager.cancelRideInterrupted()
         acquireTrackingWakeLock()
 
         try {
-            promoteToForeground(
-                RideStats(),
-                pauseState = PauseState.RECORDING,
-                isGpsLost = false,
-                accuracyMeters = Float.MAX_VALUE,
-                isWaitingGps = true
-            )
+            if (!promoteToForegroundOnMain(NotificationInputs())) {
+                throw IllegalStateException("Foreground promotion refused")
+            }
 
             trackingRepository.updateState(TrackingSessionState.WaitingForGps())
 
             activeTrackingMode = settingsRepository.trackingMode.firstOrNull() ?: TrackingMode.HIGH_ACCURACY
             val initialAutoPause = settingsRepository.autoPauseEnabled.firstOrNull() ?: true
+            isMetricUnits = settingsRepository.useMetricUnits.firstOrNull() ?: true
             val gapThresholdMs = if (activeTrackingMode == TrackingMode.BATTERY_SAVER) {
                 TrackingConstants.BATTERY_SAVER_GAP_THRESHOLD_MS
             } else {
@@ -272,91 +508,206 @@ class TrackingService : Service() {
             }
             currentSamplingRateMs.set(initialInterval)
 
-            calculatorMutex.withLock {
-                rideCalculator = RideCalculator(
-                    gapThresholdMs = gapThresholdMs,
-                    autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = initialAutoPause)
+            if (resumeRide == null) {
+                calculatorMutex.withLock {
+                    rideCalculator = RideCalculator(
+                        gapThresholdMs = gapThresholdMs,
+                        autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = initialAutoPause)
+                    )
+                }
+                // A stale bike id (reinstall, cloud restore, deleted bike) would fail the foreign key.
+                val currentBikeId = settingsRepository.currentBikeId.firstOrNull()
+                val validBikeId = withContext(Dispatchers.IO) {
+                    currentBikeId?.takeIf { bikeDao.getBikeById(it) != null }
+                }
+                val initialRide = RideEntity(
+                    bikeId = validBikeId,
+                    startTime = System.currentTimeMillis(),
+                    status = RideStatus.ACTIVE
                 )
+                activeRideId = withContext(Dispatchers.IO) { rideDao.insert(initialRide) }
+            } else {
+                val replayed = replayStoredPoints(resumeRide.id, gapThresholdMs)
+                replayed.autoPauseStateMachine.autoPauseEnabled = initialAutoPause
+                calculatorMutex.withLock { rideCalculator = replayed }
+                activeRideId = resumeRide.id
+                // The next accepted fix follows an unknown stretch: flag it as a gap so fix-to-fix
+                // distance is never accumulated across the dead time. The gap bridge can still credit
+                // the straight chord when the gap is short and speeds on both sides agree, exactly
+                // as the replay used by recovery/splits would, so live and replayed totals match.
+                resumeGapPending.set(true)
+                // Let the signal-loss monitor flag "GPS lost" if no fix arrives after the restart.
+                lastValidFixTime = SystemClock.elapsedRealtime()
             }
+            writeSessionRecord(activeRideId)
 
-            // Observe settings
-            settingsJob?.cancel()
-            settingsJob = serviceScope.launch {
-                launch {
-                    settingsRepository.autoPauseEnabled.collect { enabled ->
-                        calculatorMutex.withLock {
-                            rideCalculator.autoPauseStateMachine.autoPauseEnabled = enabled
-                        }
-                    }
-                }
-                launch {
-                    settingsRepository.useMetricUnits.collect { metric ->
-                        isMetricUnits = metric
-                    }
-                }
-                launch {
-                    settingsRepository.speedAlertEnabled.collect { enabled ->
-                        speedAlertEnabled = enabled
-                    }
-                }
-                launch {
-                    settingsRepository.speedAlertThresholdKmh.collect { threshold ->
-                        speedAlertThresholdKmh = threshold
-                    }
-                }
-                launch {
-                    settingsRepository.speedAlertStyle.collect { style ->
-                        speedAlertStyle = style
-                    }
-                }
-                launch {
-                    settingsRepository.voiceAnnouncementsEnabled.collect { enabled ->
-                        voiceAnnouncer.setEnabled(enabled)
-                    }
-                }
-            }
+            startSettingsObservers()
 
-            val currentBikeId = settingsRepository.currentBikeId.firstOrNull()
-            val initialRide = RideEntity(
-                bikeId = currentBikeId,
-                startTime = System.currentTimeMillis(),
-                status = RideStatus.ACTIVE
+            val barometerAvailable = barometerSource.isAvailable()
+            altitudeSelector = AltitudeSourceSelector(
+                barometerAvailable = barometerAvailable,
+                sessionStartMs = SystemClock.elapsedRealtime()
             )
-            activeRideId = rideDao.insert(initialRide)
-            latestBarometerAltitude.set(null)
-
-            usingBarometer = false
-            if (barometerSource.isAvailable()) {
+            if (barometerAvailable) {
                 startBarometerCollection()
             }
 
             pointChannel = Channel(capacity = 5_000)
             startBatchWriter()
             startCheckpointRunner()
-            startLocationCollection()
-            startSignalLossMonitor()
+            startGuidanceObserver()
 
             serviceState = ServiceState.TRACKING
+            startLocationCollection()
+            startSignalLossMonitor()
+            startWakeLockRefresher()
+
+            if (resumeRide != null) {
+                val (stats, pause) = calculatorMutex.withLock {
+                    rideCalculator.stats to rideCalculator.autoPauseStateMachine.pauseState
+                }
+                trackingRepository.updateState(
+                    TrackingSessionState.Tracking(
+                        rideId = activeRideId,
+                        pauseState = pause,
+                        isGpsLost = false,
+                        stats = stats,
+                        accuracyMeters = Float.MAX_VALUE
+                    )
+                )
+                updateNotificationImmediate(stats, pause, isGpsLost = false, accuracyMeters = Float.MAX_VALUE, isWaitingGps = false)
+                voiceAnnouncer.announceRideResumedAfterInterruption()
+            }
         } catch (e: CancellationException) {
-            releaseTrackingWakeLock()
-            serviceState = ServiceState.IDLE
+            teardownAfterFailedStart()
             throw e
         } catch (e: Exception) {
-            Log.e("TrackingService", "Failed to start tracking session: ${e.message}", e)
+            Log.e(TAG, "Failed to start tracking session: ${e.message}", e)
+            val failedResumeId = resumeRide?.id
+            teardownAfterFailedStart()
+            if (failedResumeId != null) {
+                reportInterrupted(failedResumeId)
+            } else {
+                serviceStatus.reportError("Couldn't start ride recording: ${e.message ?: e.javaClass.simpleName}")
+                trackingRepository.updateState(TrackingSessionState.Idle)
+            }
+            withContext(NonCancellable + Dispatchers.Main) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+            // The command consumer calls stopSelfResult(startId) because the state is IDLE again.
+        }
+    }
+
+    private suspend fun teardownAfterFailedStart() {
+        withContext(NonCancellable) {
             settingsJob?.cancel()
             barometerJob?.cancel()
-            batchWriterJob?.cancel()
             checkpointJob?.cancel()
-            locationJob?.cancel()
+            guidanceJob?.cancel()
             signalLossMonitorJob?.cancel()
+            locationJob?.cancelAndJoin()
+            locationSource.stopLocationUpdates()
+            barometerSource.stopListening()
+            pointChannel.close()
+            batchWriterJob?.let { withTimeoutOrNull(3_000L) { it.join() } ?: it.cancel() }
             releaseTrackingWakeLock()
+            clearSessionRecord()
             activeRideId = 0L
             serviceState = ServiceState.IDLE
-            trackingRepository.updateState(TrackingSessionState.Idle)
-            withContext(Dispatchers.Main) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+        }
+    }
+
+    /**
+     * Rebuilds the calculator from stored points, replaying the stored pause flags exactly like
+     * TrackingRepositoryImpl.recoverRide (auto-pause disabled during replay so it cannot pause the
+     * replay at places the live ride did not).
+     */
+    private suspend fun replayStoredPoints(rideId: Long, gapThresholdMs: Long): RideCalculator =
+        withContext(Dispatchers.IO) {
+            val calculator = RideCalculator(
+                gapThresholdMs = gapThresholdMs,
+                autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = false)
+            )
+            var offset = 0
+            val pageSize = 1_000
+            var lastPoint: RidePointEntity? = null
+            while (true) {
+                val page = ridePointDao.getPointsForRidePaged(rideId, pageSize, offset)
+                if (page.isEmpty()) break
+                page.forEach { point ->
+                    calculator.process(
+                        GpsPoint(
+                            timestampEpochMs = point.timestamp,
+                            latitude = point.latitude,
+                            longitude = point.longitude,
+                            speedMps = point.speedMs.toFloat(),
+                            accuracyMeters = point.accuracyMeters,
+                            altitudeMeters = point.altitudeMeters.takeIf { it.isFinite() && it != 0.0 },
+                            isPaused = point.isPaused,
+                            isGap = point.isGap
+                        )
+                    )
+                    lastPoint = point
+                }
+                offset += page.size
+                if (page.size < pageSize) break
             }
+            lastPoint?.let {
+                lastKnownLatitude = it.latitude
+                lastKnownLongitude = it.longitude
+            }
+            calculator
+        }
+
+    private fun startSettingsObservers() {
+        settingsJob?.cancel()
+        settingsJob = serviceScope.launch {
+            launch {
+                settingsRepository.autoPauseEnabled.collect { enabled ->
+                    calculatorMutex.withLock {
+                        rideCalculator.autoPauseStateMachine.autoPauseEnabled = enabled
+                    }
+                }
+            }
+            launch {
+                settingsRepository.useMetricUnits.collect { metric ->
+                    isMetricUnits = metric
+                }
+            }
+            launch {
+                settingsRepository.speedAlertEnabled.collect { enabled ->
+                    speedAlertEnabled = enabled
+                }
+            }
+            launch {
+                settingsRepository.speedAlertThresholdKmh.collect { threshold ->
+                    speedAlertThresholdKmh = threshold
+                }
+            }
+            launch {
+                settingsRepository.speedAlertStyle.collect { style ->
+                    speedAlertStyle = style
+                }
+            }
+            launch {
+                settingsRepository.voiceAnnouncementsEnabled.collect { enabled ->
+                    voiceAnnouncer.setEnabled(enabled)
+                }
+            }
+        }
+    }
+
+    /** Rebuilds the notification when the navigation banner text changes. */
+    private fun startGuidanceObserver() {
+        guidanceJob?.cancel()
+        guidanceJob = serviceScope.launch {
+            guidanceBridge.guidance
+                .distinctUntilChanged { old, new ->
+                    old?.instructionText == new?.instructionText && old?.destinationName == new?.destinationName
+                }
+                .collect {
+                    if (serviceState == ServiceState.TRACKING) refreshNotification()
+                }
         }
     }
 
@@ -366,14 +717,25 @@ class TrackingService : Service() {
     private fun startLocationCollection() {
         locationJob?.cancel()
         locationJob = serviceScope.launch {
+            try {
+                collectLocationUpdates()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failure while processing a fix must not leave a zombie session that records nothing.
+                Log.e(TAG, "Location processing failed; stopping ride safely", e)
+                commandChannel.trySend(PendingCommand(ServiceCommand.STOP, startIds.latestStartId, 0L))
+            }
+        }
+    }
+
+    private suspend fun collectLocationUpdates() {
             locationSource.getLocationUpdates(activeTrackingMode)
                 .catch {
-                    // Stop from a separate coroutine so cleanup is not cancelled by the
+                    // Stop through the ordered command queue so cleanup is not cancelled by the
                     // failing location collection job itself.
-                    Log.e("TrackingService", "Location stream failed; stopping ride safely", it)
-                    serviceScope.launch {
-                        commandMutex.withLock { handleStop() }
-                    }
+                    Log.e(TAG, "Location stream failed; stopping ride safely", it)
+                    commandChannel.trySend(PendingCommand(ServiceCommand.STOP, startIds.latestStartId, 0L))
                 }
                 .collect { locationPoint ->
                     val fixElapsedMs = locationPoint.elapsedTimestampMs
@@ -441,13 +803,15 @@ class TrackingService : Service() {
                         rawWallTimestamp
                     }
 
+                    val forceGap = resumeGapPending.get()
                     val gpsPoint = GpsPoint(
                         timestampEpochMs = pointTimestamp,
                         latitude = locationPoint.latitude,
                         longitude = locationPoint.longitude,
                         speedMps = locationPoint.speedMps,
                         accuracyMeters = locationPoint.accuracyMeters,
-                        speedAccuracyMps = locationPoint.speedAccuracyMps
+                        speedAccuracyMps = locationPoint.speedAccuracyMps,
+                        isGap = forceGap
                     )
 
                     val filterResult = calculatorMutex.withLock { rideCalculator.process(gpsPoint) }
@@ -455,12 +819,13 @@ class TrackingService : Service() {
                     if (filterResult is PointFilterResult.Rejected) {
                         return@collect
                     }
+                    if (forceGap) resumeGapPending.set(false)
 
                     val (isGap, pauseState, speedKmh) = if (filterResult is PointFilterResult.Accepted) {
-                        Triple(filterResult.isGap, filterResult.pauseState, filterResult.speedKmh)
+                        Triple(filterResult.isGap || forceGap, filterResult.pauseState, filterResult.speedKmh)
                     } else {
                         val ps = calculatorMutex.withLock { rideCalculator.autoPauseStateMachine.pauseState }
-                        Triple(false, ps, 0.0)
+                        Triple(forceGap, ps, 0.0)
                     }
                     val measuredSpeedKmh = (filterResult as? PointFilterResult.Accepted)?.measuredSpeedKmh ?: speedKmh
 
@@ -475,20 +840,17 @@ class TrackingService : Service() {
                         triggerSpeedAlertFeedback(speedAlertStyle)
                     }
 
-                    // Buffer point for database write
-                    val pointSpeedMps = locationPoint.speedMps
                     // Persist the speed the engine actually used (not the paused-zeroed display speed) so a
                     // replay of stored points for recovery and splits reproduces the live distance.
+                    val pointSpeedMps = locationPoint.speedMps
                     val speedMs = if (pointSpeedMps != null) {
                         pointSpeedMps.toDouble()
                     } else {
                         measuredSpeedKmh / 3.6
                     }
 
-                    // Determine best altitude: barometer > GPS
-                    val altitude = latestBarometerAltitude.get()
-                        ?: locationPoint.altitudeMeters
-                        ?: 0.0
+                    // One altitude source per ride (see AltitudeSourceSelector); null = unknown.
+                    val altitude = altitudeSelector.select(locationPoint.altitudeMeters, SystemClock.elapsedRealtime())
 
                     val pointEntity = RidePointEntity(
                         rideId = activeRideId,
@@ -497,13 +859,18 @@ class TrackingService : Service() {
                         longitude = locationPoint.longitude,
                         speedMs = speedMs,
                         accuracyMeters = locationPoint.accuracyMeters,
-                        altitudeMeters = altitude,
+                        altitudeMeters = altitude ?: 0.0,
                         isPaused = pauseState.isPaused,
                         isGap = isGap
                     )
-                    // Use suspending send: if the bounded channel is full,
-                    // this back-pressures the location collector instead of growing the heap.
-                    pointChannel.send(pointEntity)
+                    // Suspending send back-pressures the collector if the bounded channel is full.
+                    // The channel is only closed after this job has been cancelled and joined, but a
+                    // closed channel must never crash the service.
+                    try {
+                        pointChannel.send(pointEntity)
+                    } catch (_: ClosedSendChannelException) {
+                        return@collect
+                    }
 
                     val currentStats = calculatorMutex.withLock { rideCalculator.stats }
                     if (currentStats.acceptedPointCount == 1) {
@@ -547,34 +914,44 @@ class TrackingService : Service() {
 
                     updateAdaptiveSampling(pauseState)
                 }
-        }
     }
 
     /**
-     * Start collecting barometer altitude readings.
-     * The latest reading is stored atomically for the location callback to pick up.
+     * Start collecting barometer altitude readings into the per-ride [AltitudeSourceSelector].
      */
     private fun startBarometerCollection() {
         barometerJob?.cancel()
         barometerJob = serviceScope.launch {
             barometerSource.getAltitudeUpdates()
-                .catch { /* Barometer failure is non-critical; fall back to GPS altitude */ }
-                    .collect { altitude ->
-                        usingBarometer = true
-                    latestBarometerAltitude.set(altitude)
+                .catch { /* Barometer failure is non-critical; the selector falls back to GPS if no sample came */ }
+                .collect { altitude ->
+                    altitudeSelector.onBarometerSample(altitude, SystemClock.elapsedRealtime())
                 }
         }
     }
 
     /**
-     * Periodic monitor declaring GPS signal lost if no update arrives within GPS_SIGNAL_LOST_TIMEOUT_SECONDS.
+     * Periodic monitor declaring GPS signal lost if no update arrives within GPS_SIGNAL_LOST_TIMEOUT_SECONDS,
+     * and watching for location being switched off or throttled by Battery Saver mid-ride.
      */
     private fun startSignalLossMonitor() {
         signalLossMonitorJob?.cancel()
         signalLossMonitorJob = serviceScope.launch {
-            while (isActive && serviceState == ServiceState.TRACKING) {
+            var lastLocationCheck = 0L
+            var lastHeartbeat = 0L
+            while (isActive && (serviceState == ServiceState.TRACKING || serviceState == ServiceState.STARTING)) {
                 delay(1_000L)
                 val nowElapsed = SystemClock.elapsedRealtime()
+
+                if (nowElapsed - lastLocationCheck >= LOCATION_CHECK_INTERVAL_MS) {
+                    lastLocationCheck = nowElapsed
+                    checkLocationIssue()
+                }
+                if (nowElapsed - lastHeartbeat >= HEARTBEAT_INTERVAL_MS) {
+                    lastHeartbeat = nowElapsed
+                    writeHeartbeat()
+                }
+
                 val lastValid = lastValidFixTime
                 val timeoutSec = if (activeTrackingMode == TrackingMode.BATTERY_SAVER) {
                     TrackingConstants.BATTERY_SAVER_SIGNAL_LOST_TIMEOUT_SECONDS
@@ -610,6 +987,19 @@ class TrackingService : Service() {
                     )
                 }
             }
+        }
+    }
+
+    private fun checkLocationIssue() {
+        val issue = try {
+            locationSettings.currentIssue()
+        } catch (_: Exception) {
+            LocationIssue.NONE
+        }
+        if (issue != currentLocationIssue) {
+            currentLocationIssue = issue
+            serviceStatus.setLocationIssue(issue)
+            refreshNotification()
         }
     }
 
@@ -652,8 +1042,9 @@ class TrackingService : Service() {
     private suspend fun handleResume() {
         if (serviceState != ServiceState.TRACKING) return
         val resumeElapsed = SystemClock.elapsedRealtime()
-        val resumeTimestamp = if (firstFixElapsedMs != null) {
-            anchorWallEpochMs + (resumeElapsed - firstFixElapsedMs!!).coerceAtLeast(0L)
+        val anchorElapsed = firstFixElapsedMs
+        val resumeTimestamp = if (anchorElapsed != null) {
+            anchorWallEpochMs + (resumeElapsed - anchorElapsed).coerceAtLeast(0L)
         } else {
             clock.currentTimeMillis()
         }
@@ -684,90 +1075,146 @@ class TrackingService : Service() {
     }
 
     /**
-     * Stop ride, flush database writes, checkpoint final stats, dismiss notification, and terminate service.
-     * Called inside commandMutex so no concurrent start/pause/resume can interleave.
+     * Cancel and join every producer before the point channel is closed, so the collector can never
+     * send into a closed channel.
      */
-    private suspend fun handleStop() {
-        if (serviceState != ServiceState.TRACKING && serviceState != ServiceState.STARTING) return
-        serviceState = ServiceState.STOPPING
-
-        // Validate activeRideId was assigned (protects against race where stop arrives during STARTING)
-        if (activeRideId <= 0L) {
-            Log.w("TrackingService", "handleStop called with invalid activeRideId=$activeRideId, aborting")
-            releaseTrackingWakeLock()
-            serviceState = ServiceState.IDLE
-            trackingRepository.updateState(TrackingSessionState.Idle)
-            withContext(Dispatchers.Main) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
-            return
-        }
-
-        // 1. Cease GPS location updates, barometer & monitors
-        locationJob?.cancel()
-        signalLossMonitorJob?.cancel()
-        settingsJob?.cancel()
-        barometerJob?.cancel()
+    private suspend fun stopProducers() {
+        locationJob?.cancelAndJoin()
+        signalLossMonitorJob?.cancelAndJoin()
+        settingsJob?.cancelAndJoin()
+        barometerJob?.cancelAndJoin()
+        guidanceJob?.cancelAndJoin()
+        checkpointJob?.cancelAndJoin()
         locationSource.stopLocationUpdates()
         barometerSource.stopListening()
-        lastKnownLatitude = null
-        lastKnownLongitude = null
+    }
 
-        // 2. Stop periodic tasks
-        checkpointJob?.cancel()
+    /**
+     * Stop ride, flush database writes, checkpoint final stats, dismiss notification, and terminate service.
+     * Called inside commandMutex so no concurrent start/pause/resume can interleave.
+     *
+     * Whatever fails (full disk, Room error), the service always ends IDLE with the foreground
+     * notification removed; an unsaved ride stays ACTIVE in Room and is offered for recovery.
+     *
+     * @return true: this handler schedules its own stopSelfResult (after the summary is spoken).
+     */
+    private suspend fun handleStop(): Boolean {
+        if (serviceState != ServiceState.TRACKING && serviceState != ServiceState.STARTING) return false
+        serviceState = ServiceState.STOPPING
+        val rideId = activeRideId
+        val stopStartId = startIds.latestStartId
 
-        // 3. Close the channel to signal the writer, then flush remaining points
-        pointChannel.close()
-        // Wait for the batch writer to drain remaining items with a timeout safety net
-        withTimeoutOrNull(3_000L) {
-            batchWriterJob?.join()
-        } ?: run {
-            Log.w("TrackingService", "Batch writer drain timed out, cancelling job")
-            batchWriterJob?.cancelAndJoin()
-        }
+        var finalState: TrackingSessionState = TrackingSessionState.Idle
+        var unsavedRideId: Long? = null
+        var discardedEmpty = false
+        var completionSummary: Triple<Double, Double, Boolean>? = null
 
-        // 4. Checkpoint final stats & mark COMPLETED
-        val finalStats = calculatorMutex.withLock { rideCalculator.stats }
-        if (finalStats.isZeroRide()) {
-            // Delete draft ride and any residual points from Room database
-            ridePointDao.deletePointsForRide(activeRideId)
-            val existingRide = rideDao.getRideById(activeRideId)
-            if (existingRide != null) {
-                rideDao.delete(existingRide)
+        try {
+            stopProducers()
+            lastKnownLatitude = null
+            lastKnownLongitude = null
+
+            // Close the channel to signal the writer, then flush remaining points
+            pointChannel.close()
+            withTimeoutOrNull(3_000L) {
+                batchWriterJob?.join()
+            } ?: run {
+                Log.w(TAG, "Batch writer drain timed out, cancelling job")
+                batchWriterJob?.cancelAndJoin()
             }
 
-            // Return UI to Idle state
-            trackingRepository.updateState(TrackingSessionState.Idle)
-
-            // Release audio resources and tear down foreground service
-            try {
-                toneGenerator?.release()
+            if (rideId <= 0L) {
+                Log.w(TAG, "handleStop called with invalid activeRideId=$rideId")
+            } else {
+                val finalStats = calculatorMutex.withLock { rideCalculator.stats }
+                if (finalStats.isZeroRide()) {
+                    withContext(Dispatchers.IO) {
+                        ridePointDao.deletePointsForRide(rideId)
+                        rideDao.getRideById(rideId)?.let { rideDao.delete(it) }
+                    }
+                    discardedEmpty = true
+                } else {
+                    val completedRide = finalizeRide(rideId, finalStats)
+                    finalState = TrackingSessionState.Stopped(finalStats, completedRide.id)
+                    try {
+                        maintenanceNotificationManager.checkAndNotify(completedRide.bikeId)
+                    } catch (_: Exception) {
+                        // Non-critical
+                    }
+                    completionSummary = Triple(
+                        finalStats.totalDistanceMeters / 1000.0,
+                        finalStats.avgMovingSpeedKmh,
+                        isMetricUnits
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            unsavedRideId = rideId.takeIf { it > 0L }
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save ride $rideId on stop", e)
+            unsavedRideId = rideId.takeIf { it > 0L }
+            finalState = TrackingSessionState.Idle
+            serviceStatus.reportError(
+                "Couldn't save the ride (${e.message ?: e.javaClass.simpleName}). It was kept and can be recovered."
+            )
+        } finally {
+            withContext(NonCancellable) {
+                try {
+                    toneGenerator?.release()
+                } catch (_: Exception) {
+                }
                 toneGenerator = null
-            } catch (_: Exception) {}
-
-            activeRideId = 0L
-            serviceState = ServiceState.IDLE
-            releaseTrackingWakeLock()
-
-            withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(applicationContext, "Empty ride discarded", android.widget.Toast.LENGTH_SHORT).show()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                releaseTrackingWakeLock()
+                clearSessionRecord()
+                activeRideId = 0L
+                serviceState = ServiceState.IDLE
+                currentLocationIssue = LocationIssue.NONE
+                serviceStatus.setLocationIssue(LocationIssue.NONE)
+                unsavedRideId?.let { serviceStatus.markInterrupted(it) }
+                trackingRepository.updateState(finalState)
+                withContext(Dispatchers.Main) {
+                    if (discardedEmpty) {
+                        android.widget.Toast.makeText(applicationContext, "Empty ride discarded", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
             }
-            return
         }
 
+        // Speak the summary outside the command mutex and only then stop, so stopSelf -> onDestroy
+        // cannot cut it off and a START arriving meanwhile is not delayed. stopSelfResult uses the
+        // startId captured at stop time: a newer command keeps the service alive.
+        val summary = completionSummary
+        serviceScope.launch {
+            if (summary != null) {
+                voiceAnnouncer.announceRideCompletedAndAwait(
+                    distanceKm = summary.first,
+                    avgSpeedKmh = summary.second,
+                    isMetric = summary.third,
+                    timeoutMs = COMPLETION_SPEECH_TIMEOUT_MS
+                )
+            }
+            withContext(Dispatchers.Main) {
+                if (serviceState == ServiceState.IDLE) stopSelfResult(stopStartId)
+            }
+        }
+        return true
+    }
+
+    private suspend fun finalizeRide(rideId: Long, finalStats: RideStats): RideEntity = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val existingRide = rideDao.getRideById(activeRideId)
+        val existingRide = rideDao.getRideById(rideId)
         val startTime = existingRide?.startTime ?: now
         val rideName = if (existingRide?.name.isNullOrBlank()) {
             com.abrar.motolog.shared.domain.util.RideNameGenerator.defaultNameForTimestamp(startTime)
         } else {
             existingRide.name
         }
-        val completedRide = RideEntity(
-            id = activeRideId,
+        val usesBarometer = altitudeSelector.usesBarometer
+        val elevationResult = computeElevation(rideId, usesBarometer)
+        val finalRide = RideEntity(
+            id = rideId,
             bikeId = existingRide?.bikeId,
             name = rideName,
             startTime = startTime,
@@ -778,52 +1225,17 @@ class TrackingService : Service() {
             avgMovingSpeedMs = finalStats.avgMovingSpeedKmh / 3.6,
             overallAvgSpeedMs = finalStats.avgOverallSpeedKmh / 3.6,
             maxSpeedMs = finalStats.maxSpeedKmh / 3.6,
-            status = RideStatus.COMPLETED
-        )
-
-        // 4b. Compute elevation gain/loss from stored points
-        val elevationResult = computeElevation()
-        val finalRide = completedRide.copy(
+            status = RideStatus.COMPLETED,
             elevationGainMeters = elevationResult?.gainMeters ?: 0.0,
             elevationLossMeters = elevationResult?.lossMeters ?: 0.0,
             elevationSource = when {
-                usingBarometer && elevationResult != null -> "barometer"
+                usesBarometer && elevationResult != null -> "barometer"
                 elevationResult != null -> "gps"
                 else -> ""
             }
         )
         rideDao.update(finalRide)
-
-        // 5. Update shared state
-        trackingRepository.updateState(TrackingSessionState.Stopped(finalStats, completedRide.id))
-
-        // 6. Check maintenance reminders for this bike
-        try {
-            maintenanceNotificationManager.checkAndNotify(completedRide.bikeId)
-        } catch (e: Exception) {
-            // Non-critical, ignore
-        }
-
-        voiceAnnouncer.announceRideCompleted(
-            distanceKm = finalStats.totalDistanceMeters / 1000.0,
-            avgSpeedKmh = finalStats.avgMovingSpeedKmh,
-            isMetric = isMetricUnits
-        )
-
-        // 7. Release audio resources and tear down foreground service
-        try {
-            toneGenerator?.release()
-            toneGenerator = null
-        } catch (_: Exception) {}
-
-        activeRideId = 0L
-        serviceState = ServiceState.IDLE
-        releaseTrackingWakeLock()
-
-        withContext(Dispatchers.Main) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
+        finalRide
     }
 
     /**
@@ -833,13 +1245,14 @@ class TrackingService : Service() {
      */
     private fun startBatchWriter() {
         batchWriterJob?.cancel()
+        val channel = pointChannel
         batchWriterJob = serviceScope.launch(Dispatchers.IO) {
             val batch = mutableListOf<RidePointEntity>()
             try {
                 while (isActive) {
                     var closed = false
                     while (true) {
-                        val result = pointChannel.tryReceive()
+                        val result = channel.tryReceive()
                         val point = result.getOrNull()
                         if (point != null) {
                             batch.add(point)
@@ -856,7 +1269,7 @@ class TrackingService : Service() {
                         break
                     }
                     val received = withTimeoutOrNull(TrackingConstants.DB_BATCH_WRITE_INTERVAL_MS) {
-                        pointChannel.receiveCatching()
+                        channel.receiveCatching()
                     }
                     if (received != null) {
                         received.getOrNull()?.let { batch.add(it) }
@@ -869,7 +1282,7 @@ class TrackingService : Service() {
                 // Fall through to drain remaining queued points
             } finally {
                 while (true) {
-                    val point = pointChannel.tryReceive().getOrNull() ?: break
+                    val point = channel.tryReceive().getOrNull() ?: break
                     batch.add(point)
                 }
                 if (batch.isNotEmpty()) {
@@ -897,25 +1310,27 @@ class TrackingService : Service() {
         var attempts = 0
         val maxAttempts = 3
         var delayMs = 500L
-        val startTime = android.os.SystemClock.elapsedRealtime()
+        val startTime = SystemClock.elapsedRealtime()
         while (attempts < maxAttempts) {
             try {
                 ridePointDao.insertAll(chunk)
-                val durationMs = android.os.SystemClock.elapsedRealtime() - startTime
+                val durationMs = SystemClock.elapsedRealtime() - startTime
                 if (durationMs > 250) {
-                    Log.w("TrackingService", "Slow batch write: ${chunk.size} points took ${durationMs}ms")
+                    Log.w(TAG, "Slow batch write: ${chunk.size} points took ${durationMs}ms")
                 }
                 return
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 attempts++
-                Log.e("TrackingService", "Batch write failed (attempt $attempts/$maxAttempts): ${e.message}")
+                Log.e(TAG, "Batch write failed (attempt $attempts/$maxAttempts): ${e.message}")
                 if (attempts < maxAttempts) {
                     delay(delayMs)
                     delayMs *= 2
                 }
             }
         }
-        Log.e("TrackingService", "Batch write permanently failed after $maxAttempts attempts, ${chunk.size} points lost")
+        Log.e(TAG, "Batch write permanently failed after $maxAttempts attempts, ${chunk.size} points lost")
     }
 
     /**
@@ -932,50 +1347,66 @@ class TrackingService : Service() {
                 val stats = currentSession.stats
                 val rideId = activeRideId
                 if (rideId <= 0L) continue
-                val existing = rideDao.getRideById(rideId)
-                if (existing != null && existing.status == RideStatus.ACTIVE) {
-                    val checkpoint = existing.copy(
-                        distanceMeters = stats.totalDistanceMeters,
-                        elapsedTimeMs = stats.elapsedTimeMs,
-                        movingTimeMs = stats.movingTimeMs,
-                        avgMovingSpeedMs = stats.avgMovingSpeedKmh / 3.6,
-                        overallAvgSpeedMs = stats.avgOverallSpeedKmh / 3.6,
-                        maxSpeedMs = stats.maxSpeedKmh / 3.6
-                    )
-                    rideDao.update(checkpoint)
+                try {
+                    val existing = rideDao.getRideById(rideId)
+                    if (existing != null && existing.status == RideStatus.ACTIVE) {
+                        val checkpoint = existing.copy(
+                            distanceMeters = stats.totalDistanceMeters,
+                            elapsedTimeMs = stats.elapsedTimeMs,
+                            movingTimeMs = stats.movingTimeMs,
+                            avgMovingSpeedMs = stats.avgMovingSpeedKmh / 3.6,
+                            overallAvgSpeedMs = stats.avgOverallSpeedKmh / 3.6,
+                            maxSpeedMs = stats.maxSpeedKmh / 3.6
+                        )
+                        rideDao.update(checkpoint)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Checkpoint failed: ${e.message}")
                 }
             }
         }
     }
 
-    /**
-     * Promote service to Foreground with location type.
-     */
-    private fun promoteToForeground(
-        stats: RideStats,
-        pauseState: PauseState,
-        isGpsLost: Boolean,
-        accuracyMeters: Float,
-        isWaitingGps: Boolean
-    ) {
-        val notification = rideNotificationManager.buildNotification(
-            stats = stats,
-            pauseState = pauseState,
-            isGpsLost = isGpsLost,
-            accuracyMeters = accuracyMeters,
-            isWaitingGps = isWaitingGps,
-            isMetric = isMetricUnits
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this,
-                TrackingConstants.NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(TrackingConstants.NOTIFICATION_ID, notification)
+    private fun writeSessionRecord(rideId: Long) {
+        try {
+            sessionPrefs.edit()
+                .putLong(KEY_RIDE_ID, rideId)
+                .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
+                .apply()
+        } catch (_: Exception) {
         }
+    }
+
+    private fun writeHeartbeat() {
+        try {
+            sessionPrefs.edit().putLong(KEY_HEARTBEAT, System.currentTimeMillis()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun clearSessionRecord() {
+        try {
+            sessionPrefs.edit().remove(KEY_RIDE_ID).remove(KEY_HEARTBEAT).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildRideNotification(inputs: NotificationInputs): Notification {
+        val guidance = guidanceBridge.guidance.value?.takeIf { it.instructionText.isNotBlank() }
+        return rideNotificationManager.buildNotification(
+            stats = inputs.stats,
+            pauseState = inputs.pauseState,
+            isGpsLost = inputs.isGpsLost,
+            accuracyMeters = inputs.accuracyMeters,
+            isWaitingGps = inputs.isWaitingGps,
+            isMetric = isMetricUnits,
+            destinationName = guidance?.destinationName,
+            remainingDistanceMeters = guidance?.remainingDistanceMeters,
+            nextInstructionText = guidance?.instructionText,
+            locationIssueText = currentLocationIssue.message
+        )
     }
 
     /**
@@ -1002,16 +1433,23 @@ class TrackingService : Service() {
         accuracyMeters: Float,
         isWaitingGps: Boolean
     ) {
-        val notification = rideNotificationManager.buildNotification(
-            stats = stats,
-            pauseState = pauseState,
-            isGpsLost = isGpsLost,
-            accuracyMeters = accuracyMeters,
-            isWaitingGps = isWaitingGps,
-            isMetric = isMetricUnits
-        )
-        val manager = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
-        manager.notify(TrackingConstants.NOTIFICATION_ID, notification)
+        postNotification(NotificationInputs(stats, pauseState, isGpsLost, accuracyMeters, isWaitingGps))
+    }
+
+    private fun refreshNotification() {
+        postNotification(lastNotificationInputs)
+    }
+
+    private fun postNotification(inputs: NotificationInputs) {
+        if (serviceState == ServiceState.IDLE || serviceState == ServiceState.STOPPING) return
+        lastNotificationInputs = inputs
+        val notification = buildRideNotification(inputs)
+        lastNotification = notification
+        try {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
+            manager.notify(TrackingConstants.NOTIFICATION_ID, notification)
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -1048,73 +1486,92 @@ class TrackingService : Service() {
     }
 
     /**
-     * Compute elevation gain and loss from stored points for the active ride.
+     * Compute elevation gain and loss from stored points for the ride.
      */
-    private suspend fun computeElevation(): ElevationCalculator.ElevationResult? = withContext(Dispatchers.IO) {
-        val threshold = if (usingBarometer) {
-            TrackingConstants.ELEVATION_MIN_CHANGE_BAROMETER_METERS
-        } else {
-            TrackingConstants.ELEVATION_MIN_CHANGE_GPS_METERS
-        }
-        val accumulator = ElevationCalculator.StreamingAccumulator(
-            minimumChangeThreshold = threshold,
-            smoothingWindow = TrackingConstants.ELEVATION_SMOOTHING_WINDOW
-        )
-        val pageSize = 1_000
-        var offset = 0
-        while (true) {
-            val page = ridePointDao.getPointsForRidePaged(activeRideId, pageSize, offset)
-            if (page.isEmpty()) break
-            accumulator.addAll(
-                page.asSequence()
-                    .filter { !it.isGap && it.altitudeMeters.isFinite() && it.altitudeMeters != 0.0 }
-                    .map { it.altitudeMeters }
-                    .asIterable()
+    private suspend fun computeElevation(rideId: Long, usesBarometer: Boolean): ElevationCalculator.ElevationResult? =
+        withContext(Dispatchers.IO) {
+            val threshold = if (usesBarometer) {
+                TrackingConstants.ELEVATION_MIN_CHANGE_BAROMETER_METERS
+            } else {
+                TrackingConstants.ELEVATION_MIN_CHANGE_GPS_METERS
+            }
+            val accumulator = ElevationCalculator.StreamingAccumulator(
+                minimumChangeThreshold = threshold,
+                smoothingWindow = TrackingConstants.ELEVATION_SMOOTHING_WINDOW
             )
-            offset += page.size
-            if (page.size < pageSize) break
-        }
+            val pageSize = 1_000
+            var offset = 0
+            while (true) {
+                val page = ridePointDao.getPointsForRidePaged(rideId, pageSize, offset)
+                if (page.isEmpty()) break
+                accumulator.addAll(
+                    page.asSequence()
+                        .filter { !it.isGap && it.altitudeMeters.isFinite() && it.altitudeMeters != 0.0 }
+                        .map { it.altitudeMeters }
+                        .asIterable()
+                )
+                offset += page.size
+                if (page.size < pageSize) break
+            }
 
-        if (accumulator.sampleCount() < 2 || !accumulator.hasNonZeroElevation()) {
-            return@withContext null
+            if (accumulator.sampleCount() < 2 || !accumulator.hasNonZeroElevation()) {
+                return@withContext null
+            }
+            accumulator.finish()
         }
-        accumulator.finish()
-    }
 
     override fun onDestroy() {
-        super.onDestroy()
-
-        locationJob?.cancel()
-        signalLossMonitorJob?.cancel()
-        settingsJob?.cancel()
-        barometerJob?.cancel()
-        barometerSource.stopListening()
-        locationSource.stopLocationUpdates()
-        releaseTrackingWakeLock()
-
-        if (serviceState == ServiceState.TRACKING && activeRideId > 0L) {
-            try {
-                pointChannel.close()
-                Log.w("TrackingService", "onDestroy with active ride $activeRideId; ride left as ACTIVE for recovery")
-            } catch (e: Exception) {
-                Log.e("TrackingService", "Error during onDestroy flush: ${e.message}")
-            }
-        }
-
+        val rideId = activeRideId
+        val leftActiveRide = serviceState != ServiceState.IDLE && rideId > 0L
         serviceState = ServiceState.IDLE
-        voiceAnnouncer.stop()
+
+        try {
+            locationSource.stopLocationUpdates()
+            barometerSource.stopListening()
+        } catch (_: Exception) {
+        }
+        releaseTrackingWakeLock()
         try {
             toneGenerator?.release()
-            toneGenerator = null
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
+        toneGenerator = null
 
-        val writerJob = batchWriterJob
-        if (writerJob == null || writerJob.isCompleted) {
-            serviceScope.cancel()
+        if (leftActiveRide) {
+            // Destroyed mid-ride while the process lives (system stop, failed restart): the ride stays
+            // ACTIVE in Room. Reset shared state so the UI and tile do not freeze on "Recording", and
+            // offer recovery in-app and from a notification.
+            Log.w(TAG, "onDestroy with active ride $rideId; ride left as ACTIVE for recovery")
+            reportInterrupted(rideId)
         } else {
-            writerJob.invokeOnCompletion {
-                serviceScope.cancel()
+            val state = trackingRepository.sessionState.value
+            if (state is TrackingSessionState.Tracking || state is TrackingSessionState.WaitingForGps) {
+                trackingRepository.updateState(TrackingSessionState.Idle)
             }
         }
+        serviceStatus.setLocationIssue(LocationIssue.NONE)
+        // Deliberately no voiceAnnouncer.stop(): flushing here cut off the "ride completed" summary.
+
+        // Cancel and join producers first, then close the channel and let the writer flush what was
+        // buffered, then cancel everything else.
+        commandChannel.close()
+        val producers = listOfNotNull(
+            locationJob, signalLossMonitorJob, settingsJob, barometerJob, guidanceJob, checkpointJob, wakeLockRefreshJob
+        )
+        val writer = batchWriterJob
+        val channel = pointChannel
+        cleanupScope.launch {
+            try {
+                producers.forEach { it.cancelAndJoin() }
+                channel.close()
+                if (writer != null) {
+                    withTimeoutOrNull(3_000L) { writer.join() } ?: writer.cancel()
+                }
+            } finally {
+                serviceScope.cancel()
+                cleanupScope.cancel()
+            }
+        }
+        super.onDestroy()
     }
 }
