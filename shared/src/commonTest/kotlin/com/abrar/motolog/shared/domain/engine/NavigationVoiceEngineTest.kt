@@ -244,4 +244,74 @@ class NavigationVoiceEngineTest {
         assertEquals("New route found. Continue on Airport Road.", newRoute.text)
         assertTrue(newRoute.isUrgent)
     }
+
+    /**
+     * Replays an approach to a right turn at a constant speed with 1 Hz fixes and returns
+     * (tier, distance when spoken) for every maneuver cue.
+     */
+    private fun approach(speedKmh: Double, startMeters: Double = 3_000.0): List<Pair<AnnouncementTier, Double>> {
+        val turn = RouteInstruction(ManeuverType.TURN_RIGHT, streetName = "Kothur Road")
+        val mps = speedKmh / 3.6
+        val cues = mutableListOf<Pair<AnnouncementTier, Double>>()
+        var d = startMeters
+        var t = 0L
+        while (d > 0.0) {
+            engine.evaluateAnnouncement(turn, 3, d, speedKmh, true, NavigationStatus.ON_ROUTE, t)?.let { a ->
+                a.tier?.takeIf { it != AnnouncementTier.STRETCH }?.let { cues += it to d }
+            }
+            d -= mps
+            t += 1_000L
+        }
+        return cues
+    }
+
+    @Test
+    fun cuesAt100KmhLeaveEnoughTimeToReact() {
+        val cues = approach(100.0, startMeters = 1_500.0)
+        assertEquals(listOf(AnnouncementTier.FAR, AnnouncementTier.NEAR, AnnouncementTier.IMMINENT), cues.map { it.first })
+        val mps = 100.0 / 3.6
+        val (_, farAt) = cues[0]
+        val (_, nearAt) = cues[1]
+        val (_, imminentAt) = cues[2]
+        // FAR ~40 s out, NEAR ~15 s out, IMMINENT at least 4 s out (TTS latency + 1 Hz fixes).
+        assertTrue(farAt / mps in 35.0..41.0, "far at ${farAt / mps}s")
+        assertTrue(nearAt / mps in 13.0..16.0, "near at ${nearAt / mps}s")
+        assertTrue(imminentAt / mps >= 4.0, "imminent at ${imminentAt / mps}s")
+    }
+
+    @Test
+    fun cuesAt70KmhLeaveEnoughTimeToReact() {
+        val cues = approach(70.0, startMeters = 1_200.0)
+        assertEquals(listOf(AnnouncementTier.FAR, AnnouncementTier.NEAR, AnnouncementTier.IMMINENT), cues.map { it.first })
+        val mps = 70.0 / 3.6
+        assertTrue(cues[2].second / mps >= 4.0, "imminent at ${cues[2].second / mps}s")
+        assertTrue(cues[1].second / mps >= 12.0, "near at ${cues[1].second / mps}s")
+    }
+
+    @Test
+    fun longStretchAnnouncesContinueOnRoadOnce() {
+        val arrive = RouteInstruction(ManeuverType.ARRIVE, instructionText = "Arrive at destination")
+        // Just turned onto NH44; the next maneuver (arrival) is 40.9 km away.
+        engine.evaluateAnnouncement(
+            RouteInstruction(ManeuverType.TURN_LEFT, streetName = "NH44"), 1, 30.0, 40.0, true, NavigationStatus.ON_ROUTE, 0L
+        )
+        val first = engine.evaluateAnnouncement(arrive, 2, 40_900.0, 74.0, true, NavigationStatus.ON_ROUTE, 10_000L, currentRoadName = "NH44")
+        assertNotNull(first)
+        assertEquals(AnnouncementTier.STRETCH, first.tier)
+        assertEquals("Continue on NH44 for 41 kilometers.", first.text)
+        assertNull(engine.evaluateAnnouncement(arrive, 2, 40_880.0, 74.0, true, NavigationStatus.ON_ROUTE, 20_000L, currentRoadName = "NH44"))
+    }
+
+    @Test
+    fun departInstructionIsNeverAnnouncedAsAManeuver() {
+        val depart = RouteInstruction(ManeuverType.DEPART, streetName = "NH44")
+        assertNull(engine.evaluateAnnouncement(depart, 0, 0.0, 74.0, true, NavigationStatus.ON_ROUTE, 0L))
+    }
+
+    @Test
+    fun rerouteSuppressesImmediateStretchRepeat() {
+        engine.onRerouteCompleted("NH44")
+        val arrive = RouteInstruction(ManeuverType.ARRIVE, instructionText = "Arrive at destination")
+        assertNull(engine.evaluateAnnouncement(arrive, 1, 30_000.0, 74.0, true, NavigationStatus.ON_ROUTE, 60_000L, currentRoadName = "NH44"))
+    }
 }

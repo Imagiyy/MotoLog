@@ -47,6 +47,20 @@ class RouteProgressEngine(
     private var cumulativeDistances: DoubleArray = DoubleArray(0)
     private var totalDistanceMeters: Double = 0.0
 
+    /** Geometric (polyline) length of the active route in meters. */
+    private var geometryLengthMeters: Double = 0.0
+
+    /**
+     * Ratio between the provider-reported route length and the polyline length. Provider
+     * distances follow the road network, the polyline is a chord approximation, so the two
+     * differ by a percent or so. All rider-facing distances are scaled by this factor so that
+     * "remaining" reaches exactly zero at the destination and matches the provider total at the start.
+     */
+    private var distanceScale: Double = 1.0
+
+    /** Along-route (geometric) distance of each instruction's maneuver point. */
+    private var instructionDistances: DoubleArray = DoubleArray(0)
+
     private var lastMatchedSegmentIndex: Int = 0
     private var maxDistanceAlongRouteMeters: Double = 0.0
 
@@ -83,6 +97,26 @@ class RouteProgressEngine(
             }
         }
 
+        geometryLengthMeters = cumulativeDistances.lastOrNull() ?: 0.0
+        distanceScale = if (geometryLengthMeters > 1.0 && totalDistanceMeters > 0.0) {
+            // Guard against nonsense provider totals: only accept a modest correction.
+            (totalDistanceMeters / geometryLengthMeters).coerceIn(0.5, 2.0)
+        } else {
+            1.0
+        }
+
+        // Normalize instruction → geometry index mapping. Indices outside the polyline are clamped,
+        // and indices are forced non-decreasing so a single bad index cannot make the "upcoming
+        // maneuver" search skip straight to the final instruction.
+        val lastPointIndex = (geometry.size - 1).coerceAtLeast(0)
+        instructionDistances = DoubleArray(route.instructions.size)
+        var previousIndex = 0
+        route.instructions.forEachIndexed { i, instruction ->
+            val clamped = instruction.pointIndex.coerceIn(0, lastPointIndex).coerceAtLeast(previousIndex)
+            instructionDistances[i] = if (clamped in cumulativeDistances.indices) cumulativeDistances[clamped] else 0.0
+            previousIndex = clamped
+        }
+
         lastMatchedSegmentIndex = 0
         maxDistanceAlongRouteMeters = 0.0
         warningStartTimeMs = null
@@ -98,9 +132,61 @@ class RouteProgressEngine(
             progressFraction = 0f,
             crossTrackDistanceMeters = 0.0,
             status = NavigationStatus.ON_ROUTE,
-            currentInstructionIndex = if (route.instructions.isNotEmpty()) 0 else null,
+            currentInstructionIndex = findUpcomingInstructionIndex(0.0),
             timestamp = route.calculatedAtTimestamp
         )
+    }
+
+    /**
+     * Index of the step the rider is currently travelling on: the last instruction whose maneuver
+     * point is at or behind the rider. Its street name is the road being ridden right now
+     * (e.g. "NH44"). Null when the route has no instructions.
+     */
+    fun getCurrentStepIndex(): Int? {
+        val route = currentRoute ?: return null
+        if (route.instructions.isEmpty()) return null
+        val along = lastProgress?.distanceAlongRouteMeters ?: 0.0
+        var result = 0
+        for (i in instructionDistances.indices) {
+            if (instructionDistances[i] <= along + INSTRUCTION_PASSED_EPSILON_METERS) result = i else break
+        }
+        return result
+    }
+
+    /**
+     * Remaining travel time to the destination according to the routing provider's own time model:
+     * per-step durations, pro-rated for the step the rider is on. Falls back to the route's total
+     * expected duration scaled by the remaining fraction when steps carry no durations.
+     */
+    fun getRemainingModelDurationSeconds(): Long {
+        val route = currentRoute ?: return 0L
+        val progress = lastProgress
+        if (progress?.status == NavigationStatus.ARRIVED) return 0L
+        val along = progress?.distanceAlongRouteMeters ?: 0.0
+        val instructions = route.instructions
+        val stepDurationSum = instructions.sumOf { it.durationSeconds }
+        if (instructions.isNotEmpty() && stepDurationSum > 0L && geometryLengthMeters > 0.0) {
+            var remaining = 0.0
+            for (i in instructions.indices) {
+                val start = instructionDistances[i]
+                val end = if (i + 1 < instructions.size) instructionDistances[i + 1] else geometryLengthMeters
+                val duration = instructions[i].durationSeconds.toDouble()
+                if (duration <= 0.0) continue
+                when {
+                    along <= start -> remaining += duration
+                    along >= end -> Unit
+                    else -> {
+                        val length = end - start
+                        remaining += if (length > 0.0) duration * (end - along) / length else 0.0
+                    }
+                }
+            }
+            return remaining.toLong().coerceAtLeast(0L)
+        }
+        val fraction = if (geometryLengthMeters > 0.0) {
+            ((geometryLengthMeters - along) / geometryLengthMeters).coerceIn(0.0, 1.0)
+        } else 1.0
+        return (route.expectedDurationSeconds * fraction).toLong().coerceAtLeast(0L)
     }
 
     /**
@@ -109,10 +195,9 @@ class RouteProgressEngine(
     fun getDistanceToInstruction(instructionIndex: Int): Double {
         val route = currentRoute ?: return 0.0
         if (instructionIndex !in route.instructions.indices) return 0.0
-        val targetPointIndex = route.instructions[instructionIndex].pointIndex.coerceIn(0, cumulativeDistances.lastIndex.coerceAtLeast(0))
-        val targetDist = if (targetPointIndex in cumulativeDistances.indices) cumulativeDistances[targetPointIndex] else 0.0
+        val targetDist = instructionDistances.getOrElse(instructionIndex) { 0.0 }
         val currentDist = lastProgress?.distanceAlongRouteMeters ?: 0.0
-        return max(0.0, targetDist - currentDist)
+        return max(0.0, targetDist - currentDist) * distanceScale
     }
 
     /**
@@ -175,7 +260,7 @@ class RouteProgressEngine(
         if (hasArrived) {
             val arrivedProgress = RouteProgress(
                 nearestPointIndex = geometry.size - 1,
-                distanceAlongRouteMeters = totalDistanceMeters,
+                distanceAlongRouteMeters = if (geometryLengthMeters > 0.0) geometryLengthMeters else totalDistanceMeters,
                 remainingDistanceMeters = 0.0,
                 progressFraction = 1.0f,
                 crossTrackDistanceMeters = distanceToDest,
@@ -198,12 +283,21 @@ class RouteProgressEngine(
             SegmentMatchResult(0, 0.0, distanceToDest, 0.0)
         } else {
             val startSearch = max(0, lastMatchedSegmentIndex - 1)
-            val endSearch = min(segmentCount - 1, lastMatchedSegmentIndex + lookaheadSegments)
+            // Look ahead by segment count AND by distance: dense polylines (curves, junctions) can
+            // pack 20 segments into < 200 m, which a rider at 100 km/h covers between two sparse fixes.
+            var endSearch = min(segmentCount - 1, lastMatchedSegmentIndex + lookaheadSegments)
+            val baseDistance = cumulativeDistances.getOrElse(lastMatchedSegmentIndex) { 0.0 }
+            while (endSearch < segmentCount - 1 &&
+                cumulativeDistances.getOrElse(endSearch) { 0.0 } - baseDistance < LOOKAHEAD_MIN_DISTANCE_METERS
+            ) {
+                endSearch++
+            }
 
             var best = findBestSegmentInRange(point, geometry, startSearch..endSearch)
 
-            // If look-ahead candidate cross-track is beyond reroute threshold, expand search to entire route
-            if (best.crossTrackDistanceMeters > offRouteRerouteMeters) {
+            // If the windowed candidate is already beyond the warning threshold, the window may have
+            // lost the rider (GPS gap, restored session); confirm against the whole route.
+            if (best.crossTrackDistanceMeters > offRouteWarningMeters) {
                 val fullBest = findBestSegmentInRange(point, geometry, 0 until segmentCount)
                 if (fullBest.crossTrackDistanceMeters < best.crossTrackDistanceMeters) {
                     best = fullBest
@@ -226,18 +320,20 @@ class RouteProgressEngine(
             maxDistanceAlongRouteMeters = distanceAlongRoute
         }
 
-        val remainingDistance = max(0.0, totalDistanceMeters - distanceAlongRoute)
-        val progressFraction = if (totalDistanceMeters > 0.0) {
-            (distanceAlongRoute / totalDistanceMeters).toFloat().coerceIn(0f, 1f)
+        // Remaining is measured along the polyline from the snapped position, scaled to the provider total.
+        val remainingDistance = if (geometryLengthMeters > 0.0) {
+            max(0.0, geometryLengthMeters - distanceAlongRoute) * distanceScale
+        } else {
+            max(0.0, totalDistanceMeters - distanceAlongRoute)
+        }
+        val progressFraction = if (geometryLengthMeters > 0.0) {
+            (distanceAlongRoute / geometryLengthMeters).toFloat().coerceIn(0f, 1f)
         } else {
             1f
         }
 
-        // 4. Instruction Matching
-        val currentInstructionIdx = findCurrentInstructionIndex(
-            instructions = route.instructions,
-            currentSegmentIndex = matchResult.segmentIndex
-        )
+        // 4. Instruction Matching: the first maneuver strictly ahead of the snapped position.
+        val currentInstructionIdx = findUpcomingInstructionIndex(distanceAlongRoute)
 
         // 5. Off-Route Evaluation and Hysteresis
         val crossTrack = matchResult.crossTrackDistanceMeters
@@ -340,6 +436,9 @@ class RouteProgressEngine(
         lastProgress = null
         cumulativeDistances = DoubleArray(0)
         totalDistanceMeters = 0.0
+        geometryLengthMeters = 0.0
+        distanceScale = 1.0
+        instructionDistances = DoubleArray(0)
         lastMatchedSegmentIndex = 0
         maxDistanceAlongRouteMeters = 0.0
         warningStartTimeMs = null
@@ -394,21 +493,30 @@ class RouteProgressEngine(
         )
     }
 
-    private fun findCurrentInstructionIndex(
-        instructions: List<com.abrar.motolog.shared.domain.model.RouteInstruction>,
-        currentSegmentIndex: Int
-    ): Int? {
-        if (instructions.isEmpty()) return null
-        for (i in instructions.indices) {
-            if (instructions[i].pointIndex >= currentSegmentIndex) {
+    /**
+     * The upcoming maneuver: the first instruction whose maneuver point lies ahead of
+     * [distanceAlongRoute]. A maneuver the rider has just executed (its point is behind them on the
+     * current segment) is never returned, and neither is the DEPART instruction once under way.
+     * Falls back to the final instruction (normally ARRIVE) when nothing else is ahead.
+     */
+    private fun findUpcomingInstructionIndex(distanceAlongRoute: Double): Int? {
+        if (instructionDistances.isEmpty()) return null
+        for (i in instructionDistances.indices) {
+            if (instructionDistances[i] > distanceAlongRoute + INSTRUCTION_PASSED_EPSILON_METERS) {
                 return i
             }
         }
-        return instructions.size - 1
+        return instructionDistances.size - 1
     }
 
     companion object {
         private const val EARTH_RADIUS = 6_371_000.0
+
+        /** A maneuver within this distance behind/ahead of the rider counts as passed. */
+        private const val INSTRUCTION_PASSED_EPSILON_METERS = 1.0
+
+        /** Minimum along-route distance covered by the segment search window. */
+        private const val LOOKAHEAD_MIN_DISTANCE_METERS = 600.0
 
         private fun toRadians(deg: Double): Double = deg / 180.0 * PI
 

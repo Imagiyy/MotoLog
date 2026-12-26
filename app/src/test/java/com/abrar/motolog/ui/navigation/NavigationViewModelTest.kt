@@ -187,7 +187,9 @@ class NavigationViewModelTest {
         assertFalse(nav.isArrived)
         assertEquals(CameraFollowMode.FOLLOW_HEAD_UP, nav.cameraFollowMode)
         assertNotNull(nav.currentInstruction)
-        assertEquals("Head east on MG Road", nav.currentInstruction?.instructionText)
+        // The banner shows the first real maneuver ahead; the road being ridden is exposed separately.
+        assertEquals("Turn left onto 100ft Road", nav.currentInstruction?.instructionText)
+        assertEquals("MG Road", nav.currentRoadName)
     }
 
     @Test

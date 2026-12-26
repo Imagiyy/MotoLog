@@ -268,15 +268,18 @@ class GraphHopperRoutingRepository @Inject constructor(
             )
         }
 
+        val lastPointIndex = (decodedPoints.size - 1).coerceAtLeast(0)
         val instructions = path.instructions.map { inst ->
             val maneuver = mapSignToManeuver(inst.sign)
             RouteInstruction(
                 maneuverType = maneuver,
-                streetName = inst.streetName,
+                // GraphHopper sends "" for unnamed roads and for the finish instruction.
+                streetName = inst.streetName?.takeIf { it.isNotBlank() },
                 distanceMeters = inst.distance,
                 durationSeconds = inst.timeMs / 1000L,
                 instructionText = inst.text,
-                pointIndex = inst.interval.firstOrNull() ?: 0,
+                // interval[0] is the geometry index where this instruction's maneuver happens.
+                pointIndex = (inst.interval.firstOrNull() ?: 0).coerceIn(0, lastPointIndex),
                 bearingDegrees = inst.heading
             )
         }
@@ -387,15 +390,9 @@ class GraphHopperRoutingRepository @Inject constructor(
         } else null
 
         val steps = route.legs.flatMap { it.steps }
-        var searchCursor = 0
+        val stepPointIndices = resolveOsrmStepPointIndices(steps, decodedPoints)
         val instructions = steps.mapIndexed { stepIdx, step ->
-            val targetPointIndex = resolveOsrmStepPointIndex(
-                step = step,
-                decodedPoints = decodedPoints,
-                startIndex = searchCursor,
-                fallbackIndex = if (decodedPoints.isEmpty()) 0 else ((stepIdx * decodedPoints.lastIndex) / steps.size.coerceAtLeast(1))
-            )
-            searchCursor = targetPointIndex
+            val targetPointIndex = stepPointIndices[stepIdx]
             RouteInstruction(
                 maneuverType = mapOsrmManeuver(step.maneuver?.type, step.maneuver?.modifier),
                 streetName = step.name.takeIf { it.isNotBlank() } ?: step.ref,
@@ -470,30 +467,83 @@ class GraphHopperRoutingRepository @Inject constructor(
         }
     }
 
-    private fun resolveOsrmStepPointIndex(
-        step: OsrmStepDto,
-        decodedPoints: List<LocationPoint>,
-        startIndex: Int,
-        fallbackIndex: Int
-    ): Int {
-        if (decodedPoints.isEmpty()) return 0
-        val loc = step.maneuver?.location
-        if (loc != null && loc.size >= 2 && loc[0].isFinite() && loc[1].isFinite()) {
-            val targetLon = loc[0]
-            val targetLat = loc[1]
-            var bestIdx = startIndex.coerceIn(0, decodedPoints.lastIndex)
-            var bestDist = Double.MAX_VALUE
-            for (i in bestIdx until decodedPoints.size) {
-                val pt = decodedPoints[i]
-                val d = RideCalculator.haversineDistanceMeters(pt.latitude, pt.longitude, targetLat, targetLon)
-                if (d < bestDist) {
-                    bestDist = d
-                    bestIdx = i
+    /**
+     * Map every OSRM step to the index of its maneuver point in the route's overview polyline.
+     *
+     * Primary method: with `overview=full` the overview polyline is the concatenation of the step
+     * polylines, consecutive steps sharing their boundary vertex, so step k starts at
+     * sum(points(step j) - 1) for j < k. Each such index is cross-checked against the step's
+     * maneuver location. When a step has no geometry or the check fails, the index is located by
+     * searching forward for the maneuver location, taking the first vertex that matches it rather
+     * than the global nearest: on divided highways with U-turns the route passes the same spot again
+     * later, and jumping to that later pass would skip every instruction in between.
+     */
+    internal fun resolveOsrmStepPointIndices(
+        steps: List<OsrmStepDto>,
+        decodedPoints: List<LocationPoint>
+    ): IntArray {
+        val result = IntArray(steps.size)
+        if (decodedPoints.isEmpty()) return result
+        val lastIndex = decodedPoints.lastIndex
+        var cursor = 0
+        var cursorReliable = true
+        steps.forEachIndexed { k, step ->
+            val loc = step.maneuver?.location
+                ?.takeIf { it.size >= 2 && it[0].isFinite() && it[1].isFinite() }
+            val candidate = cursor.coerceIn(0, lastIndex)
+            val index = when {
+                step.maneuver?.type == "arrive" -> {
+                    if (loc != null) findManeuverIndex(loc, decodedPoints, candidate) else lastIndex
                 }
+                loc == null -> if (cursorReliable) {
+                    candidate
+                } else {
+                    // No geometry and no location: spread proportionally as a last resort.
+                    maxOf(candidate, (k * lastIndex) / steps.size.coerceAtLeast(1))
+                }
+                cursorReliable && distanceTo(decodedPoints[candidate], loc) <= STEP_LOCATION_MATCH_METERS -> candidate
+                else -> findManeuverIndex(loc, decodedPoints, candidate)
             }
-            return bestIdx
+            result[k] = index.coerceIn(0, lastIndex)
+
+            val stepPointCount = step.geometry?.takeIf { it.isNotBlank() }
+                ?.let { PolylineDecoder.decode(it).size } ?: 0
+            if (stepPointCount >= 2) {
+                cursor = result[k] + stepPointCount - 1
+                cursorReliable = cursor <= lastIndex
+            } else {
+                cursor = result[k]
+                cursorReliable = false
+            }
         }
-        return fallbackIndex.coerceIn(0, decodedPoints.lastIndex)
+        // Instructions must be ordered along the route.
+        for (k in 1 until result.size) {
+            if (result[k] < result[k - 1]) result[k] = result[k - 1]
+        }
+        return result
+    }
+
+    private fun findManeuverIndex(loc: List<Double>, points: List<LocationPoint>, startIndex: Int): Int {
+        var bestIdx = startIndex
+        var bestDist = Double.MAX_VALUE
+        for (i in startIndex until points.size) {
+            val d = distanceTo(points[i], loc)
+            if (d <= STEP_LOCATION_EXACT_METERS) return i
+            if (d < bestDist) {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    private fun distanceTo(point: LocationPoint, loc: List<Double>): Double =
+        RideCalculator.haversineDistanceMeters(point.latitude, point.longitude, loc[1], loc[0])
+
+    private companion object {
+        /** OSRM maneuver locations are polyline vertices; 1e-5 polyline precision is ~1.1 m. */
+        const val STEP_LOCATION_EXACT_METERS = 3.0
+        const val STEP_LOCATION_MATCH_METERS = 10.0
     }
 
     override suspend fun calculateRoadDistances(
