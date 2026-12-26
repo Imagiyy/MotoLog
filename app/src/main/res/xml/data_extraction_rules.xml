@@ -3,12 +3,17 @@
     <cloud-backup>
         <!-- Exclude database containing GPS location points to guarantee on-device privacy -->
         <exclude domain="database" path="." />
+        <!--
+            Exclude DataStore settings as well: they reference database rows (current_bike_id)
+            that are not backed up, and they contain the routing API key.
+        -->
+        <exclude domain="file" path="datastore/" />
     </cloud-backup>
     <device-transfer>
         <!--
             Privacy: GPS databases and ride location data must NOT be transferred.
-            Only user preferences (DataStore/SharedPrefs) are migrated.
-            Ride data can be migrated explicitly via the in-app backup/restore flow.
+            Only SharedPreferences are migrated; DataStore settings (files/datastore/) are not.
+            Ride data and settings can be migrated explicitly via the in-app backup/restore flow.
         -->
         <include domain="sharedpref" path="." />
     </device-transfer>

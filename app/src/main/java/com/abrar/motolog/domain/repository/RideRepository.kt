@@ -24,6 +24,21 @@ interface RideRepository {
         getFinishedRides().map { it.drop(offset).take(limit) }
 
     /**
+     * One page of finished rides with [query]'s search, bike filter and sort applied across
+     * the whole history. The default works in memory; the Room implementation uses SQL.
+     */
+    fun getFinishedRidesFiltered(query: RideHistoryQuery, offset: Int, limit: Int): Flow<List<RideEntity>> =
+        getFinishedRides().map { rides ->
+            rides.filter { query.matches(it) }
+                .sortedWith(query.comparator)
+                .drop(offset)
+                .take(limit)
+        }
+
+    /** Whether any finished ride exists (outside the undo window), regardless of filters. */
+    fun hasFinishedRides(): Flow<Boolean> = getFinishedRides().map { it.isNotEmpty() }
+
+    /**
      * Fetches a single ride by ID.
      */
     suspend fun getRideById(rideId: Long): RideEntity?

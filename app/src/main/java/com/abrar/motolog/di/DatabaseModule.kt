@@ -74,4 +74,8 @@ object DatabaseModule {
     @Provides
     fun provideRestoreJournalDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.RestoreJournalDao =
         database.restoreJournalDao()
+
+    @Provides
+    fun provideRideQueryDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.RideQueryDao =
+        database.rideQueryDao()
 }

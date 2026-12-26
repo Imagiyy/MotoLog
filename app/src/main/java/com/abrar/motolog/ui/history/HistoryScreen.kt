@@ -150,7 +150,7 @@ fun HistoryScreen(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                uiState.rides.isEmpty() -> {
+                !uiState.hasAnyRides -> {
                     EmptyHistoryView()
                 }
                 else -> {

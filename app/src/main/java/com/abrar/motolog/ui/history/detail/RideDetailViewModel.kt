@@ -12,7 +12,6 @@ import com.abrar.motolog.data.map.MapLibreMapProvider
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.domain.engine.RouteMapPreparer
 import com.abrar.motolog.shared.domain.engine.RideChartPreparer
-import com.abrar.motolog.shared.domain.engine.SplitCalculator
 import com.abrar.motolog.domain.repository.RideRepository
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 import com.abrar.motolog.shared.domain.map.MapProvider
@@ -100,7 +99,6 @@ class RideDetailViewModel internal constructor(
         get() = mapProvider.styleProvider
 
     private var loadJob: Job? = null
-    private var splitJob: Job? = null
 
     val useMetricUnits: StateFlow<Boolean> = settingsRepository?.useMetricUnits
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
@@ -119,7 +117,9 @@ class RideDetailViewModel internal constructor(
     private val _uiState = MutableStateFlow(RideDetailUiState())
     val uiState: StateFlow<RideDetailUiState> = _uiState.asStateFlow()
 
-    private var cachedGpsPoints: List<com.abrar.motolog.shared.domain.model.GpsPoint> = emptyList()
+    /** Splits for every interval, computed in the same streaming pass as the display sample. */
+    @Volatile
+    private var splitsByInterval: Map<SplitInterval, List<com.abrar.motolog.shared.domain.model.RideSplit>> = emptyMap()
 
     init {
         loadRideDetail()
@@ -147,8 +147,9 @@ class RideDetailViewModel internal constructor(
             }
 
             val visuals = withContext(defaultDispatcher) {
-                val points = loadDisplayPoints(rideId)
-                cachedGpsPoints = points
+                val track = loadRideTrack(rideId)
+                splitsByInterval = track.splitsByInterval
+                val points = track.displayPoints
                 val entities = points.map { point ->
                     RidePointEntity(
                         rideId = rideId,
@@ -164,7 +165,7 @@ class RideDetailViewModel internal constructor(
                 }
 
                 Triple(
-                    computeSplitsForPoints(points, _uiState.value.selectedSplitInterval),
+                    track.splitsByInterval[_uiState.value.selectedSplitInterval].orEmpty(),
                     RouteMapPreparer.prepare(entities),
                     RideChartPreparer.prepare(points)
                 )
@@ -174,7 +175,8 @@ class RideDetailViewModel internal constructor(
                 it.copy(
                     isSplitsLoading = false,
                     isVisualsLoading = false,
-                    splits = visuals.first,
+                    // Re-read the interval: the user may have switched it while points loaded.
+                    splits = splitsByInterval[it.selectedSplitInterval] ?: visuals.first,
                     routeMap = visuals.second,
                     profileSeries = visuals.third
                 )
@@ -182,71 +184,46 @@ class RideDetailViewModel internal constructor(
         }
     }
 
-    private suspend fun loadDisplayPoints(rideId: Long): List<com.abrar.motolog.shared.domain.model.GpsPoint> {
-        val dao = ridePointDao ?: return rideRepository.getPointsForRide(rideId)
-        val entities = ArrayList<RidePointEntity>(MAX_DISPLAY_POINTS)
-        var offset = 0
-        while (entities.size < MAX_DISPLAY_POINTS) {
-            val page = dao.getPointsForRidePaged(
-                rideId = rideId,
-                limit = minOf(DISPLAY_PAGE_SIZE, MAX_DISPLAY_POINTS - entities.size),
-                offset = offset
-            )
-            if (page.isEmpty()) break
-            entities.addAll(page)
-            offset += page.size
-            if (page.size < DISPLAY_PAGE_SIZE) break
+    /**
+     * Streams every stored point once: splits are computed from all of them, while the map
+     * and charts get an evenly spaced sample across the whole ride (see [RideTrackLoader]).
+     * The split gap threshold is inferred from the ride's own sampling interval rather than
+     * the tracking mode currently selected in settings.
+     */
+    private suspend fun loadRideTrack(rideId: Long): RideTrack {
+        val isMetric = settingsRepository?.useMetricUnits?.firstOrNull() ?: true
+        val splitBaseMeters = if (isMetric) 1000.0 else UnitConverter.METERS_PER_MILE
+        val dao = ridePointDao
+        if (dao == null) {
+            val all = rideRepository.getPointsForRide(rideId)
+            return RideTrackLoader.load(all.size, splitBaseMeters) { offset, limit ->
+                if (offset >= all.size) emptyList() else all.subList(offset, minOf(all.size, offset + limit))
+            }
         }
-        return entities.map { point ->
-            com.abrar.motolog.shared.domain.model.GpsPoint(
-                timestampEpochMs = point.timestamp,
-                latitude = point.latitude,
-                longitude = point.longitude,
-                speedMps = point.speedMs.toFloat(),
-                accuracyMeters = point.accuracyMeters,
-                speedAccuracyMps = null,
-                altitudeMeters = point.altitudeMeters,
-                isPaused = point.isPaused,
-                isGap = point.isGap
-            )
+        return RideTrackLoader.load(dao.getPointCount(rideId), splitBaseMeters) { offset, limit ->
+            dao.getPointsForRidePaged(rideId = rideId, limit = limit, offset = offset).map { it.toGpsPoint() }
         }
     }
 
-    private companion object {
-        const val DISPLAY_PAGE_SIZE = 1_000
-        const val MAX_DISPLAY_POINTS = 20_000
-    }
+    private fun RidePointEntity.toGpsPoint() = com.abrar.motolog.shared.domain.model.GpsPoint(
+        timestampEpochMs = timestamp,
+        latitude = latitude,
+        longitude = longitude,
+        speedMps = speedMs.toFloat(),
+        accuracyMeters = accuracyMeters,
+        speedAccuracyMps = null,
+        altitudeMeters = altitudeMeters,
+        isPaused = isPaused,
+        isGap = isGap
+    )
 
     fun setSplitInterval(interval: SplitInterval) {
-        _uiState.update { it.copy(selectedSplitInterval = interval) }
-        val points = cachedGpsPoints
-        if (points.isEmpty()) return
-        splitJob?.cancel()
-        splitJob = viewModelScope.launch(defaultDispatcher) {
-            val splits = computeSplitsForPoints(points, interval)
-            _uiState.update { it.copy(splits = splits) }
+        _uiState.update { state ->
+            state.copy(
+                selectedSplitInterval = interval,
+                splits = splitsByInterval[interval] ?: state.splits
+            )
         }
-    }
-
-    private suspend fun computeSplitsForPoints(
-        points: List<com.abrar.motolog.shared.domain.model.GpsPoint>,
-        interval: SplitInterval
-    ): List<com.abrar.motolog.shared.domain.model.RideSplit> {
-        val isMetric = settingsRepository?.useMetricUnits?.firstOrNull() ?: true
-        val trackingMode = settingsRepository?.trackingMode?.firstOrNull()
-            ?: com.abrar.motolog.shared.domain.model.TrackingMode.HIGH_ACCURACY
-        val gapThresholdMs = if (trackingMode == com.abrar.motolog.shared.domain.model.TrackingMode.BATTERY_SAVER) {
-            com.abrar.motolog.shared.domain.TrackingConstants.BATTERY_SAVER_GAP_THRESHOLD_MS
-        } else {
-            com.abrar.motolog.shared.domain.TrackingConstants.GAP_THRESHOLD_MS
-        }
-        val baseDistance = if (isMetric) 1000.0 else UnitConverter.METERS_PER_MILE
-        val splitDistanceMeters = baseDistance * interval.distanceMultiplier
-        return SplitCalculator.computeSplits(
-            points = points,
-            splitDistanceMeters = splitDistanceMeters,
-            gapThresholdMs = gapThresholdMs
-        )
     }
 
     fun toggleStatsMode() {
@@ -382,35 +359,7 @@ class RideDetailViewModel internal constructor(
             try {
                 val stream = context.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Could not open export file.")
-                stream.use { out ->
-                    val dao = ridePointDao
-                    if (dao != null) {
-                        CsvExporter.exportRidePointsPaged(
-                            outputStream = out,
-                            loadPage = { offset, limit ->
-                                dao.getPointsForRidePaged(currentRide.id, limit, offset)
-                            }
-                        )
-                    } else {
-                        val points = rideRepository.getPointsForRide(currentRide.id)
-                        CsvExporter.exportRidePoints(
-                            points.map { pt ->
-                                RidePointEntity(
-                                    rideId = currentRide.id,
-                                    timestamp = pt.timestampEpochMs,
-                                    latitude = pt.latitude,
-                                    longitude = pt.longitude,
-                                    speedMs = pt.speedMps?.toDouble() ?: 0.0,
-                                    accuracyMeters = pt.accuracyMeters,
-                                    altitudeMeters = pt.altitudeMeters ?: 0.0,
-                                    isPaused = pt.isPaused,
-                                    isGap = pt.isGap
-                                )
-                            },
-                            out
-                        )
-                    }
-                }
+                stream.use { out -> writeRideCsv(currentRide, out) }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     android.widget.Toast.makeText(
@@ -420,6 +369,43 @@ class RideDetailViewModel internal constructor(
                     ).show()
                 }
             }
+        }
+    }
+
+    /**
+     * Writes the ride's points as CSV, applying the same privacy-zone trim as GPX export so a
+     * CSV cannot reveal the start/end locations the user chose to hide.
+     */
+    internal suspend fun writeRideCsv(ride: com.abrar.motolog.data.local.entity.RideEntity, out: java.io.OutputStream) {
+        val dao = ridePointDao
+        val privacyRadiusMeters = settingsRepository?.activeGpxPrivacyRadiusMeters() ?: 0.0
+        if (dao != null) {
+            CsvExporter.exportRidePointsPaged(
+                outputStream = out,
+                privacyRadiusMeters = privacyRadiusMeters,
+                loadPage = { offset, limit ->
+                    dao.getPointsForRidePaged(ride.id, limit, offset)
+                }
+            )
+        } else {
+            val points = rideRepository.getPointsForRide(ride.id)
+            CsvExporter.exportRidePoints(
+                points.map { pt ->
+                    RidePointEntity(
+                        rideId = ride.id,
+                        timestamp = pt.timestampEpochMs,
+                        latitude = pt.latitude,
+                        longitude = pt.longitude,
+                        speedMs = pt.speedMps?.toDouble() ?: 0.0,
+                        accuracyMeters = pt.accuracyMeters,
+                        altitudeMeters = pt.altitudeMeters ?: 0.0,
+                        isPaused = pt.isPaused,
+                        isGap = pt.isGap
+                    )
+                },
+                out,
+                privacyRadiusMeters
+            )
         }
     }
 

@@ -2,4 +2,10 @@
 <full-backup-content>
     <!-- Exclude database containing GPS location points to guarantee on-device privacy -->
     <exclude domain="database" path="." />
+    <!--
+        Exclude DataStore settings too. They reference database rows (current_bike_id) and hold
+        the routing API key; restoring them without the database left a stale bike id that broke
+        ride recording. SettingsRepository also validates the id, as a second line of defence.
+    -->
+    <exclude domain="file" path="datastore/" />
 </full-backup-content>

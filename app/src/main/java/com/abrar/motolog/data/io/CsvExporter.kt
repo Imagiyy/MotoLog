@@ -4,6 +4,7 @@ import com.abrar.motolog.data.local.entity.FuelLogEntity
 import com.abrar.motolog.data.local.entity.MaintenanceItemEntity
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.data.local.entity.RidePointEntity
+import com.abrar.motolog.shared.domain.engine.GpxPrivacyRedactor
 import java.io.BufferedWriter
 import java.io.OutputStream
 import java.io.OutputStreamWriter
@@ -83,16 +84,34 @@ object CsvExporter {
     /**
      * Exports raw GPS points for a single ride.
      */
-    fun exportRidePoints(points: List<RidePointEntity>, outputStream: OutputStream) {
+    fun exportRidePoints(
+        points: List<RidePointEntity>,
+        outputStream: OutputStream,
+        privacyRadiusMeters: Double = 0.0
+    ) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
         val dateFormat = iso8601Format
 
         writer.write(POINTS_HEADER)
-        for (point in points) {
+        val rows = if (isPrivacyZoneActive(privacyRadiusMeters)) {
+            // Same trim as GPX export: drop unusable coordinates, then the start/end corridors.
+            GpxPrivacyRedactor.trimEndpoints(
+                points = points.filter { it.latitude.isFinite() && it.longitude.isFinite() },
+                radiusMeters = privacyRadiusMeters,
+                latSelector = { it.latitude },
+                lonSelector = { it.longitude }
+            )
+        } else {
+            points
+        }
+        for (point in rows) {
             writeRidePointRow(writer, dateFormat, point)
         }
         writer.flush()
     }
+
+    private fun isPrivacyZoneActive(radiusMeters: Double): Boolean =
+        radiusMeters.isFinite() && radiusMeters > 0.0
 
     /**
      * Exports raw GPS points without retaining the complete ride in memory.
@@ -100,17 +119,41 @@ object CsvExporter {
     suspend fun exportRidePointsPaged(
         pageSize: Int = 1_000,
         outputStream: OutputStream,
+        privacyRadiusMeters: Double = 0.0,
         loadPage: suspend (offset: Int, limit: Int) -> List<RidePointEntity>
     ) = withContext(Dispatchers.IO) {
         val writer = BufferedWriter(OutputStreamWriter(outputStream, StandardCharsets.UTF_8))
         val dateFormat = iso8601Format
         writer.write(POINTS_HEADER)
 
+        val redact = isPrivacyZoneActive(privacyRadiusMeters)
+        val keptRange = if (redact) {
+            GpxExporter.findPagedKeptBounds(
+                rideId = 0L,
+                pointsProvider = { _, offset, limit -> loadPage(offset, limit) },
+                pageSize = pageSize,
+                radiusMeters = privacyRadiusMeters
+            )
+        } else {
+            null
+        }
+        if (redact && keptRange == null) {
+            // Every point is inside the privacy zone: export the header only.
+            writer.flush()
+            return@withContext
+        }
+
         var offset = 0
+        var validIndex = 0
         while (true) {
             val page = loadPage(offset, pageSize)
             if (page.isEmpty()) break
             for (point in page) {
+                if (keptRange != null) {
+                    if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
+                    val index = validIndex++
+                    if (index < keptRange.first || index > keptRange.last) continue
+                }
                 writeRidePointRow(writer, dateFormat, point)
             }
             writer.flush()

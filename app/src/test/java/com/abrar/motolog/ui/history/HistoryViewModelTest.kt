@@ -207,19 +207,82 @@ class HistoryViewModelTest {
 
         // Sort LONGEST: ride3 (80km), ride1 (50km), ride2 (12km)
         viewModel.onSelectSortOption(HistorySortOption.LONGEST)
+        advanceUntilIdle()
         assertEquals(listOf(3L, 1L, 2L), viewModel.uiState.value.filteredRides.map { it.id })
 
         // Bike filter (bikeId = 10L): ride3, ride1
         viewModel.onSelectBikeFilter(10L)
+        advanceUntilIdle()
         assertEquals(listOf(3L, 1L), viewModel.uiState.value.filteredRides.map { it.id })
 
         // Search query narrows further
         viewModel.onSearchQueryChanged("canyon")
+        advanceUntilIdle()
         assertEquals(listOf(1L), viewModel.uiState.value.filteredRides.map { it.id })
 
         // Clearing search & tapping same bike toggles filter off
         viewModel.onSearchQueryChanged("")
         viewModel.onSelectBikeFilter(10L)
+        advanceUntilIdle()
         assertEquals(3, viewModel.uiState.value.filteredRides.size)
+    }
+
+    @Test
+    fun searchAndSort_coverRidesBeyondFirstPage() = runTest(testDispatcher) {
+        // 150 rides: newest first puts ride 0 (oldest, longest, fastest) on the second page.
+        fakeRepository.seedRides(
+            (0 until 150).map { index ->
+                RideEntity(
+                    id = index.toLong(),
+                    name = if (index == 0) "Coastal Epic" else "Commute $index",
+                    startTime = 10_000L + index,
+                    distanceMeters = if (index == 0) 500_000.0 else 1_000.0 + index,
+                    maxSpeedMs = if (index == 0) 60.0 else 10.0,
+                    status = RideStatus.COMPLETED
+                )
+            }
+        )
+        viewModel = HistoryViewModel(fakeRepository, settingsRepository)
+        advanceUntilIdle()
+        assertEquals(100, viewModel.uiState.value.rides.size)
+        assertTrue(viewModel.uiState.value.rides.none { it.id == 0L })
+
+        viewModel.onSearchQueryChanged("coastal")
+        advanceUntilIdle()
+        assertEquals(listOf(0L), viewModel.uiState.value.filteredRides.map { it.id })
+        assertTrue(viewModel.uiState.value.hasAnyRides)
+
+        viewModel.onSearchQueryChanged("")
+        viewModel.onSelectSortOption(HistorySortOption.LONGEST)
+        advanceUntilIdle()
+        assertEquals(0L, viewModel.uiState.value.filteredRides.first().id)
+
+        viewModel.onSelectSortOption(HistorySortOption.FASTEST)
+        advanceUntilIdle()
+        assertEquals(0L, viewModel.uiState.value.filteredRides.first().id)
+    }
+
+    @Test
+    fun changingQuery_resetsPagingAndNoMatchesKeepsHasAnyRides() = runTest(testDispatcher) {
+        fakeRepository.seedRides(
+            (0 until 250).map { index ->
+                RideEntity(id = index.toLong(), name = "Ride $index", startTime = index.toLong(), status = RideStatus.COMPLETED)
+            }
+        )
+        viewModel = HistoryViewModel(fakeRepository, settingsRepository)
+        advanceUntilIdle()
+        viewModel.loadMore()
+        advanceUntilIdle()
+        assertEquals(200, viewModel.uiState.value.rides.size)
+
+        viewModel.onSelectSortOption(HistorySortOption.DURATION)
+        advanceUntilIdle()
+        assertEquals(100, viewModel.uiState.value.rides.size)
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        viewModel.onSearchQueryChanged("no such ride")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.filteredRides.isEmpty())
+        assertTrue("empty search must not look like an empty history", viewModel.uiState.value.hasAnyRides)
     }
 }

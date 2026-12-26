@@ -9,6 +9,7 @@ import com.abrar.motolog.data.local.dao.MaintenanceDao
 import com.abrar.motolog.data.local.dao.MileageCycleDao
 import com.abrar.motolog.data.local.dao.RideDao
 import com.abrar.motolog.data.local.dao.RidePointDao
+import com.abrar.motolog.data.local.dao.RideQueryDao
 import com.abrar.motolog.data.local.dao.RestoreJournalDao
 import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.data.local.entity.FuelLogEntity
@@ -505,6 +506,112 @@ class BackupManagerTest {
         assertEquals(SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR, config.backgroundColor)
         assertEquals(SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR, config.accentColor)
         assertEquals(SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR, config.componentColor)
+    }
+
+    @Test
+    fun createBackup_duringActiveRide_skipsActiveRideAndBackupRestores() = runTest(testDispatcher) {
+        val queryDao = FakeRideQueryDao(ridePointDao)
+        val manager = managerWithQueryDao(queryDao)
+        rideDao.insertAll(
+            listOf(
+                RideEntity(id = 10L, startTime = 1_000L, endTime = 5_000L, status = RideStatus.COMPLETED),
+                RideEntity(id = 11L, startTime = 9_000L, status = RideStatus.ACTIVE)
+            )
+        )
+        ridePointDao.insertAll(
+            listOf(
+                point(id = 1L, rideId = 10L, t = 1_000L),
+                point(id = 2L, rideId = 10L, t = 2_000L),
+                point(id = 3L, rideId = 11L, t = 9_000L),
+                point(id = 4L, rideId = 11L, t = 10_000L)
+            )
+        )
+
+        val out = ByteArrayOutputStream()
+        manager.createBackup(out)
+        val manifest = manager.inspectBackup(ByteArrayInputStream(out.toByteArray()))
+        assertEquals(1, manifest.rideCount)
+        assertEquals(2, manifest.pointCount)
+
+        // The ride finishes later; the backup must restore cleanly (no ACTIVE ride, counts match).
+        rideDao.rides[11L] = rideDao.rides.getValue(11L).copy(status = RideStatus.COMPLETED)
+        val restored = manager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+        assertEquals(1, restored.rideCount)
+        assertEquals(listOf(10L), rideDao.rides.keys.toList())
+        assertEquals(listOf(1L, 2L), ridePointDao.points.map { it.id })
+    }
+
+    @Test
+    fun createBackup_concurrentDeleteAndInsert_writesConsistentRestorableSnapshot() = runTest(testDispatcher) {
+        val queryDao = FakeRideQueryDao(ridePointDao)
+        val manager = managerWithQueryDao(queryDao)
+        rideDao.insertAll(
+            listOf(
+                RideEntity(id = 10L, startTime = 1_000L, endTime = 2_000L, status = RideStatus.COMPLETED),
+                RideEntity(id = 20L, startTime = 3_000L, endTime = 4_000L, status = RideStatus.COMPLETED)
+            )
+        )
+        // 1,500 points for ride 10 (ids 1..1500), then 1,500 for ride 20 (ids 1501..3000).
+        ridePointDao.insertAll((1..1_500).map { point(id = it.toLong(), rideId = 10L, t = it.toLong()) })
+        ridePointDao.insertAll((1_501..3_000).map { point(id = it.toLong(), rideId = 20L, t = it.toLong()) })
+
+        // After the first page is read, a pending delete of ride 10 commits and new points arrive.
+        // With OFFSET paging this shifted the window and skipped ride 20's first 1,000 points.
+        queryDao.afterFirstPage = {
+            ridePointDao.points.removeAll { it.rideId == 10L }
+            ridePointDao.points.add(point(id = 3_001L, rideId = 20L, t = 9_999L))
+        }
+
+        val out = ByteArrayOutputStream()
+        manager.createBackup(out)
+        val manifest = manager.inspectBackup(ByteArrayInputStream(out.toByteArray()))
+        // 1,000 points of ride 10 written before the delete + all 1,500 of ride 20, nothing past maxId.
+        assertEquals(2_500, manifest.pointCount)
+
+        val restored = manager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+        assertEquals(2_500, restored.pointCount)
+        assertEquals(1_500, ridePointDao.points.count { it.rideId == 20L })
+        assertTrue(ridePointDao.points.none { it.id == 3_001L })
+    }
+
+    private fun managerWithQueryDao(queryDao: FakeRideQueryDao) = BackupManager(
+        bikeDao = bikeDao,
+        rideDao = rideDao,
+        ridePointDao = ridePointDao,
+        maintenanceDao = maintenanceDao,
+        fuelLogDao = fuelLogDao,
+        mileageCycleDao = mileageCycleDao,
+        settingsRepository = settingsRepository,
+        database = null,
+        restoreJournalDao = restoreJournalDao,
+        rideQueryDao = queryDao
+    )
+
+    private fun point(id: Long, rideId: Long, t: Long) =
+        RidePointEntity(id, rideId, t, 12.97, 77.59, 10.0, 5f, 900.0, false, false)
+
+    private class FakeRideQueryDao(private val pointDao: FakeRidePointDao) : RideQueryDao {
+        var afterFirstPage: (() -> Unit)? = null
+        private var pagesServed = 0
+
+        override fun observeFinishedRides(
+            pattern: String?,
+            defaultNameHours: List<Int>,
+            bikeId: Long?,
+            sort: String,
+            limit: Int,
+            offset: Int
+        ): Flow<List<RideEntity>> = flowOf(emptyList())
+
+        override fun observeFinishedRideIds(limit: Int): Flow<List<Long>> = flowOf(emptyList())
+
+        override suspend fun getMaxPointId(): Long? = pointDao.points.maxOfOrNull { it.id }
+
+        override suspend fun getPointsAfterId(afterId: Long, maxId: Long, limit: Int): List<RidePointEntity> {
+            val page = pointDao.points.filter { it.id > afterId && it.id <= maxId }.sortedBy { it.id }.take(limit)
+            if (pagesServed++ == 0) afterFirstPage?.invoke()
+            return page
+        }
     }
 
     private class FailingDataStore : DataStore<Preferences> {
