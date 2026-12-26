@@ -802,9 +802,7 @@ private fun TftPortraitView(
                         )
                     )
                     Text(
-                        text = navState.currentInstruction?.streetName
-                            ?: navState.currentInstruction?.instructionText
-                            ?: "Continue on route",
+                        text = bannerInstructionText(navState),
                         color = themeColors.onAccentContainer,
                         style = MotoLogTelemetryTypography.midRideLabel,
                         maxLines = 1,

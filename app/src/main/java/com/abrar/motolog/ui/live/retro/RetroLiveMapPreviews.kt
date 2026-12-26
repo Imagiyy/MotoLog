@@ -46,13 +46,22 @@ internal fun previewNavigatingState(
     destinationLatitude = 23.8,
     destinationLongitude = 90.4,
     currentInstruction = RouteInstruction(
-        maneuverType = ManeuverType.TURN_RIGHT,
-        streetName = "Dhaka-Mymensingh Highway"
+        maneuverType = ManeuverType.CONTINUE,
+        streetName = "NH44",
+        instructionText = "Continue on NH44"
     ),
     nextInstruction = RouteInstruction(
-        maneuverType = ManeuverType.CONTINUE,
-        instructionText = "Continue for 12 km"
+        maneuverType = ManeuverType.TURN_RIGHT,
+        instructionText = "Turn right onto Kothur Village Road"
     ),
+    upcomingManeuver = RouteInstruction(
+        maneuverType = ManeuverType.TURN_RIGHT,
+        streetName = "Kothur Village Road",
+        instructionText = "Turn right onto Kothur Village Road"
+    ),
+    currentRoadName = "NH44",
+    primaryInstructionText = "Continue on NH44",
+    isContinueStretch = true,
     distanceToNextManeuverMeters = 18_500.0,
     remainingDistanceMeters = 40_900.0,
     remainingDurationSeconds = 41 * 60L,

@@ -1194,15 +1194,24 @@ fun NavigationTurnGuidanceCard(
                         color = themeColors.onSurface,
                         style = MotoLogTelemetryTypography.statValue
                     )
+                    val primaryText = bannerInstructionText(navState)
                     Text(
-                        text = navState.currentInstruction?.streetName
-                            ?: navState.currentInstruction?.instructionText
-                            ?: "Continue along route",
+                        text = primaryText,
                         color = themeColors.onSurface,
                         style = MotoLogTelemetryTypography.midRideLabel,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val roadName = navState.currentRoadName
+                    if (!roadName.isNullOrBlank() && !primaryText.contains(roadName, ignoreCase = true)) {
+                        Text(
+                            text = "On $roadName",
+                            color = themeColors.mutedText,
+                            style = MotoLogTelemetryTypography.midRideLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Surface(
@@ -1527,6 +1536,17 @@ fun ManeuverIcon(
         modifier = modifier.rotate(rotation)
     )
 }
+
+/**
+ * Main banner line. Prefers the navigation engine's ready-made text ("Continue on NH44",
+ * "Turn right onto MG Road", "Arrive at destination"), then the instruction itself.
+ */
+internal fun bannerInstructionText(navState: NavigationUiState.Navigating): String =
+    navState.primaryInstructionText.ifBlank {
+        navState.currentInstruction?.instructionText?.takeIf { it.isNotBlank() }
+            ?: navState.currentInstruction?.streetName?.takeIf { it.isNotBlank() }
+            ?: "Continue along route"
+    }
 
 private const val EMPTY_GEOJSON = "{\"type\":\"FeatureCollection\",\"features\":[]}"
 
