@@ -10,6 +10,8 @@ import kotlin.math.roundToInt
  * Announcement distance tier for upcoming maneuvers.
  */
 enum class AnnouncementTier {
+    /** "Continue on NH44 for 40 kilometers" — spoken once when a long stretch begins. */
+    STRETCH,
     FAR,
     NEAR,
     IMMINENT
@@ -41,6 +43,8 @@ class NavigationVoiceEngine {
     private val announcedTiers = mutableSetOf<AnnouncementTier>()
     private var lastAnnouncementTimestampMs: Long? = null
     private var lastAnnouncedStatus: NavigationStatus? = null
+    private var hasEvaluatedRoute: Boolean = false
+    private var suppressNextStretch: Boolean = false
 
     /**
      * Reset internal state machine (e.g. on route change or navigation session end).
@@ -50,6 +54,8 @@ class NavigationVoiceEngine {
         announcedTiers.clear()
         lastAnnouncementTimestampMs = null
         lastAnnouncedStatus = null
+        hasEvaluatedRoute = false
+        suppressNextStretch = false
     }
 
     /**
@@ -57,6 +63,8 @@ class NavigationVoiceEngine {
      */
     fun onRerouteCompleted(nextStreetName: String? = null): VoiceAnnouncement {
         reset()
+        // The reroute prompt already tells the rider which road to follow.
+        suppressNextStretch = true
         val prompt = if (!nextStreetName.isNullOrBlank()) {
             "New route found. Continue on $nextStreetName."
         } else {
@@ -76,6 +84,8 @@ class NavigationVoiceEngine {
      * @param isMetric True to speak in meters/kilometers; false for feet/miles.
      * @param status Current navigation status from progress engine.
      * @param nowMs Current monotonic or epoch timestamp in milliseconds.
+     * @param currentRoadName Name/ref of the road currently being ridden, used for
+     *   "Continue on NH44 for 40 kilometers" prompts at the start of long stretches.
      * @return [VoiceAnnouncement] if an announcement is due, or null otherwise.
      */
     fun evaluateAnnouncement(
@@ -85,7 +95,8 @@ class NavigationVoiceEngine {
         currentSpeedKmh: Double,
         isMetric: Boolean,
         status: NavigationStatus,
-        nowMs: Long
+        nowMs: Long,
+        currentRoadName: String? = null
     ): VoiceAnnouncement? {
         // 1. Status Transition Announcements (High Priority)
         val statusAnnouncement = evaluateStatusChange(status)
@@ -99,15 +110,48 @@ class NavigationVoiceEngine {
         }
 
         // 2. Maneuver Index Transition
+        val isFirstEvaluation = !hasEvaluatedRoute
+        hasEvaluatedRoute = true
         if (activeInstructionIndex != instructionIndex) {
             activeInstructionIndex = instructionIndex
             announcedTiers.clear()
         }
 
-        // 3. Dynamic speed-adjusted thresholds for motorcycle speeds
-        val imminentThreshold = if (currentSpeedKmh > 60.0) 65.0 else TrackingConstants.NAV_VOICE_DISTANCE_IMMINENT_METERS
-        val nearThreshold = if (currentSpeedKmh > 60.0) 250.0 else TrackingConstants.NAV_VOICE_DISTANCE_NEAR_METERS
-        val farThreshold = if (currentSpeedKmh > 80.0) 800.0 else TrackingConstants.NAV_VOICE_DISTANCE_FAR_METERS
+        // DEPART is behind the rider as soon as they are moving; there is nothing to announce for it.
+        if (instruction.maneuverType == ManeuverType.DEPART) return null
+
+        // 3. Speed-adjusted thresholds expressed as time-to-maneuver, with fixed floors for city speeds.
+        // At 100 km/h (27.8 m/s): imminent ~140 m (5 s), near ~420 m (15 s), far ~1.1 km (40 s).
+        // The imminent cue must survive TTS start-up latency plus a 1 Hz GPS cadence.
+        val thresholds = thresholdsFor(currentSpeedKmh)
+        val imminentThreshold = thresholds.imminentMeters
+        val nearThreshold = thresholds.nearMeters
+        val farThreshold = thresholds.farMeters
+
+        // 3b. Long stretch: "Continue on NH44 for 40 kilometers", once per step.
+        if (!announcedTiers.contains(AnnouncementTier.STRETCH)) {
+            val stretchThreshold = if (isFirstEvaluation) farThreshold else maxOf(2.0 * farThreshold, MIN_STRETCH_METERS)
+            if (distanceToManeuverMeters > stretchThreshold) {
+                if (suppressNextStretch) {
+                    suppressNextStretch = false
+                    announcedTiers.add(AnnouncementTier.STRETCH)
+                    return null
+                }
+                val lastTime = lastAnnouncementTimestampMs
+                if (lastTime != null && nowMs - lastTime < TrackingConstants.NAV_VOICE_MIN_INTERVAL_SECONDS * 1000L) {
+                    // Retry on a later fix once the cadence window has passed.
+                    return null
+                }
+                announcedTiers.add(AnnouncementTier.STRETCH)
+                lastAnnouncementTimestampMs = nowMs
+                return VoiceAnnouncement(
+                    text = formatStretchAnnouncement(currentRoadName, distanceToManeuverMeters, isMetric),
+                    isUrgent = false,
+                    tier = AnnouncementTier.STRETCH
+                )
+            }
+        }
+        suppressNextStretch = false
 
         // 4. Determine which tier is eligible
         val candidateTier: AnnouncementTier? = when {
@@ -201,11 +245,37 @@ class NavigationVoiceEngine {
             AnnouncementTier.IMMINENT -> {
                 actionText.replaceFirstChar { it.uppercase() } + "."
             }
-            AnnouncementTier.NEAR, AnnouncementTier.FAR -> {
+            AnnouncementTier.NEAR, AnnouncementTier.FAR, AnnouncementTier.STRETCH -> {
                 val distancePhrase = formatDistanceForSpeech(distanceMeters, isMetric)
                 "In $distancePhrase, ${actionText.replaceFirstChar { it.lowercase() }}."
             }
         }
+    }
+
+    /** "Continue on NH44 for 41 kilometers." */
+    fun formatStretchAnnouncement(roadName: String?, distanceMeters: Double, isMetric: Boolean): String {
+        val road = roadName?.trim()?.takeIf { it.isNotEmpty() }
+        val distancePhrase = formatDistanceForSpeech(distanceMeters, isMetric)
+        return if (road != null) "Continue on $road for $distancePhrase." else "Continue for $distancePhrase."
+    }
+
+    /** Announcement distance thresholds for a given speed. */
+    data class Thresholds(val imminentMeters: Double, val nearMeters: Double, val farMeters: Double)
+
+    fun thresholdsFor(currentSpeedKmh: Double): Thresholds {
+        val speedMps = (if (currentSpeedKmh.isFinite()) currentSpeedKmh else 0.0).coerceAtLeast(0.0) / 3.6
+        return Thresholds(
+            imminentMeters = maxOf(TrackingConstants.NAV_VOICE_DISTANCE_IMMINENT_METERS, speedMps * IMMINENT_LEAD_SECONDS),
+            nearMeters = maxOf(TrackingConstants.NAV_VOICE_DISTANCE_NEAR_METERS, speedMps * NEAR_LEAD_SECONDS),
+            farMeters = maxOf(TrackingConstants.NAV_VOICE_DISTANCE_FAR_METERS, speedMps * FAR_LEAD_SECONDS)
+        )
+    }
+
+    private companion object {
+        const val IMMINENT_LEAD_SECONDS = 5.0
+        const val NEAR_LEAD_SECONDS = 15.0
+        const val FAR_LEAD_SECONDS = 40.0
+        const val MIN_STRETCH_METERS = 2_000.0
     }
 
     private fun getActionPhrase(instruction: RouteInstruction): String {

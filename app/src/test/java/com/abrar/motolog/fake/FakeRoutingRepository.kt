@@ -23,11 +23,13 @@ class FakeRoutingRepository : RoutingRepository {
     )
 
     var lastCalculatedRequest: RouteRequest? = null
+    var calculateCallCount: Int = 0
     var refreshRouteToReturn: Result<PlannedRoute>? = null
     var cancelCalled: Boolean = false
 
     override suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
         lastCalculatedRequest = request
+        calculateCallCount++
         return routeToReturn
     }
 

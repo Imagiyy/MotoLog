@@ -80,3 +80,33 @@ enum class ManeuverType {
     ARRIVE,
     UNKNOWN
 }
+
+/**
+ * Returns a copy of this route with at most roughly [maxPoints] geometry vertices, keeping the
+ * first and last vertex and every instruction's maneuver vertex, and remapping each
+ * [RouteInstruction.pointIndex] onto the reduced geometry.
+ *
+ * Any code that thins a planned route's polyline (for rendering, storage or transfer) must go
+ * through this function: thinning the geometry alone leaves instruction indices pointing at the
+ * old vertex numbering, which makes progress matching treat every maneuver as already passed and
+ * report the final "Arrive at destination" instruction as the next one.
+ */
+fun PlannedRoute.withSimplifiedGeometry(maxPoints: Int): PlannedRoute {
+    if (geometry.size <= maxPoints || maxPoints < 2) return this
+    val lastIndex = geometry.lastIndex
+    val keep = mutableSetOf(0, lastIndex)
+    instructions.forEach { keep.add(it.pointIndex.coerceIn(0, lastIndex)) }
+    val stride = ((geometry.size + maxPoints - 1) / maxPoints).coerceAtLeast(1)
+    for (i in 0..lastIndex step stride) keep.add(i)
+
+    val kept = keep.sorted()
+    val newIndexOf = HashMap<Int, Int>(kept.size)
+    kept.forEachIndexed { newIdx, oldIdx -> newIndexOf[oldIdx] = newIdx }
+
+    return copy(
+        geometry = kept.map { geometry[it] },
+        instructions = instructions.map { instruction ->
+            instruction.copy(pointIndex = newIndexOf.getValue(instruction.pointIndex.coerceIn(0, lastIndex)))
+        }
+    )
+}

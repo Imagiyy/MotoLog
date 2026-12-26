@@ -8,7 +8,9 @@ import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.engine.RouteProgressEngine
 import com.abrar.motolog.shared.domain.model.LocationPoint
 import com.abrar.motolog.shared.domain.model.NavigationStatus
+import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.shared.domain.model.PlannedRoute
+import com.abrar.motolog.shared.domain.model.RouteInstruction
 import com.abrar.motolog.shared.domain.model.RouteProgress
 import com.abrar.motolog.shared.domain.model.RouteProfile
 import com.abrar.motolog.shared.domain.model.RouteRequest
@@ -27,7 +29,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import kotlin.math.max
 
 import com.abrar.motolog.shared.domain.engine.NavigationVoiceEngine
 import com.abrar.motolog.shared.domain.voice.VoiceAnnouncer
@@ -63,6 +64,9 @@ class NavigationViewModel @Inject constructor(
     private var latestFix: LocationPoint? = null
     private var rerouteJob: Job? = null
     private var lastRerouteFailureTimestampMs: Long = 0L
+
+    /** Exponentially smoothed riding speed (km/h) used to temper the route time model for ETA. */
+    private var smoothedSpeedKmh: Double? = null
 
     val useMetricUnits: StateFlow<Boolean> = settingsRepository.useMetricUnits
         .stateIn(
@@ -160,9 +164,30 @@ class NavigationViewModel @Inject constructor(
         session: com.abrar.motolog.shared.domain.model.NavigationSession,
         route: PlannedRoute
     ) {
+        val current = _uiState.value
+        if (current is NavigationUiState.Navigating && current.session.sessionId == session.sessionId) {
+            // Re-emission of the session we are already driving. Room re-emits the active session
+            // on every progress checkpoint (every 5 s / 25 m) and during reroute persistence. Rebuilding
+            // the state here used to reset the ETA to the full-route duration, wipe the reroute/mute
+            // flags and, during a reroute, could swap the engine back to a stale route snapshot.
+            // This ViewModel is the only writer of route changes within a session, so the in-memory
+            // route stays authoritative; only adopt session metadata.
+            _uiState.update { state ->
+                if (state is NavigationUiState.Navigating && state.session.sessionId == session.sessionId) {
+                    state.copy(
+                        session = state.session.copy(
+                            rerouteCount = maxOf(state.session.rerouteCount, session.rerouteCount)
+                        )
+                    )
+                } else state
+            }
+            return
+        }
+
         if (routeProgressEngine.currentRoute?.id != route.id) {
             routeProgressEngine.setRoute(route)
         }
+        smoothedSpeedKmh = null
 
         val initialProgress = routeProgressEngine.lastProgress ?: RouteProgress(
             nearestPointIndex = 0,
@@ -178,17 +203,14 @@ class NavigationViewModel @Inject constructor(
         val destinationPoint = route.geometry.lastOrNull()
         val originPoint = route.geometry.firstOrNull()
 
-        val destName = route.instructions.lastOrNull()?.streetName
-            ?: route.instructions.lastOrNull()?.instructionText
+        val destName = route.instructions.lastOrNull()?.streetName?.takeIf { it.isNotBlank() }
+            ?: route.instructions.lastOrNull()?.instructionText?.takeIf { it.isNotBlank() }
             ?: "Destination"
 
-        val currInstr = initialProgress.currentInstructionIndex?.let { route.instructions.getOrNull(it) }
-        val nextInstr = initialProgress.currentInstructionIndex?.let { route.instructions.getOrNull(it + 1) }
-        val distToManeuver = initialProgress.currentInstructionIndex?.let {
-            routeProgressEngine.getDistanceToInstruction(it)
-        } ?: 0.0
+        val guidance = buildGuidance(route, initialProgress)
+        val remainingDuration = computeRemainingDurationSeconds(initialProgress.remainingDistanceMeters)
 
-        val currentFollowMode = (_uiState.value as? NavigationUiState.Navigating)?.cameraFollowMode
+        val currentFollowMode = (current as? NavigationUiState.Navigating)?.cameraFollowMode
             ?: CameraFollowMode.FOLLOW_HEAD_UP
 
         _uiState.value = NavigationUiState.Navigating(
@@ -200,12 +222,16 @@ class NavigationViewModel @Inject constructor(
             destinationLongitude = destinationPoint?.longitude ?: 0.0,
             originLatitude = originPoint?.latitude,
             originLongitude = originPoint?.longitude,
-            currentInstruction = currInstr,
-            nextInstruction = nextInstr,
-            distanceToNextManeuverMeters = distToManeuver,
+            currentInstruction = guidance.displayInstruction,
+            nextInstruction = guidance.thenInstruction,
+            upcomingManeuver = guidance.upcoming,
+            currentRoadName = guidance.currentRoadName,
+            primaryInstructionText = guidance.primaryText,
+            isContinueStretch = guidance.isContinueStretch,
+            distanceToNextManeuverMeters = guidance.distanceToManeuverMeters,
             remainingDistanceMeters = initialProgress.remainingDistanceMeters,
-            remainingDurationSeconds = route.expectedDurationSeconds,
-            etaTimestampEpochMs = clock.currentTimeMillis() + (route.expectedDurationSeconds * 1000L),
+            remainingDurationSeconds = remainingDuration,
+            etaTimestampEpochMs = clock.currentTimeMillis() + (remainingDuration * 1000L),
             status = initialProgress.status,
             isArrived = initialProgress.status == NavigationStatus.ARRIVED,
             cameraFollowMode = currentFollowMode,
@@ -216,31 +242,106 @@ class NavigationViewModel @Inject constructor(
         )
     }
 
+    /** Banner/voice guidance derived from the engine's snapped progress. */
+    private data class Guidance(
+        val upcomingIndex: Int?,
+        val upcoming: RouteInstruction?,
+        val displayInstruction: RouteInstruction?,
+        val thenInstruction: RouteInstruction?,
+        val currentRoadName: String?,
+        val primaryText: String,
+        val isContinueStretch: Boolean,
+        val distanceToManeuverMeters: Double
+    )
+
+    private fun buildGuidance(route: PlannedRoute, progress: RouteProgress): Guidance {
+        val upcomingIdx = progress.currentInstructionIndex
+        val upcoming = upcomingIdx?.let { route.instructions.getOrNull(it) }
+        val afterUpcoming = upcomingIdx?.let { route.instructions.getOrNull(it + 1) }
+        val distToManeuver = upcomingIdx?.let { routeProgressEngine.getDistanceToInstruction(it) } ?: 0.0
+
+        // Road currently being ridden: the step whose maneuver is behind the rider.
+        val stepIdx = routeProgressEngine.getCurrentStepIndex()
+        val currentRoad = stepIdx
+            ?.let { route.instructions.getOrNull(it) }
+            ?.takeIf { it.maneuverType != ManeuverType.ARRIVE }
+            ?.streetName
+            ?.takeIf { it.isNotBlank() }
+
+        val isArrived = progress.status == NavigationStatus.ARRIVED
+        val isStretch = !isArrived && upcoming != null && distToManeuver > CONTINUE_STRETCH_METERS
+
+        return if (isStretch) {
+            val text = if (currentRoad != null) "Continue on $currentRoad" else "Continue along the route"
+            Guidance(
+                upcomingIndex = upcomingIdx,
+                upcoming = upcoming,
+                displayInstruction = RouteInstruction(
+                    maneuverType = ManeuverType.CONTINUE,
+                    streetName = currentRoad,
+                    distanceMeters = distToManeuver,
+                    instructionText = text
+                ),
+                thenInstruction = upcoming,
+                currentRoadName = currentRoad,
+                primaryText = text,
+                isContinueStretch = true,
+                distanceToManeuverMeters = distToManeuver
+            )
+        } else {
+            Guidance(
+                upcomingIndex = upcomingIdx,
+                upcoming = upcoming,
+                displayInstruction = upcoming,
+                thenInstruction = if (isArrived) null else afterUpcoming,
+                currentRoadName = currentRoad,
+                primaryText = upcoming?.instructionText?.takeIf { it.isNotBlank() }
+                    ?: upcoming?.streetName?.takeIf { it.isNotBlank() }
+                    ?: "Continue along the route",
+                isContinueStretch = false,
+                distanceToManeuverMeters = distToManeuver
+            )
+        }
+    }
+
+    /**
+     * Remaining time: the routing provider's time model for the remaining part of the route,
+     * blended 50/50 with "remaining distance / smoothed riding speed" while actually moving.
+     * Using raw instantaneous speed made the ETA jump by minutes on every speed change.
+     */
+    private fun computeRemainingDurationSeconds(remainingDistanceMeters: Double): Long {
+        val model = routeProgressEngine.getRemainingModelDurationSeconds()
+        val speed = smoothedSpeedKmh
+        if (speed == null || speed < ETA_MIN_MOVING_SPEED_KMH) return model
+        val speedBased = remainingDistanceMeters / (speed / 3.6)
+        return ((model + speedBased) / 2.0).toLong().coerceAtLeast(0L)
+    }
+
+    private fun updateSmoothedSpeed(currentSpeedKmh: Double) {
+        if (!currentSpeedKmh.isFinite() || currentSpeedKmh < 0.0) return
+        val previous = smoothedSpeedKmh
+        smoothedSpeedKmh = if (previous == null) currentSpeedKmh else previous + SPEED_SMOOTHING_ALPHA * (currentSpeedKmh - previous)
+    }
+
     private fun processLocationUpdate(
         fix: LocationPoint,
         current: NavigationUiState.Navigating,
         currentSpeedKmh: Double
     ) {
         latestFix = fix
+        updateSmoothedSpeed(currentSpeedKmh)
         val updatedProgress = routeProgressEngine.onLocationUpdate(fix)
 
-        val currIdx = updatedProgress.currentInstructionIndex
-        val currentInstruction = currIdx?.let { current.route.instructions.getOrNull(it) }
-        val nextInstruction = currIdx?.let { current.route.instructions.getOrNull(it + 1) }
-        val distToManeuver = currIdx?.let { routeProgressEngine.getDistanceToInstruction(it) } ?: 0.0
+        val guidance = buildGuidance(current.route, updatedProgress)
+        val currIdx = guidance.upcomingIndex
+        val distToManeuver = guidance.distanceToManeuverMeters
 
         // Remaining duration & ETA calculation
         val remainingDist = updatedProgress.remainingDistanceMeters
-        val totalDist = max(1.0, current.route.totalDistanceMeters)
-        val initialDuration = current.route.expectedDurationSeconds
-
-        val remainingDurationSeconds: Long = if (currentSpeedKmh >= 15.0) {
-            val speedMps = currentSpeedKmh / 3.6
-            (remainingDist / speedMps).toLong().coerceAtLeast(0L)
+        val remainingDurationSeconds = if (updatedProgress.status == NavigationStatus.ARRIVED) {
+            0L
         } else {
-            // Proportionally interpolate provider's expected duration
-            val fractionRemaining = (remainingDist / totalDist).coerceIn(0.0, 1.0)
-            (initialDuration * fractionRemaining).toLong().coerceAtLeast(0L)
+            computeRemainingDurationSeconds(remainingDist)
         }
 
         val nowMs = clock.currentTimeMillis()
@@ -267,8 +368,12 @@ class NavigationViewModel @Inject constructor(
         _uiState.value = current.copy(
             session = updatedSession,
             progress = updatedProgress,
-            currentInstruction = currentInstruction,
-            nextInstruction = nextInstruction,
+            currentInstruction = guidance.displayInstruction,
+            nextInstruction = guidance.thenInstruction,
+            upcomingManeuver = guidance.upcoming,
+            currentRoadName = guidance.currentRoadName,
+            primaryInstructionText = guidance.primaryText,
+            isContinueStretch = guidance.isContinueStretch,
             distanceToNextManeuverMeters = distToManeuver,
             remainingDistanceMeters = remainingDist,
             remainingDurationSeconds = remainingDurationSeconds,
@@ -288,13 +393,14 @@ class NavigationViewModel @Inject constructor(
         }
 
         val announcement = voiceEngine.evaluateAnnouncement(
-            instruction = currentInstruction,
+            instruction = guidance.upcoming,
             instructionIndex = currIdx,
             distanceToManeuverMeters = distToManeuver,
             currentSpeedKmh = currentSpeedKmh,
             isMetric = useMetricUnits.value,
             status = updatedProgress.status,
-            nowMs = nowMs
+            nowMs = nowMs,
+            currentRoadName = guidance.currentRoadName
         )
         if (announcement != null) {
             diagnostics.recordVoiceAnnouncement()
@@ -380,15 +486,27 @@ class NavigationViewModel @Inject constructor(
         current: NavigationUiState.Navigating,
         newRoute: PlannedRoute
     ) {
+        val live = _uiState.value as? NavigationUiState.Navigating
+        if (live == null || live.session.sessionId != current.session.sessionId) {
+            // Navigation ended or a different session started while the request was in flight.
+            return
+        }
         diagnostics.recordRerouteSuccess()
-        navigationSessionRepository.incrementRerouteCount(current.session.sessionId)
-        val updatedSession = current.session.copy(
-            rerouteCount = current.session.rerouteCount + 1,
-            plannedRouteId = newRoute.id
-        )
-        navigationSessionRepository.saveActiveSession(updatedSession, newRoute)
 
+        // Switch the engine first so that any session re-emission triggered by the persistence
+        // below already sees the new route (and cannot clear the reroute cooldown).
         routeProgressEngine.setRoute(newRoute, isReroute = true)
+        voiceEngine.reset()
+
+        // Snap the latest fix onto the new route right away, so the banner shows the real upcoming
+        // maneuver instead of the DEPART step and the full-route totals.
+        latestFix?.let { fix ->
+            val progressed = routeProgressEngine.onLocationUpdate(fix)
+            if (progressed.status == NavigationStatus.OFF_ROUTE_REROUTE_NEEDED) {
+                // Never chain a reroute straight off the new route's first fix.
+                routeProgressEngine.markRerouteTriggered(clock.currentTimeMillis())
+            }
+        }
 
         val nowMs = clock.currentTimeMillis()
         val newProgress = routeProgressEngine.lastProgress ?: RouteProgress(
@@ -400,12 +518,13 @@ class NavigationViewModel @Inject constructor(
             status = NavigationStatus.ON_ROUTE,
             timestamp = nowMs
         )
+        val guidance = buildGuidance(newRoute, newProgress)
+        val remainingDuration = computeRemainingDurationSeconds(newProgress.remainingDistanceMeters)
 
-        val currInstr = newRoute.instructions.firstOrNull()
-        val nextInstr = newRoute.instructions.getOrNull(1)
-        val distToManeuver = if (newRoute.instructions.isNotEmpty()) {
-            routeProgressEngine.getDistanceToInstruction(0)
-        } else 0.0
+        val updatedSession = live.session.copy(
+            rerouteCount = live.session.rerouteCount + 1,
+            plannedRouteId = newRoute.id
+        )
 
         _uiState.update { state ->
             if (state is NavigationUiState.Navigating) {
@@ -413,12 +532,16 @@ class NavigationViewModel @Inject constructor(
                     session = updatedSession,
                     route = newRoute,
                     progress = newProgress,
-                    currentInstruction = currInstr,
-                    nextInstruction = nextInstr,
-                    distanceToNextManeuverMeters = distToManeuver,
-                    remainingDistanceMeters = newRoute.totalDistanceMeters,
-                    remainingDurationSeconds = newRoute.expectedDurationSeconds,
-                    etaTimestampEpochMs = nowMs + (newRoute.expectedDurationSeconds * 1000L),
+                    currentInstruction = guidance.displayInstruction,
+                    nextInstruction = guidance.thenInstruction,
+                    upcomingManeuver = guidance.upcoming,
+                    currentRoadName = guidance.currentRoadName,
+                    primaryInstructionText = guidance.primaryText,
+                    isContinueStretch = guidance.isContinueStretch,
+                    distanceToNextManeuverMeters = guidance.distanceToManeuverMeters,
+                    remainingDistanceMeters = newProgress.remainingDistanceMeters,
+                    remainingDurationSeconds = remainingDuration,
+                    etaTimestampEpochMs = nowMs + (remainingDuration * 1000L),
                     status = NavigationStatus.ON_ROUTE,
                     isOffRouteWarning = false,
                     isRerouting = false,
@@ -427,7 +550,11 @@ class NavigationViewModel @Inject constructor(
             } else state
         }
 
-        val nextStreet = newRoute.instructions.firstOrNull()?.streetName
+        navigationSessionRepository.incrementRerouteCount(current.session.sessionId)
+        navigationSessionRepository.saveActiveSession(updatedSession, newRoute)
+
+        val nextStreet = guidance.currentRoadName
+            ?: newRoute.instructions.firstOrNull()?.streetName?.takeIf { it.isNotBlank() }
         val announcement = voiceEngine.onRerouteCompleted(nextStreet)
         voiceAnnouncer?.speak(announcement.text, isUrgent = announcement.isUrgent)
     }
@@ -577,4 +704,15 @@ class NavigationViewModel @Inject constructor(
      */
     fun getDiagnosticsSnapshot(): NavigationDiagnosticsSnapshot =
         diagnostics.getSnapshot(clock.currentTimeMillis())
+
+    companion object {
+        /** Beyond this distance to the next maneuver the banner shows "Continue on <road>". */
+        const val CONTINUE_STRETCH_METERS = 2_000.0
+
+        /** Below this smoothed speed the ETA relies solely on the provider's time model. */
+        private const val ETA_MIN_MOVING_SPEED_KMH = 15.0
+
+        /** EMA factor per GPS fix (~1 Hz) for the ETA speed estimate (time constant ~10 s). */
+        private const val SPEED_SMOOTHING_ALPHA = 0.1
+    }
 }

@@ -330,15 +330,18 @@ class RouteProgressEngineTest {
         val engine = RouteProgressEngine()
         engine.setRoute(route)
 
-        // Near segment 0
+        // Before moving, the upcoming maneuver is the first real turn, not DEPART.
+        assertEquals(1, engine.lastProgress?.currentInstructionIndex)
+
+        // On segment 0: the turn at point 1 is the upcoming maneuver.
         val p1 = createPoint(12.001, 77.500)
         val prog1 = engine.onLocationUpdate(p1)
-        assertEquals(0, prog1.currentInstructionIndex)
+        assertEquals(1, prog1.currentInstructionIndex)
 
-        // Near segment 1
+        // On segment 1 the turn at point 1 is behind the rider; arrival is next.
         val p2 = createPoint(12.005, 77.505)
         val prog2 = engine.onLocationUpdate(p2)
-        assertEquals(1, prog2.currentInstructionIndex)
+        assertEquals(2, prog2.currentInstructionIndex)
     }
 
     @Test

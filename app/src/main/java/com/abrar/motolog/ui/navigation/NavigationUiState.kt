@@ -38,8 +38,23 @@ sealed interface NavigationUiState {
         val destinationLongitude: Double,
         val originLatitude: Double? = null,
         val originLongitude: Double? = null,
+        /**
+         * What the banner should show as "now". Normally the upcoming maneuver. On a long stretch
+         * (upcoming maneuver more than [NavigationViewModel.CONTINUE_STRETCH_METERS] away) this is a
+         * synthetic CONTINUE instruction for the road being ridden ("NH44"), so the banner reads
+         * "40.9 km · NH44" with a straight arrow instead of announcing a far-away maneuver.
+         */
         val currentInstruction: RouteInstruction? = null,
+        /** The maneuver after [currentInstruction] ("Then: …"). On a long stretch this is the real upcoming maneuver. */
         val nextInstruction: RouteInstruction? = null,
+        /** The real next maneuver on the route, never synthetic. Distance to it is [distanceToNextManeuverMeters]. */
+        val upcomingManeuver: RouteInstruction? = null,
+        /** Road the rider is on right now (street name or ref of the current step), if known. */
+        val currentRoadName: String? = null,
+        /** Ready-to-render main banner text, e.g. "Continue on NH44" or "Turn right onto MG Road". */
+        val primaryInstructionText: String = "",
+        /** True when [currentInstruction] is the synthetic long-stretch CONTINUE instruction. */
+        val isContinueStretch: Boolean = false,
         val distanceToNextManeuverMeters: Double = 0.0,
         val remainingDistanceMeters: Double = 0.0,
         val remainingDurationSeconds: Long = 0L,
