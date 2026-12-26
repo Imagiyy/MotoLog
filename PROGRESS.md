@@ -81,7 +81,7 @@
   - Reject non-monotonic timestamps ($\Delta t \le 0$)
   - Reject implied speed spikes $> 250.0\text{ km/h}$ (`MAX_PLAUSIBLE_SPEED_KMH`)
   - Reject implied acceleration spikes $> 15.0\text{ m/s}^2$ (`MAX_ACCELERATION_MS2`)
-  - Signal gap detection: $\Delta t > 10.0\text{ s}$ (`GAP_THRESHOLD_MS`), $0\text{ m}$ distance added across gaps
+  - Signal gap detection: $\Delta t > 10.0\text{ s}$ (`GAP_THRESHOLD_MS`); fix-to-fix distance is never accumulated across a gap. Since the distance-accuracy pass, the straight-line chord between the two good fixes is credited when it is safe (see "Distance accuracy pass" below)
   - Low-speed stationary jitter filter: speed $< 3.0\text{ km/h}$ and $\Delta d < \text{accuracy radius} \implies 0\text{ m}$ distance added
 - [x] Robust max speed algorithm: rejects unconfirmed single-point speed glitches unless Doppler GPS confidence $\le 1.5\text{ m/s}$
 - [x] Test-only `GpxParser` for track point ingestion
@@ -986,6 +986,12 @@
 - **Verified**:
   - `./gradlew build test lint lintDebug --console=plain` passed (`app/build/test-results/testDebugUnitTest`: 181 tests passing across 22 suites; `shared/build/test-results/testAndroidHostTest`: 148 tests passing across 22 suites; 0 lint errors; release R8 build succeeded).
 
+## Distance accuracy pass (user report: ~0.5 km off per 16 km)
 
-
+- Replay harness `SyntheticRide` + `DistanceAccuracyReplayTest`: 16 km curvy route, 1 Hz, ~5 m time-correlated noise, traffic-light stop, 2.5-6 km/h slow traffic, 5/12/20 s dropouts, poor-accuracy runs, outliers, missing Doppler, battery-saver 3 s sampling.
+- Gap rule, refined: fix-to-fix distance is still never accumulated inside a gap. The straight-line distance between the two good fixes is credited (a lower bound of the real path, so nothing is invented) only when: gap <= 120 s (`GAP_BRIDGE_MAX_MS`), the ride was recording on both sides with no manual pause/resume in between, one side was moving >= 5 km/h, the chord exceeds the two fixes' combined accuracy, and the chord speed <= max(end speeds) x 1.3 + 10 km/h (and <= 250 km/h). Moving time across the bridge = chord / mean end speed, capped at the gap. Gap points stay flagged `isGap` (map/GPX segments still break there).
+- Segment distance uses the Doppler trapezoid (v1+v2)/2 x dt clamped to within the fixes' accuracy of the fix-to-fix distance, removing the jitter overcount (worst at crawling speed) and corner-cutting undercount.
+- Crawling (1.5-3 km/h) with Doppler on both fixes credits Doppler distance instead of 0.
+- Fixes landing > max(30 m, 2 x combined accuracy) beyond the Doppler-predicted distance are rejected as outliers (max 2 in a row).
+- Splits are computed by replaying stored points through `RideCalculator`, so they add up to the stored ride total. Recovery replays stored pause flags without re-running auto-pause. TrackingService stores the speed the engine used (`measuredSpeedKmh`) so replays match the live total exactly.
 

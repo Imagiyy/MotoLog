@@ -92,8 +92,33 @@ object TrackingConstants {
     const val GPS_SIGNAL_LOST_TIMEOUT_SECONDS: Int = 10
 
     /** Maximum interval (milliseconds) between consecutive points before
-     *  treating the segment as a signal gap (no distance accumulated across it). */
+     *  treating the segment as a signal gap. Fix-to-fix distance is not accumulated across a
+     *  gap; only the conservative straight-line bridge (see [GAP_BRIDGE_MAX_MS]) may be. */
     const val GAP_THRESHOLD_MS: Long = 10_000L
+
+    /** Longest signal gap (milliseconds) across which the straight-line distance between the
+     *  two good fixes on either side may be credited. The chord is a lower bound of the real
+     *  path, so this never invents distance; beyond this the riding state is too uncertain. */
+    const val GAP_BRIDGE_MAX_MS: Long = 120_000L
+
+    /** At least one side of a bridged gap must be moving faster than this (km/h). */
+    const val GAP_BRIDGE_MIN_END_SPEED_KMH: Double = 5.0
+
+    /** The straight-line speed across a bridged gap may not exceed
+     *  max(end speeds) * this factor + [GAP_BRIDGE_SPEED_SLACK_KMH]. */
+    const val GAP_BRIDGE_SPEED_FACTOR: Double = 1.3
+
+    /** Additive slack (km/h) for the gap-bridge speed consistency check. */
+    const val GAP_BRIDGE_SPEED_SLACK_KMH: Double = 10.0
+
+    /** Floor (meters) for the position-vs-Doppler agreement tolerance. When the fix-to-fix
+     *  distance and the Doppler-integrated distance agree within the fixes' accuracy (or this
+     *  floor), the Doppler distance is credited because it does not accumulate position jitter. */
+    const val DOPPLER_DISTANCE_MIN_TOLERANCE_METERS: Double = 2.0
+
+    /** A fix whose distance from the previous fix exceeds the Doppler-integrated distance by more
+     *  than max(this, 2 x combined accuracy) is rejected as a position outlier. */
+    const val POSITION_JUMP_MIN_EXCESS_METERS: Double = 30.0
 
     // ============================================================
     // Database Batching & Checkpointing

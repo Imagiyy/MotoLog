@@ -71,7 +71,10 @@ class RideDetailViewModelTest {
         var time = 1000L
         var lat = 12.9716
         val latPerKm = 0.009
-        for (i in 0 until 100) {
+        // 102 one-second steps at 20 m/s = 2,040 m: two full km splits plus a 40 m partial.
+        // (Previously 100 steps relied on 0.009 deg/km being 1.5 m long per km to produce a
+        // 1.5 m partial split; segment distance now follows the 20 m/s Doppler, i.e. exactly 2,000 m.)
+        for (i in 0 until 102) {
             points.add(
                 GpsPoint(
                     timestampEpochMs = time,

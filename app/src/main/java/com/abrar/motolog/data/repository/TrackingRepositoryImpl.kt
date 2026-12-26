@@ -95,7 +95,6 @@ class TrackingRepositoryImpl @Inject constructor(
     }
 
     override suspend fun recoverRide(activeRide: RideEntity): RideStats = withContext(Dispatchers.IO) {
-        val autoPauseEnabled = settingsRepository?.autoPauseEnabled?.firstOrNull() ?: true
         val trackingMode = settingsRepository?.trackingMode?.firstOrNull()
             ?: com.abrar.motolog.shared.domain.model.TrackingMode.HIGH_ACCURACY
         val gapThresholdMs = if (trackingMode == com.abrar.motolog.shared.domain.model.TrackingMode.BATTERY_SAVER) {
@@ -103,9 +102,12 @@ class TrackingRepositoryImpl @Inject constructor(
         } else {
             TrackingConstants.GAP_THRESHOLD_MS
         }
+        // Stored isPaused flags already record every pause the live engine applied (auto and manual),
+        // so they are replayed as-is. Re-running auto-pause on top of them would pause the replay at
+        // places the live ride did not, dropping distance and moving time from the recovered ride.
         val calculator = RideCalculator(
             gapThresholdMs = gapThresholdMs,
-            autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = autoPauseEnabled)
+            autoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = false)
         )
         val elevationAccumulator = ElevationCalculator.StreamingAccumulator(
             minimumChangeThreshold = TrackingConstants.ELEVATION_MIN_CHANGE_GPS_METERS,

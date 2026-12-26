@@ -29,6 +29,7 @@ class RideCalculator(
     private val maxAccelerationMs2: Double = TrackingConstants.MAX_ACCELERATION_MS2,
     private val gapThresholdMs: Long = TrackingConstants.GAP_THRESHOLD_MS,
     private val startConfirmationDistanceMeters: Double = TrackingConstants.START_CONFIRMATION_DISTANCE_METERS,
+    private val gapBridgeMaxMs: Long = TrackingConstants.GAP_BRIDGE_MAX_MS,
     val autoPauseStateMachine: AutoPauseStateMachine = AutoPauseStateMachine(autoPauseEnabled = false)
 ) {
 
@@ -50,6 +51,12 @@ class RideCalculator(
     private var acceptedPointCount: Int = 0
     private var rejectedPointCount: Int = 0
     private var latestTimestampMs: Long = 0L
+    private var bridgedGapCount: Int = 0
+    private var bridgedGapDistanceMeters: Double = 0.0
+
+    /** Set when the rider pauses or resumes manually; prevents bridging a gap that spans the command. */
+    private var manualCommandSinceLastPoint: Boolean = false
+    private var consecutiveJumpRejections: Int = 0
 
     /**
      * Current immutable statistics snapshot.
@@ -94,7 +101,9 @@ class RideCalculator(
                 avgOverallSpeedKmh = avgOverall,
                 gapCount = gapCount,
                 acceptedPointCount = acceptedPointCount,
-                rejectedPointCount = rejectedPointCount
+                rejectedPointCount = rejectedPointCount,
+                bridgedGapCount = bridgedGapCount,
+                bridgedGapDistanceMeters = bridgedGapDistanceMeters
             )
         }
 
@@ -126,8 +135,10 @@ class RideCalculator(
             lastAcceptedPoint = point
             originPoint = point
             acceptedPointCount++
+            manualCommandSinceLastPoint = false
 
             val speed = determineSpeed(point, 0.0, 0.0)
+            lastAcceptedPoint = withEffectiveSpeed(point, speed)
             lastAcceptedSpeedKmh = speed
             val pauseState = if (point.isPaused) {
                 autoPauseStateMachine.manualPause()
@@ -142,7 +153,8 @@ class RideCalculator(
                 distanceIncrementMeters = 0.0,
                 speedKmh = if (isConfirmed && !pauseState.isPaused) speed else 0.0,
                 isGap = false,
-                pauseState = pauseState
+                pauseState = pauseState,
+                measuredSpeedKmh = speed
             )
         }
 
@@ -201,6 +213,30 @@ class RideCalculator(
             }
         }
 
+        // 7. Position jump check against Doppler - skip across gaps.
+        // A fix that lands far beyond where both Doppler speeds say the bike could be is a position
+        // outlier, even when its implied speed stays under 250 km/h (easy with 3 s sampling: a 150 m
+        // jump over 3 s is "only" 180 km/h). Rejecting it keeps the anchor in place, so no distance is
+        // lost. After MAX_CONSECUTIVE_JUMP_REJECTIONS the fix is accepted anyway so a genuine position
+        // correction can never lock the engine out.
+        val effectivePoint = withEffectiveSpeed(point, calculatedSpeedKmh)
+        if (!isGap && last.speedMps != null && effectivePoint.speedMps != null) {
+            val dopplerDistance = ((last.speedMps + effectivePoint.speedMps) / 2.0) * deltaSec
+            val jumpMargin = max(
+                TrackingConstants.POSITION_JUMP_MIN_EXCESS_METERS,
+                2.0 * (last.accuracyMeters + point.accuracyMeters)
+            )
+            if (segmentDistance - dopplerDistance > jumpMargin &&
+                consecutiveJumpRejections < MAX_CONSECUTIVE_JUMP_REJECTIONS
+            ) {
+                consecutiveJumpRejections++
+                rejectedPointCount++
+                return PointFilterResult.Rejected(RejectionReason.SPIKE_SPEED)
+            }
+        }
+        consecutiveJumpRejections = 0
+
+        val wasPausedBefore = autoPauseStateMachine.pauseState.isPaused
         val pauseState = if (point.isPaused) {
             autoPauseStateMachine.manualPause()
         } else {
@@ -212,31 +248,56 @@ class RideCalculator(
         }
 
         // 8. Distance & Stationary Noise Filtering
+        // Gap rule: fix-to-fix distance is never accumulated across a gap. The only thing credited is
+        // the straight-line distance between the two good fixes, and only when the ride was recording
+        // on both sides and the implied speed is consistent with the speeds around the gap. The chord is
+        // a lower bound of the real path, so this does not invent distance; it stops 10-20 s dropouts
+        // (tunnels, flyovers, runs of poor-accuracy fixes) from silently erasing 200-400 m each.
+        // Before start confirmation a gap resets the origin instead (continuity is broken), so no bridge.
+        val bridgedGapMeters = if (isGap && isConfirmed && !pauseState.isPaused && !wasPausedBefore && !manualCommandSinceLastPoint) {
+            gapBridgeDistance(last, point, segmentDistance, deltaMs, lastAcceptedSpeedKmh, calculatedSpeedKmh)
+        } else 0.0
+
         val distanceToAdd = when {
             pauseState.isPaused -> 0.0
-            isGap -> 0.0 // Do not invent distance across gaps per AGENTS.md
+            isGap -> bridgedGapMeters
             calculatedSpeedKmh < stationarySpeedThresholdKmh -> {
                 // When stationary (speed < 1.5 km/h), zero distance added to prevent drift inflation
                 0.0
             }
             calculatedSpeedKmh < lowSpeedDistanceThresholdKmh && segmentDistance < point.accuracyMeters -> {
-                // Segment shorter than accuracy radius while speed under 3 km/h -> reject jitter
-                0.0
+                // Segment shorter than accuracy radius while speed under 3 km/h: the fix-to-fix
+                // distance is jitter. If Doppler on both fixes confirms real crawling (>= 1.5 km/h),
+                // credit the Doppler distance instead, which carries no position jitter.
+                lowSpeedDopplerDistance(last, effectivePoint, deltaSec)
             }
-            else -> segmentDistance
+            else -> dopplerConsistentDistance(last, effectivePoint, segmentDistance, deltaSec)
         }
 
         // 9. Time Accumulation
-        val movingDeltaMs = if (!pauseState.isPaused && !isGap && calculatedSpeedKmh >= stationarySpeedThresholdKmh && distanceToAdd > 0.0) {
+        val movingDeltaMs = if (isGap) {
+            if (bridgedGapMeters > 0.0) {
+                // Estimate time spent moving from the mean speed around the gap (capped at the gap length)
+                val meanEndSpeedMps = ((lastAcceptedSpeedKmh + calculatedSpeedKmh) / 2.0) / 3.6
+                if (meanEndSpeedMps > 0.0) {
+                    minOf(deltaMs, (bridgedGapMeters / meanEndSpeedMps * 1000.0).toLong())
+                } else 0L
+            } else 0L
+        } else if (!pauseState.isPaused && calculatedSpeedKmh >= stationarySpeedThresholdKmh && distanceToAdd > 0.0) {
             deltaMs
         } else {
             0L
         }
+        if (bridgedGapMeters > 0.0 && distanceToAdd > 0.0) {
+            bridgedGapCount++
+            bridgedGapDistanceMeters += bridgedGapMeters
+        }
 
         latestTimestampMs = point.timestampEpochMs
-        lastAcceptedPoint = point
+        lastAcceptedPoint = effectivePoint
         lastAcceptedSpeedKmh = calculatedSpeedKmh
         acceptedPointCount++
+        manualCommandSinceLastPoint = false
 
         val displaySpeedKmh = if (pauseState.isPaused) 0.0 else calculatedSpeedKmh
 
@@ -264,7 +325,8 @@ class RideCalculator(
                     distanceIncrementMeters = pendingDistanceMeters,
                     speedKmh = displaySpeedKmh,
                     isGap = isGap,
-                    pauseState = pauseState
+                    pauseState = pauseState,
+                    measuredSpeedKmh = calculatedSpeedKmh
                 )
             } else {
                 // Before reaching 100m: keep display at zero to eliminate mounting/driveway drift
@@ -273,7 +335,8 @@ class RideCalculator(
                     distanceIncrementMeters = 0.0,
                     speedKmh = 0.0,
                     isGap = isGap,
-                    pauseState = pauseState
+                    pauseState = pauseState,
+                    measuredSpeedKmh = calculatedSpeedKmh
                 )
             }
         } else {
@@ -289,7 +352,8 @@ class RideCalculator(
                 distanceIncrementMeters = distanceToAdd,
                 speedKmh = displaySpeedKmh,
                 isGap = isGap,
-                pauseState = pauseState
+                pauseState = pauseState,
+                measuredSpeedKmh = calculatedSpeedKmh
             )
         }
     }
@@ -297,12 +361,88 @@ class RideCalculator(
     /**
      * Explicitly pause calculation via manual rider action.
      */
-    fun manualPause(): PauseState = autoPauseStateMachine.manualPause()
+    fun manualPause(): PauseState {
+        manualCommandSinceLastPoint = true
+        return autoPauseStateMachine.manualPause()
+    }
 
     /**
      * Explicitly resume calculation via manual rider action.
      */
-    fun manualResume(timestampMs: Long? = null): PauseState = autoPauseStateMachine.manualResume(timestampMs)
+    fun manualResume(timestampMs: Long? = null): PauseState {
+        manualCommandSinceLastPoint = true
+        return autoPauseStateMachine.manualResume(timestampMs)
+    }
+
+    /**
+     * Distance credited for a normal (non-gap) segment.
+     *
+     * Fix-to-fix distance at 1 Hz accumulates position jitter: each fix carries a few metres of error,
+     * and the error component perpendicular to travel always lengthens the segment. At highway speed
+     * that is ~1 %, but at crawling speed the jitter is as large as the movement itself. When both
+     * fixes carry a Doppler speed, the trapezoid (v1 + v2) / 2 * dt measures the travelled distance
+     * without that bias (and follows the road through corners instead of cutting the chord). It is
+     * only trusted when it agrees with the fix-to-fix distance within the fixes' own accuracy; if the
+     * two disagree beyond position noise (stale or bogus Doppler), the measured positions win.
+     */
+    private fun dopplerConsistentDistance(last: GpsPoint, point: GpsPoint, segmentDistance: Double, deltaSec: Double): Double {
+        // With Doppler on only one side, assume the speed held for this one interval.
+        val v1 = last.speedMps ?: point.speedMps ?: return segmentDistance
+        val v2 = point.speedMps ?: v1
+        val dopplerDistance = ((v1 + v2) / 2.0) * deltaSec
+        val tolerance = max(
+            TrackingConstants.DOPPLER_DISTANCE_MIN_TOLERANCE_METERS,
+            (last.accuracyMeters + point.accuracyMeters) / 2.0
+        )
+        return dopplerDistance.coerceIn(max(0.0, segmentDistance - tolerance), segmentDistance + tolerance)
+    }
+
+    /**
+     * A fix without Doppler takes the speed the engine computed for it (distance / time), which is also
+     * the speed TrackingService persists, so live processing and replay of stored points agree.
+     */
+    private fun withEffectiveSpeed(point: GpsPoint, speedKmh: Double): GpsPoint =
+        if (point.speedMps != null) point else point.copy(speedMps = (speedKmh / 3.6).toFloat())
+
+    /**
+     * Doppler-integrated distance for a crawling segment, or 0.0 unless both fixes report a Doppler
+     * speed at or above the stationary threshold.
+     */
+    private fun lowSpeedDopplerDistance(last: GpsPoint, point: GpsPoint, deltaSec: Double): Double {
+        val v1 = last.speedMps ?: return 0.0
+        val v2 = point.speedMps ?: return 0.0
+        val minMps = stationarySpeedThresholdKmh / 3.6
+        if (v1 < minMps || v2 < minMps) return 0.0
+        return ((v1 + v2) / 2.0) * deltaSec
+    }
+
+    /**
+     * Straight-line distance credited across a signal gap, or 0.0 when the gap cannot be bridged safely.
+     *
+     * Requirements: the gap is at most [gapBridgeMaxMs]; the rider was moving on at least one side
+     * (>= GAP_BRIDGE_MIN_END_SPEED_KMH); the chord is longer than the combined accuracy of the two
+     * fixes (so it is real displacement, not jitter); and the implied chord speed is plausible and no
+     * faster than the speeds around the gap allow.
+     */
+    private fun gapBridgeDistance(
+        last: GpsPoint,
+        point: GpsPoint,
+        chordMeters: Double,
+        deltaMs: Long,
+        speedBeforeKmh: Double,
+        speedAfterKmh: Double
+    ): Double {
+        if (deltaMs > gapBridgeMaxMs || deltaMs <= 0L) return 0.0
+        val maxEndSpeedKmh = max(speedBeforeKmh, speedAfterKmh)
+        if (maxEndSpeedKmh < TrackingConstants.GAP_BRIDGE_MIN_END_SPEED_KMH) return 0.0
+        if (chordMeters <= (last.accuracyMeters + point.accuracyMeters).toDouble()) return 0.0
+        val chordSpeedKmh = chordMeters / (deltaMs / 1000.0) * 3.6
+        val allowedKmh = minOf(
+            maxPlausibleSpeedKmh,
+            maxEndSpeedKmh * TrackingConstants.GAP_BRIDGE_SPEED_FACTOR + TrackingConstants.GAP_BRIDGE_SPEED_SLACK_KMH
+        )
+        return if (chordSpeedKmh <= allowedKmh) chordMeters else 0.0
+    }
 
     /**
      * Determine point speed, preferring GPS Doppler speed when available,
@@ -368,11 +508,16 @@ class RideCalculator(
         acceptedPointCount = 0
         rejectedPointCount = 0
         latestTimestampMs = 0L
+        bridgedGapCount = 0
+        bridgedGapDistanceMeters = 0.0
+        manualCommandSinceLastPoint = false
+        consecutiveJumpRejections = 0
         autoPauseStateMachine.reset()
     }
 
     companion object {
         private const val EARTH_RADIUS_METERS = 6_371_000.0
+        private const val MAX_CONSECUTIVE_JUMP_REJECTIONS = 2
 
         private fun toRadians(deg: Double): Double = deg / 180.0 * PI
 

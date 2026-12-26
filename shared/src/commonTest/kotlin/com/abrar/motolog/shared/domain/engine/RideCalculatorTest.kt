@@ -83,21 +83,27 @@ class RideCalculatorTest {
     // ============================================================
 
     @Test
-    fun tunnelGap_doesNotInventDistanceAcrossSignalBlackout() {
+    fun tunnelGap_creditsOnlyStraightLineLowerBoundAcrossSignalBlackout() {
         val points = FixturePoints.tunnelGap()
         assertEquals(600, points.size)
 
         val stats = RideCalculator.processAll(points)
 
-        // Must identify the 45s gap
+        // Must still identify the 46 s gap (map/GPX segments break there)
         assertEquals(1, stats.gapCount)
-        // Must NOT add distance across the gap: expected ~15,000m (not 16,125m)
-        assertEquals(15_000.0, stats.totalDistanceMeters, 100.0)
-        // Elapsed time is 645s (including the 45s gap), moving time is ~600s
+        // The old expectation (~15,000 m) encoded a 1,150 m (7 %) loss: the fixture places the exit fix
+        // 1,150 m down a straight tunnel at a steady 25 m/s, so the true ride is 16,100 m. The engine now
+        // credits the straight-line distance between the two good fixes (a lower bound of the real path)
+        // because the implied 90 km/h matches the speeds on both sides. Fix-to-fix distance is still
+        // never accumulated inside the gap.
+        assertEquals(16_100.0, stats.totalDistanceMeters, 50.0)
+        assertEquals(1, stats.bridgedGapCount)
+        assertEquals(1_150.0, stats.bridgedGapDistanceMeters, 5.0)
         assertEquals(644_000L, stats.elapsedTimeMs)
+        // Moving time across the bridge is estimated from the speeds around it (1,150 m / 25 m/s = 46 s)
         assertTrue(
-            stats.movingTimeMs in 595_000L..605_000L,
-            "Moving time should be approx 600s, was ${stats.movingTimeMs}ms"
+            stats.movingTimeMs in 640_000L..646_000L,
+            "Moving time should be approx 644s, was ${stats.movingTimeMs}ms"
         )
     }
 
@@ -312,8 +318,11 @@ class RideCalculatorTest {
         val p3 = calculator.process(GpsPoint(time, lat, 77.0000, 8.0f, 5f))
         assertTrue(p3 is PointFilterResult.Accepted)
 
-        // Threshold reached: ALL 110 meters must now be credited!
-        assertEquals(110.0, calculator.stats.totalDistanceMeters, 2.0, "Full displacement must be credited once threshold is reached")
+        // Threshold reached: everything accumulated under the gate must now be credited.
+        // Step 1 claims 30 m in 1 s while Doppler goes 0 -> 6.94 m/s (3.5 m of travel). Segment distance
+        // is now the Doppler distance clamped to within the fixes' 5 m accuracy, so step 1 credits 25 m;
+        // steps 2 and 3 credit 37.4 m and 40 m. (Before, the raw 30 + 40 + 40 = 110 m was credited.)
+        assertEquals(102.4, calculator.stats.totalDistanceMeters, 1.0, "Accumulated distance must be credited once threshold is reached")
         assertEquals(28.8, calculator.stats.currentSpeedKmh, 0.5) // 8.0 m/s = 28.8 km/h
         assertTrue(calculator.stats.movingTimeMs > 0L, "Moving time must be credited")
 
@@ -321,7 +330,8 @@ class RideCalculatorTest {
         time += 1000L
         lat += 10.0 / 111_139.0
         calculator.process(GpsPoint(time, lat, 77.0000, 10.0f, 5f))
-        assertEquals(120.0, calculator.stats.totalDistanceMeters, 2.0)
+        // 10 m measured, Doppler (8 + 10) / 2 * 1 s = 9 m agrees within accuracy -> 9 m credited
+        assertEquals(111.4, calculator.stats.totalDistanceMeters, 1.0)
         assertEquals(36.0, calculator.stats.currentSpeedKmh, 0.5)
     }
 
