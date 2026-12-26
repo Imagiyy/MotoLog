@@ -1,7 +1,7 @@
 # Privacy Policy for MotoLog
 
 **Effective Date:** December 7, 2026  
-**Last Updated:** December 7, 2026  
+**Last Updated:** December 26, 2026  
 **Contact Email:** [zuwiabrar@gmail.com](mailto:zuwiabrar@gmail.com)
 
 ---
@@ -35,17 +35,20 @@ All personal and ride data recorded by MotoLog is stored locally in an encrypted
 
 ### 3. Network Connections & Third-Party Services
 
-MotoLog does not send your ride coordinates, statistics, or personal data to any developer servers. The **only** network activity initiated by the app is for public map display tiles and explicit user-initiated destination/route lookups:
+MotoLog does not send your ride coordinates, statistics, or personal data to any developer servers (there are none). The **only** network activity is for public map display tiles, destination/route lookups you start, and a one-time place-name lookup for each finished ride, all described below:
 
 1. **Vector Map Tiles (OpenFreeMap / OpenMapTiles)**:
    - When you view a route map on the Live Map or Ride Detail screen, MotoLog connects over secure HTTPS to OpenFreeMap CDN servers to download static vector map tiles, map fonts (glyphs), and map icons (sprites).
    - **What the map provider can see**: Like any standard web request, OpenFreeMap servers observe your device's public IP address and the specific map tile coordinates (bounding box / zoom level) requested to display the map. OpenFreeMap is an open-source, non-tracking service that does not require an account, API key, or tracking cookies.
    - **Attribution**: Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, styles and tiles by [OpenFreeMap](https://openfreemap.org) and OpenMapTiles.
-2. **Routing & Destination Geocoding (GraphHopper / OpenStreetMap)**:
-   - When you search for a destination or calculate a route in MotoLog, the app connects over secure HTTPS to the routing provider (GraphHopper or a user-configured endpoint) to search places or generate turn-by-turn route geometry.
-   - **What the routing provider receives**: Only the specific coordinates (origin and destination) or text query needed to compute the path. MotoLog **never** transmits user accounts, hardware identifiers, or past ride histories to routing services.
+2. **Routing, Destination Search & Ride Place Names (GraphHopper / OSRM / Photon)**:
+   - **Route calculation**: When you plan a route (and when MotoLog reroutes you during that navigation), the app sends your **precise current position and the destination coordinates** over HTTPS to the routing provider: GraphHopper Cloud if configured, otherwise your self-hosted endpoint, falling back to the public OSRM demo server (`router.project-osrm.org`).
+   - **Destination search**: When you search for a place, the app sends the search text (and, if nearby results are enabled, your current position to rank nearby results) to GraphHopper, your self-hosted endpoint, or the Photon geocoder (`photon.komoot.io`).
+   - **Ride place names**: When you stop (or recover) a ride, MotoLog looks up the place names of the ride's **first and last point** once (reverse geocoding with the same providers) to name the ride, e.g. "Pune → Lonavala". Only those two coordinates are sent, never the rest of the track.
+   - **What the providers receive**: Only the coordinates or text needed for that request, plus your IP address as part of any internet request. MotoLog **never** transmits user accounts, hardware identifiers, or ride histories to these services, and keeps no copy of these requests anywhere off your device. The providers process the request to return a result; their own logging is governed by their privacy policies ([GraphHopper](https://www.graphhopper.com/privacy/), [Photon / komoot](https://www.komoot.com/privacy), [OSRM project](https://project-osrm.org/)).
    - **Local Storage & Offline Autonomy**: Once calculated, the route snapshot is retained strictly on your device. Live route tracking, off-route detection, and progress matching operate offline using on-device GPS matching.
-   - **Attribution**: Routing data powered by GraphHopper and map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+   - **Optional**: Rides record without any of these requests. Navigation can be switched off in Settings.
+   - **Attribution**: Routing data powered by GraphHopper and OSRM; geocoding by Photon; map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 3. **Crash Reporting & Diagnostics**:
    - MotoLog **does not include any third-party analytics or crash tracking SDKs** (such as Firebase Crashlytics, Facebook SDK, or Google Analytics).
    - Crash diagnostics are limited strictly to **Android Vitals** provided automatically by the Android operating system to the Google Play Console if you have opted in to share diagnostic data with Google in your Android system settings. Android Vitals reports contain stack traces and device models, and never contain your GPS coordinates or route history.

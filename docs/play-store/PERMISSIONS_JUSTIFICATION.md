@@ -17,6 +17,7 @@
 | `android.permission.VIBRATE` | Normal | Provides non-blocking haptic feedback when triggering speed alerts and tactile ride status cues. | Granted at install time. |
 | `android.permission.INTERNET` | Normal | Allows MapLibre to fetch public vector map tiles, glyphs, and sprites from OpenFreeMap CDN over HTTPS, and executes user-initiated destination geocoding or route calculation requests. | Granted at install time. |
 | `android.permission.ACCESS_NETWORK_STATE` | Normal | Used by MapLibre and the app to check network availability before initiating map tile downloads, preventing unnecessary battery drain when offline. | Granted at install time. |
+| `android.permission.WAKE_LOCK` | Normal | Declared directly in MotoLog's manifest. `TrackingService` holds a **partial** wake lock (CPU only, screen may turn off) for the duration of an active ride so GPS fixes keep being processed and written while the phone sits in a pocket or tank bag. It is acquired when the rider starts a ride, re-armed hourly with a 12-hour timeout so it can never be held indefinitely, and released as soon as the ride is stopped or the service ends. AndroidX WorkManager also uses it briefly for the daily `MaintenanceCheckWorker`. | Granted at install time. |
 
 ---
 
@@ -24,7 +25,6 @@
 
 | Permission | Source Library | Justification |
 | :--- | :--- | :--- |
-| `android.permission.WAKE_LOCK` | AndroidX WorkManager & MapLibre | Allows `MaintenanceCheckWorker` to briefly evaluate periodic maintenance reminders once every 24 hours, and MapLibre to process rendering frames. |
 | `android.permission.RECEIVE_BOOT_COMPLETED` | AndroidX WorkManager | Allows WorkManager to reschedule the daily periodic maintenance check worker following a device reboot. |
 
 ---
