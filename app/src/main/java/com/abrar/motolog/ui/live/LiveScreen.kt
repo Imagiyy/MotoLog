@@ -426,9 +426,11 @@ fun LiveScreen(
         is LiveUiState.Idle, is LiveUiState.RecoveryPrompt -> {
             val emptyStats = RideStats()
             if (currentViewMode == LiveViewMode.MAP && viewModel.mapStyleProvider != null) {
+                val idleFix = rememberIdleMapFix(enabled = true)
                 RetroLiveMap(
-                    latitude = null,
-                    longitude = null,
+                    latitude = idleFix?.latitude,
+                    longitude = idleFix?.longitude,
+                    bearingDegrees = idleFix?.bearingDegrees,
                     routeCoordinates = emptyList(),
                     stats = emptyStats,
                     speedKmh = 0.0,
