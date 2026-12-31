@@ -239,6 +239,7 @@ class NavigationViewModel @Inject constructor(
             primaryInstructionText = guidance.primaryText,
             isContinueStretch = guidance.isContinueStretch,
             distanceToNextManeuverMeters = guidance.distanceToManeuverMeters,
+            upcomingSteps = guidance.upcomingSteps,
             remainingDistanceMeters = initialProgress.remainingDistanceMeters,
             remainingDurationSeconds = remainingDuration,
             etaTimestampEpochMs = clock.currentTimeMillis() + (remainingDuration * 1000L),
@@ -261,11 +262,21 @@ class NavigationViewModel @Inject constructor(
         val currentRoadName: String?,
         val primaryText: String,
         val isContinueStretch: Boolean,
-        val distanceToManeuverMeters: Double
+        val distanceToManeuverMeters: Double,
+        val upcomingSteps: List<UpcomingStep>
     )
 
     private fun buildGuidance(route: PlannedRoute, progress: RouteProgress): Guidance {
         val upcomingIdx = progress.currentInstructionIndex
+        val steps = if (upcomingIdx == null || progress.status == NavigationStatus.ARRIVED) {
+            emptyList()
+        } else {
+            (upcomingIdx until minOf(route.instructions.size, upcomingIdx + MAX_UPCOMING_STEPS)).mapNotNull { i ->
+                val instruction = route.instructions[i]
+                if (instruction.maneuverType == ManeuverType.DEPART) null
+                else UpcomingStep(instruction, routeProgressEngine.getDistanceToInstruction(i))
+            }
+        }
         val upcoming = upcomingIdx?.let { route.instructions.getOrNull(it) }
         val afterUpcoming = upcomingIdx?.let { route.instructions.getOrNull(it + 1) }
         val distToManeuver = upcomingIdx?.let { routeProgressEngine.getDistanceToInstruction(it) } ?: 0.0
@@ -296,7 +307,8 @@ class NavigationViewModel @Inject constructor(
                 currentRoadName = currentRoad,
                 primaryText = text,
                 isContinueStretch = true,
-                distanceToManeuverMeters = distToManeuver
+                distanceToManeuverMeters = distToManeuver,
+                upcomingSteps = steps
             )
         } else {
             Guidance(
@@ -309,7 +321,8 @@ class NavigationViewModel @Inject constructor(
                     ?: upcoming?.streetName?.takeIf { it.isNotBlank() }
                     ?: "Continue along the route",
                 isContinueStretch = false,
-                distanceToManeuverMeters = distToManeuver
+                distanceToManeuverMeters = distToManeuver,
+                upcomingSteps = steps
             )
         }
     }
@@ -385,6 +398,7 @@ class NavigationViewModel @Inject constructor(
             primaryInstructionText = guidance.primaryText,
             isContinueStretch = guidance.isContinueStretch,
             distanceToNextManeuverMeters = distToManeuver,
+            upcomingSteps = guidance.upcomingSteps,
             remainingDistanceMeters = remainingDist,
             remainingDurationSeconds = remainingDurationSeconds,
             etaTimestampEpochMs = etaEpochMs,
@@ -561,6 +575,7 @@ class NavigationViewModel @Inject constructor(
                     primaryInstructionText = guidance.primaryText,
                     isContinueStretch = guidance.isContinueStretch,
                     distanceToNextManeuverMeters = guidance.distanceToManeuverMeters,
+                    upcomingSteps = guidance.upcomingSteps,
                     remainingDistanceMeters = newProgress.remainingDistanceMeters,
                     remainingDurationSeconds = remainingDuration,
                     etaTimestampEpochMs = nowMs + (remainingDuration * 1000L),
@@ -743,6 +758,9 @@ class NavigationViewModel @Inject constructor(
 
         /** GPS course below this speed is too noisy to steer a reroute. */
         private const val HEADING_MIN_SPEED_KMH = 8.0
+
+        /** Steps listed in the expandable turn list. */
+        private const val MAX_UPCOMING_STEPS = 12
 
         /** A heading older than this (stopped, or GPS course lost) is not sent with a reroute. */
         private const val HEADING_MAX_AGE_MS = 20_000L

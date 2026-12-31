@@ -66,6 +66,14 @@ sealed interface NavigationUiState {
         val isRerouting: Boolean = false,
         val isGpsLost: Boolean = false,
         val rerouteErrorMessage: String? = null,
-        val isMuted: Boolean = false
+        val isMuted: Boolean = false,
+        /** Next maneuvers in order (the upcoming one first), each with its distance from the rider. */
+        val upcomingSteps: List<UpcomingStep> = emptyList()
     ) : NavigationUiState
 }
+
+/** One upcoming turn-by-turn step and how far ahead of the rider it is (meters along the route). */
+data class UpcomingStep(
+    val instruction: RouteInstruction,
+    val distanceFromRiderMeters: Double
+)
