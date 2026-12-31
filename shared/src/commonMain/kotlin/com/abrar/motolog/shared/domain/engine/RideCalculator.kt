@@ -57,6 +57,7 @@ class RideCalculator(
     /** Set when the rider pauses or resumes manually; prevents bridging a gap that spans the command. */
     private var manualCommandSinceLastPoint: Boolean = false
     private var consecutiveJumpRejections: Int = 0
+    private var firstJumpRejectionTimestampMs: Long? = null
 
     /**
      * Current immutable statistics snapshot.
@@ -197,7 +198,7 @@ class RideCalculator(
         val calculatedSpeedKmh = if (isGap) {
             determineSpeed(point, 0.0, 0.0)
         } else {
-            determineSpeed(point, segmentDistance, deltaSec)
+            determineSpeed(point, segmentDistance, deltaSec, lastAcceptedSpeedKmh)
         }
 
         // 6. Acceleration Spike Check - skip across gaps; floor denominator at 1.0s
@@ -217,7 +218,7 @@ class RideCalculator(
         // A fix that lands far beyond where both Doppler speeds say the bike could be is a position
         // outlier, even when its implied speed stays under 250 km/h (easy with 3 s sampling: a 150 m
         // jump over 3 s is "only" 180 km/h). Rejecting it keeps the anchor in place, so no distance is
-        // lost. After MAX_CONSECUTIVE_JUMP_REJECTIONS the fix is accepted anyway so a genuine position
+        // lost. After MAX_JUMP_REJECTION_WINDOW_MS the fix is accepted anyway so a genuine position
         // correction can never lock the engine out.
         val effectivePoint = withEffectiveSpeed(point, calculatedSpeedKmh)
         if (!isGap && last.speedMps != null && effectivePoint.speedMps != null) {
@@ -226,15 +227,20 @@ class RideCalculator(
                 TrackingConstants.POSITION_JUMP_MIN_EXCESS_METERS,
                 2.0 * (last.accuracyMeters + point.accuracyMeters)
             )
-            if (segmentDistance - dopplerDistance > jumpMargin &&
-                consecutiveJumpRejections < MAX_CONSECUTIVE_JUMP_REJECTIONS
-            ) {
+            // The lock-out is time based, not count based: at 5 Hz a one-second multipath outlier is
+            // five fixes long, and a count of 2 let the third one through (crediting the whole jump).
+            val firstRejection = firstJumpRejectionTimestampMs
+            val withinLockout = firstRejection == null ||
+                point.timestampEpochMs - firstRejection < MAX_JUMP_REJECTION_WINDOW_MS
+            if (segmentDistance - dopplerDistance > jumpMargin && withinLockout) {
+                if (firstRejection == null) firstJumpRejectionTimestampMs = point.timestampEpochMs
                 consecutiveJumpRejections++
                 rejectedPointCount++
                 return PointFilterResult.Rejected(RejectionReason.SPIKE_SPEED)
             }
         }
         consecutiveJumpRejections = 0
+        firstJumpRejectionTimestampMs = null
 
         val wasPausedBefore = autoPauseStateMachine.pauseState.isPaused
         val pauseState = if (point.isPaused) {
@@ -448,11 +454,23 @@ class RideCalculator(
      * Determine point speed, preferring GPS Doppler speed when available,
      * falling back to distance / time, and zeroing stationary noise (< 1.5 km/h).
      */
-    private fun determineSpeed(point: GpsPoint, segmentDistance: Double, deltaSec: Double): Double {
+    private fun determineSpeed(
+        point: GpsPoint,
+        segmentDistance: Double,
+        deltaSec: Double,
+        previousSpeedKmh: Double? = null
+    ): Double {
         val rawSpeedKmh = if (point.speedMps != null && point.speedMps >= 0f) {
             point.speedMps * 3.6
         } else if (deltaSec > 0.0) {
-            (segmentDistance / deltaSec) * 3.6
+            val derived = (segmentDistance / deltaSec) * 3.6
+            if (previousSpeedKmh != null && deltaSec < 1.0) {
+                // Sub-second fixes without Doppler: distance / 0.2 s turns 1.5 m of jitter into
+                // +/-27 km/h. Low-pass over ~1 s so one fix cannot fake a speed (or a distance).
+                previousSpeedKmh + (derived - previousSpeedKmh) * deltaSec
+            } else {
+                derived
+            }
         } else {
             0.0
         }
@@ -512,12 +530,18 @@ class RideCalculator(
         bridgedGapDistanceMeters = 0.0
         manualCommandSinceLastPoint = false
         consecutiveJumpRejections = 0
+        firstJumpRejectionTimestampMs = null
         autoPauseStateMachine.reset()
     }
 
     companion object {
         private const val EARTH_RADIUS_METERS = 6_371_000.0
-        private const val MAX_CONSECUTIVE_JUMP_REJECTIONS = 2
+        /**
+         * Position-jump outliers are rejected for at most this long (from the first rejected fix), then
+         * the fix is accepted so a genuine position correction can never lock the engine out. At 1 Hz
+         * this is the previous "2 rejections in a row"; at higher rates it covers the same time span.
+         */
+        private const val MAX_JUMP_REJECTION_WINDOW_MS = 2_000L
 
         private fun toRadians(deg: Double): Double = deg / 180.0 * PI
 

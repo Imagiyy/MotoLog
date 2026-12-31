@@ -67,12 +67,16 @@ object TrackingConstants {
     // Location Update Intervals
     // ============================================================
 
-    /** Desired interval between location updates (milliseconds). */
-    const val LOCATION_UPDATE_INTERVAL_MS: Long = 1_000L
+    /** Desired interval between location updates (milliseconds).
+     *  500 ms asks for 2 Hz. Most phone GNSS chips compute 1 fix per second, so on those this changes
+     *  nothing; chips and fused providers that can produce faster fixes now deliver them, which
+     *  shortens the map's lag behind the bike and the chord-cutting on curves. */
+    const val LOCATION_UPDATE_INTERVAL_MS: Long = 500L
 
     /** Fastest acceptable interval between location updates (milliseconds).
-     *  The system will not deliver updates faster than this. */
-    const val LOCATION_FASTEST_INTERVAL_MS: Long = 1_000L
+     *  The system will not deliver updates faster than this. 200 ms (5 Hz) lets a phone whose
+     *  GNSS runs faster deliver every fix; RideCalculator's Doppler-clamped distance handles any rate. */
+    const val LOCATION_FASTEST_INTERVAL_MS: Long = 200L
 
     /** Desired interval when vehicle is stationary or moving very slowly (< 3 km/h). */
     const val ADAPTIVE_STATIONARY_INTERVAL_MS: Long = 3_000L

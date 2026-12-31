@@ -94,8 +94,8 @@ class TrackingConstantsTest {
         assertEquals(3.0, TrackingConstants.AUTO_PAUSE_SPEED_THRESHOLD_KMH, 0.001)
         assertEquals(8, TrackingConstants.AUTO_PAUSE_DELAY_SECONDS)
         assertEquals(5.0, TrackingConstants.AUTO_RESUME_SPEED_THRESHOLD_KMH, 0.001)
-        assertEquals(1000L, TrackingConstants.LOCATION_UPDATE_INTERVAL_MS)
-        assertEquals(1000L, TrackingConstants.LOCATION_FASTEST_INTERVAL_MS)
+        assertEquals(500L, TrackingConstants.LOCATION_UPDATE_INTERVAL_MS)
+        assertEquals(200L, TrackingConstants.LOCATION_FASTEST_INTERVAL_MS)
     }
 
     @Test

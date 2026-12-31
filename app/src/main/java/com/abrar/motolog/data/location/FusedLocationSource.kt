@@ -14,6 +14,7 @@ import com.abrar.motolog.shared.domain.location.LocationSource
 import com.abrar.motolog.shared.domain.model.LocationPoint
 import com.abrar.motolog.shared.domain.model.TrackingMode
 import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.Granularity
 import com.google.android.gms.location.LocationAvailability
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -222,6 +223,7 @@ class FusedLocationSource internal constructor(
     private fun buildLocationRequest(intervalMs: Long, fastestMs: Long): LocationRequest {
         return LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
             .setMinUpdateIntervalMillis(fastestMs)
+            .setGranularity(Granularity.GRANULARITY_FINE)
             .setMinUpdateDistanceMeters(0f)
             .setMaxUpdateDelayMillis(0L)
             .setWaitForAccurateLocation(false)
