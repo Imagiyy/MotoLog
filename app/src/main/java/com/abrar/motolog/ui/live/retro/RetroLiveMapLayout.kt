@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
+import com.abrar.motolog.ui.navigation.CameraFollowMode
 import com.abrar.motolog.ui.navigation.NavigationUiState
 import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
 import com.abrar.motolog.ui.theme.ThemeColors
@@ -130,7 +132,12 @@ internal fun RetroLiveMapLayout(
 
     BoxWithConstraints(modifier = modifier) {
         val isLandscape = maxWidth > maxHeight
-        val panelWidth = landscapePanelWidth(maxWidth)
+        val panelPrefs = rememberLandscapePanelPrefs()
+        val totalWidth = maxWidth
+        val panelWidth = panelPrefs.panelWidth(
+            totalWidth = totalWidth,
+            default = if (navState != null) landscapeNavPanelWidth(maxWidth) else landscapePanelWidth(maxWidth)
+        )
         val isShortScreen = maxHeight < COMPACT_HEIGHT_THRESHOLD
         val cameraPadding = with(density) {
             PaddingValues(
@@ -139,8 +146,7 @@ internal fun RetroLiveMapLayout(
             )
         }
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (isLandscape) {
+        val sidePanel: @Composable () -> Unit = {
                 LandscapeSidePanel(
                     stats = stats,
                     speedKmh = speedKmh,
@@ -166,12 +172,16 @@ internal fun RetroLiveMapLayout(
                     isIdle = isIdle,
                     onStartClick = onStartClick,
                     statusBanner = statusBanner,
+                    side = panelPrefs.side,
                     modifier = Modifier
                         .width(panelWidth)
                         .fillMaxHeight()
                         .testTag(LiveMapTestTags.SIDE_PANEL)
                 )
-            }
+        }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isLandscape && panelPrefs.side == PanelSide.LEFT) sidePanel()
 
             Box(
                 modifier = Modifier
@@ -182,8 +192,9 @@ internal fun RetroLiveMapLayout(
                 map(cameraPadding)
 
                 // OSM attribution (licence requirement): bottom-start of the visible map area,
-                // stacked above the MapLibre logo, never under a HUD card.
-                MapAttributionBadge(
+                // stacked above the MapLibre logo, never under a HUD card. In portrait navigation it
+                // sits top-left under the turn banner instead, away from the road ahead.
+                if (navState == null) MapAttributionBadge(
                     attribution = attribution,
                     mapUnavailable = mapUnavailable,
                     themeColors = themeColors,
@@ -201,6 +212,11 @@ internal fun RetroLiveMapLayout(
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        // Keep map buttons clear of the edge capsule on the panel's side.
+                        .padding(
+                            start = if (isLandscape && panelPrefs.side == PanelSide.LEFT) EDGE_CAPSULE_WIDTH else 0.dp,
+                            end = if (isLandscape && panelPrefs.side == PanelSide.RIGHT) EDGE_CAPSULE_WIDTH else 0.dp
+                        )
                 ) {
                     Column(
                         modifier = Modifier
@@ -209,23 +225,37 @@ internal fun RetroLiveMapLayout(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        MapTopControls(
-                            // The Route pill duplicates the active route summary while navigating.
-                            showRouteButton = navState == null,
-                            isFollowingRider = isFollowingRider,
-                            onSwitchToCockpit = onSwitchToCockpit,
-                            onNavigateToDestination = onNavigateToDestination,
-                            onRecenterClick = onRecenterClick,
-                            themeColors = themeColors
-                        )
+                        // While navigating, the top of the map holds only the turn banner (Google Maps
+                        // style); cockpit and voice move to round side buttons, recenter to a pill.
+                        if (navState == null) {
+                            MapTopControls(
+                                showRouteButton = true,
+                                isFollowingRider = isFollowingRider,
+                                onSwitchToCockpit = onSwitchToCockpit,
+                                onNavigateToDestination = onNavigateToDestination,
+                                onRecenterClick = onRecenterClick,
+                                themeColors = themeColors,
+                                // Landscape: the stats toggle rides with the map pills instead of
+                                // taking a whole row of the side panel.
+                                statsToggle = if (isLandscape) {
+                                    {
+                                        StatsTogglePill(
+                                            isHidden = isHudMinimized,
+                                            onToggle = { isHudMinimized = !isHudMinimized },
+                                            themeColors = themeColors
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
                         if (!isLandscape && navState != null) {
-                            NavigationTurnGuidanceCard(
+                            NavManeuverBanner(
                                 navState = navState,
                                 isMetric = isMetric,
-                                themeColors = themeColors,
                                 onManualReroute = onManualReroute,
                                 onDismissRerouteError = onDismissRerouteError,
-                                onToggleMute = onToggleMute,
                                 compact = isShortScreen,
                                 modifier = Modifier.testTag(LiveMapTestTags.TURN_CARD)
                             )
@@ -241,7 +271,96 @@ internal fun RetroLiveMapLayout(
                         }
                     }
 
-                    if (!isLandscape) {
+                    val showRecenter = navState != null && !isFollowingRider
+                    if (!isLandscape && navState != null) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            NavMapSideButtons(
+                                navState = navState,
+                                themeColors = themeColors,
+                                onToggleMute = onToggleMute,
+                                onSwitchToCockpit = onSwitchToCockpit,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(end = 12.dp)
+                            )
+                            MapAttributionBadge(
+                                attribution = attribution,
+                                mapUnavailable = mapUnavailable,
+                                themeColors = themeColors,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 12.dp, end = GLOVE_TARGET + 24.dp)
+                                    .testTag(LiveMapTestTags.ATTRIBUTION)
+                            )
+                            PortraitNavBottom(
+                                stats = stats,
+                                speedKmh = speedKmh,
+                                isMetric = isMetric,
+                                pauseState = pauseState,
+                                isGpsLost = isGpsLost,
+                                isSpeedAlert = isSpeedAlert,
+                                navState = navState,
+                                isExpanded = !isHudMinimized,
+                                onToggleExpanded = { isHudMinimized = !isHudMinimized },
+                                showRecenter = showRecenter,
+                                onRecenterClick = onRecenterClick,
+                                onPauseClick = onPauseClick,
+                                onResumeClick = onResumeClick,
+                                onStopConfirmed = onStopConfirmed,
+                                onEndNavigation = onEndNavigation,
+                                onToggleCameraMode = onToggleCameraMode,
+                                bikeName = bikeName,
+                                onSelectBikeClick = onSelectBikeClick,
+                                themeColors = themeColors,
+                                isIdle = isIdle,
+                                onStartClick = onStartClick,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .onSizeChanged { bottomOverlayPx = it.height }
+                                    .testTag(LiveMapTestTags.BOTTOM_HUD)
+                            )
+                        }
+                    } else if (isLandscape && navState != null) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            NavMapSideButtons(
+                                navState = navState,
+                                themeColors = themeColors,
+                                onToggleMute = onToggleMute,
+                                onSwitchToCockpit = onSwitchToCockpit,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(end = 12.dp)
+                            )
+                            // Credit top-left, clear of Re-centre (bottom-right) and the side buttons.
+                            MapAttributionBadge(
+                                attribution = attribution,
+                                mapUnavailable = mapUnavailable,
+                                themeColors = themeColors,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 12.dp, end = GLOVE_TARGET + 24.dp)
+                                    .testTag(LiveMapTestTags.ATTRIBUTION)
+                            )
+                            if (showRecenter) {
+                                NavRecenterPill(
+                                    onClick = onRecenterClick,
+                                    themeColors = themeColors,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                        .padding(12.dp)
+                                )
+                            }
+                        }
+                    } else if (!isLandscape) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -278,6 +397,24 @@ internal fun RetroLiveMapLayout(
                     }
                 }
             }
+
+            if (isLandscape && panelPrefs.side == PanelSide.RIGHT) sidePanel()
+        }
+
+        // Resize handle on the panel's map-facing edge (drawn over both, so no extra strip).
+        if (isLandscape) {
+            val edgeX = if (panelPrefs.side == PanelSide.LEFT) {
+                panelWidth - EDGE_PANEL_OVERLAP
+            } else {
+                totalWidth - panelWidth - EDGE_TOUCH_WIDTH + EDGE_PANEL_OVERLAP
+            }
+            LandscapePanelEdgeHandle(
+                prefs = panelPrefs,
+                currentPanelWidth = panelWidth,
+                totalWidth = totalWidth,
+                themeColors = themeColors,
+                modifier = Modifier.offset(x = edgeX)
+            )
         }
 
         if (navState != null && navState.isArrived) {
@@ -290,6 +427,103 @@ internal fun RetroLiveMapLayout(
                     .align(Alignment.Center)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(24.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Portrait bottom while navigating: speed bubble (and Re-centre after panning) floating on the map,
+ * then the one-line ETA bar. Expanding the bar reveals ride stats with Pause / Hold-stop.
+ */
+@Composable
+private fun PortraitNavBottom(
+    stats: RideStats,
+    speedKmh: Double,
+    isMetric: Boolean,
+    pauseState: PauseState,
+    isGpsLost: Boolean,
+    isSpeedAlert: Boolean,
+    navState: NavigationUiState.Navigating,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    showRecenter: Boolean,
+    onRecenterClick: () -> Unit,
+    onPauseClick: () -> Unit,
+    onResumeClick: () -> Unit,
+    onStopConfirmed: () -> Unit,
+    onEndNavigation: () -> Unit,
+    onToggleCameraMode: () -> Unit,
+    bikeName: String?,
+    onSelectBikeClick: (() -> Unit)?,
+    themeColors: ThemeColors,
+    isIdle: Boolean,
+    onStartClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState(), reverseScrolling = true)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            NavSpeedBubble(
+                speedKmh = speedKmh,
+                isMetric = isMetric,
+                isSpeedAlert = isSpeedAlert,
+                themeColors = themeColors
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            if (showRecenter) {
+                NavRecenterPill(onClick = onRecenterClick, themeColors = themeColors)
+            }
+        }
+        NavEtaBar(
+            navState = navState,
+            isMetric = isMetric,
+            themeColors = themeColors,
+            isExpanded = isExpanded,
+            onToggleExpanded = onToggleExpanded,
+            onEndNavigation = onEndNavigation,
+            onToggleCameraMode = onToggleCameraMode
+        ) {
+            RetroMiniCockpitCluster(
+                stats = stats,
+                speedKmh = speedKmh,
+                isMetric = isMetric,
+                pauseState = pauseState,
+                isGpsLost = isGpsLost,
+                isSpeedAlert = isSpeedAlert,
+                onPauseClick = onPauseClick,
+                onResumeClick = onResumeClick,
+                onStopConfirmed = onStopConfirmed,
+                bikeName = bikeName,
+                onSelectBikeClick = onSelectBikeClick,
+                themeColors = themeColors,
+                isIdle = isIdle,
+                onStartClick = onStartClick
+            )
+        }
+        if (isIdle && !isExpanded) {
+            // Not recording yet: keep Start reachable without expanding the bar.
+            RetroCompactMinimizedHudPill(
+                speedKmh = speedKmh,
+                isMetric = isMetric,
+                pauseState = pauseState,
+                isGpsLost = isGpsLost,
+                isSpeedAlert = isSpeedAlert,
+                onPauseClick = onPauseClick,
+                onResumeClick = onResumeClick,
+                onStopConfirmed = onStopConfirmed,
+                themeColors = themeColors,
+                isIdle = true,
+                onStartClick = onStartClick
             )
         }
     }
@@ -433,14 +667,15 @@ private fun LandscapeSidePanel(
     isIdle: Boolean,
     onStartClick: () -> Unit,
     statusBanner: LiveStatusBanner?,
+    side: PanelSide = PanelSide.LEFT,
     modifier: Modifier = Modifier
 ) {
+    // Only the screen edge the panel touches needs the cutout/nav-bar inset.
+    val outerEdge = if (side == PanelSide.LEFT) WindowInsetsSides.Start else WindowInsetsSides.End
     Column(
         modifier = modifier
             .background(themeColors.background)
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
-            )
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(outerEdge + WindowInsetsSides.Vertical))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -452,48 +687,55 @@ private fun LandscapeSidePanel(
                 themeColors = themeColors
             )
         }
+        // fill = false: the cards and the speed pill stack with no gap; the column only grows
+        // (and scrolls) when the content is taller than the screen.
         Column(
             modifier = Modifier
-                .weight(1f)
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (navState != null) {
-                NavigationTurnGuidanceCard(
+                NavManeuverBanner(
                     navState = navState,
                     isMetric = isMetric,
-                    themeColors = themeColors,
                     onManualReroute = onManualReroute,
                     onDismissRerouteError = onDismissRerouteError,
-                    onToggleMute = onToggleMute,
                     compact = true,
                     modifier = Modifier.testTag(LiveMapTestTags.TURN_CARD)
                 )
-                NavigationBottomBar(
+                NavEtaBar(
                     navState = navState,
                     isMetric = isMetric,
                     themeColors = themeColors,
+                    isExpanded = !isDetailsHidden,
+                    onToggleExpanded = onToggleDetails,
                     onEndNavigation = onEndNavigation,
-                    onToggleCameraMode = onToggleCameraMode,
-                    onRecenterCamera = onNavRecenterClick,
-                    compact = true
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                StatsTogglePill(
-                    isHidden = isDetailsHidden,
-                    onToggle = onToggleDetails,
-                    themeColors = themeColors
-                )
+                    onToggleCameraMode = onToggleCameraMode
+                ) {
+                    RetroMiniCockpitCluster(
+                        stats = stats,
+                        speedKmh = speedKmh,
+                        isMetric = isMetric,
+                        pauseState = pauseState,
+                        isGpsLost = isGpsLost,
+                        isSpeedAlert = isSpeedAlert,
+                        onPauseClick = onPauseClick,
+                        onResumeClick = onResumeClick,
+                        onStopConfirmed = onStopConfirmed,
+                        bikeName = bikeName,
+                        onSelectBikeClick = onSelectBikeClick,
+                        themeColors = themeColors,
+                        isIdle = isIdle,
+                        onStartClick = onStartClick,
+                        showSpeedAndControls = false
+                    )
+                }
             }
 
             AnimatedVisibility(
-                visible = !isDetailsHidden,
+                visible = navState == null && !isDetailsHidden,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
@@ -544,6 +786,7 @@ private fun MapTopControls(
     onNavigateToDestination: () -> Unit,
     onRecenterClick: () -> Unit,
     themeColors: ThemeColors,
+    statsToggle: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -572,23 +815,27 @@ private fun MapTopControls(
                     themeColors = themeColors
                 )
             }
+            statsToggle?.invoke()
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Surface(
-            modifier = Modifier
-                .size(GLOVE_TARGET)
-                .clip(CircleShape)
-                .clickable { onRecenterClick() },
-            color = if (isFollowingRider) themeColors.accentContainer else themeColors.surface,
-            shadowElevation = 2.dp
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.GpsFixed,
-                    contentDescription = "Recenter on rider",
-                    tint = if (isFollowingRider) themeColors.onAccentContainer else themeColors.mutedText,
-                    modifier = Modifier.size(24.dp)
-                )
+        // The map follows the rider by default; Recenter only appears after the rider pans away.
+        if (!isFollowingRider) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                modifier = Modifier
+                    .size(GLOVE_TARGET)
+                    .clip(CircleShape)
+                    .clickable { onRecenterClick() },
+                color = themeColors.accentContainer,
+                shadowElevation = 2.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.GpsFixed,
+                        contentDescription = "Recenter on rider",
+                        tint = themeColors.onAccentContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
     }
@@ -655,16 +902,23 @@ private fun StatsTogglePill(
 internal fun landscapePanelWidth(totalWidth: Dp): Dp =
     (totalWidth * 0.46f).coerceIn(LANDSCAPE_PANEL_MIN_WIDTH, LANDSCAPE_PANEL_MAX_WIDTH)
 
+/** Navigating, the panel only holds the banner, ETA bar and speed controls: give the map more room. */
+internal fun landscapeNavPanelWidth(totalWidth: Dp): Dp =
+    (totalWidth * 0.38f).coerceIn(LANDSCAPE_PANEL_MIN_WIDTH, 360.dp)
+
 internal val GLOVE_TARGET = 56.dp
 internal val LANDSCAPE_PANEL_MIN_WIDTH = 296.dp
 internal val LANDSCAPE_PANEL_MAX_WIDTH = 420.dp
 private val COMPACT_HEIGHT_THRESHOLD = 640.dp
 
-/** Space reserved for the MapLibre logo drawn by the map's default ornaments. */
-private val ATTRIBUTION_ABOVE_LOGO_OFFSET = 40.dp
+/** Gap between the credit chip and the bottom edge of the map. */
+private val ATTRIBUTION_ABOVE_LOGO_OFFSET = 8.dp
 
 internal object LiveMapTestTags {
     const val SIDE_PANEL = "live_map_side_panel"
+    const val PANEL_HANDLE = "live_map_panel_handle"
+    const val PANEL_LOCK = "live_map_panel_lock"
+    const val PANEL_SWAP = "live_map_panel_swap"
     const val MAP_PANE = "live_map_pane"
     const val TURN_CARD = "live_map_turn_card"
     const val BOTTOM_HUD = "live_map_bottom_hud"

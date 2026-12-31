@@ -20,6 +20,7 @@ import com.abrar.motolog.shared.domain.model.RouteInstruction
 import com.abrar.motolog.shared.domain.model.RouteProgress
 import com.abrar.motolog.ui.navigation.CameraFollowMode
 import com.abrar.motolog.ui.navigation.NavigationUiState
+import com.abrar.motolog.ui.navigation.UpcomingStep
 import com.abrar.motolog.ui.theme.MotoLogTheme
 import com.abrar.motolog.ui.theme.motoColors
 
@@ -66,7 +67,13 @@ internal fun previewNavigatingState(
     remainingDistanceMeters = 40_900.0,
     remainingDurationSeconds = 41 * 60L,
     etaTimestampEpochMs = 0L,
-    cameraFollowMode = cameraFollowMode
+    cameraFollowMode = cameraFollowMode,
+    upcomingSteps = listOf(
+        UpcomingStep(RouteInstruction(ManeuverType.TURN_RIGHT, "Kothur Village Road", instructionText = "Turn right onto Kothur Village Road"), 18_500.0),
+        UpcomingStep(RouteInstruction(ManeuverType.TURN_LEFT, "MG Road", instructionText = "Turn left onto MG Road"), 19_300.0),
+        UpcomingStep(RouteInstruction(ManeuverType.ROUNDABOUT, instructionText = "At the roundabout, take the 2nd exit"), 25_100.0),
+        UpcomingStep(RouteInstruction(ManeuverType.ARRIVE, instructionText = "Arrive at destination"), 40_900.0)
+    )
 )
 
 internal val previewRideStats = RideStats(

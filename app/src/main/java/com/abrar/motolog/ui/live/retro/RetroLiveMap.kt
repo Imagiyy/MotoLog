@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +61,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +80,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,6 +109,13 @@ import com.abrar.motolog.ui.theme.motoColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.maplibre.compose.camera.CameraAnimation
+import org.maplibre.compose.camera.CubicBezier
+import org.maplibre.compose.expressions.dsl.image
+import org.maplibre.compose.expressions.value.IconPitchAlignment
+import org.maplibre.compose.expressions.value.IconRotationAlignment
+import org.maplibre.compose.expressions.value.LineCap
+import org.maplibre.compose.expressions.value.LineJoin
+import org.maplibre.compose.layers.SymbolLayer
 import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.expressions.dsl.const
 import org.maplibre.compose.layers.CircleLayer
@@ -210,25 +233,79 @@ fun RetroLiveMap(
     }
 
     val cameraFollowMode = navState?.cameraFollowMode ?: CameraFollowMode.FOLLOW_HEAD_UP
+    val isNavigating = navState != null
+
+    // Continuous marker position between GPS fixes (see RiderPoseAnimator).
+    val riderPose = rememberRiderPose(latitude, longitude, bearingDegrees, speedKmh)
+    val arrowPainter = rememberVectorPainter(NavigationArrowIcon)
 
     val styleUrl = mapStyleProvider.getStyleUrl(isDarkTheme = isDarkMap)
     val mapState = rememberMapState(
         baseStyle = BaseStyle.Uri(styleUrl),
         initialCameraPosition = initialCameraPosition
     ) {
+        // Ride trail (published, simplified polyline) plus a live tail that follows the marker every
+        // frame, so the line no longer lags several seconds behind the bike.
+        val lineGeoJson = remember(routeCoordinates) {
+            if (routeCoordinates.size >= 2) lineStringJson(routeCoordinates) else EMPTY_GEOJSON
+        }
+        val lineSource = rememberGeoJsonSource(GeoJsonData.JsonString(lineGeoJson))
+        LineLayer(
+            id = "live-route-trail",
+            source = lineSource,
+            color = const(themeColors.accent),
+            width = const(if (isNavigating) 3.5.dp else 4.5.dp),
+            cap = const(LineCap.Round),
+            join = const(LineJoin.Round)
+        )
+        LiveTrailTail(
+            routeCoordinates = routeCoordinates,
+            latitude = latitude,
+            longitude = longitude,
+            animator = riderPose,
+            color = themeColors.accent,
+            width = if (isNavigating) 3.5.dp else 4.5.dp
+        )
+
+        // Planned route, Google Maps style: dark casing under a bright line, and only the part still
+        // ahead of the rider (the ridden part disappears behind the marker).
         val plannedRoute = navState?.route
-        val plannedRouteCoords = remember(plannedRoute?.id) {
-            plannedRoute?.geometry?.map { Pair(it.latitude, it.longitude) } ?: emptyList()
+        val segmentIndex = navState?.progress?.nearestPointIndex ?: 0
+        val remainingGeoJson = remember(plannedRoute?.id, segmentIndex, latitude, longitude) {
+            val geometry = plannedRoute?.geometry.orEmpty()
+            if (geometry.size < 2) {
+                EMPTY_GEOJSON
+            } else {
+                val idx = segmentIndex.coerceIn(0, geometry.size - 2)
+                val a = geometry[idx]
+                val b = geometry[idx + 1]
+                val start = if (latitude != null && longitude != null) {
+                    projectOntoSegment(latitude, longitude, a.latitude, a.longitude, b.latitude, b.longitude)
+                } else {
+                    a.latitude to a.longitude
+                }
+                val coords = ArrayList<Pair<Double, Double>>(geometry.size - idx)
+                coords.add(start)
+                for (i in idx + 1 until geometry.size) coords.add(geometry[i].latitude to geometry[i].longitude)
+                if (coords.size >= 2) lineStringJson(coords) else EMPTY_GEOJSON
+            }
         }
-        val plannedRouteGeoJson = remember(plannedRouteCoords) {
-            if (plannedRouteCoords.size >= 2) lineStringJson(plannedRouteCoords) else EMPTY_GEOJSON
-        }
-        val plannedRouteSource = rememberGeoJsonSource(GeoJsonData.JsonString(plannedRouteGeoJson))
+        val plannedRouteSource = rememberGeoJsonSource(GeoJsonData.JsonString(remainingGeoJson))
+        LineLayer(
+            id = "planned-route-casing",
+            source = plannedRouteSource,
+            color = const(NavRouteCasingColor),
+            width = const(11.dp),
+            cap = const(LineCap.Round),
+            join = const(LineJoin.Round)
+        )
         LineLayer(
             id = "planned-route-line",
             source = plannedRouteSource,
-            color = const(themeColors.arcLow),
-            width = const(6.dp)
+            color = const(NavRouteColor),
+            width = const(7.dp),
+            cap = const(LineCap.Round),
+            join = const(LineJoin.Round)
         )
 
         val destLat = navState?.destinationLatitude
@@ -244,73 +321,71 @@ fun RetroLiveMap(
         CircleLayer(
             id = "destination-pin-halo",
             source = destSource,
-            color = const(themeColors.gpsGood.copy(alpha = 0.30f)),
+            color = const(NavDestinationColor.copy(alpha = 0.30f)),
             radius = const(18.dp)
         )
         CircleLayer(
             id = "destination-pin-core",
             source = destSource,
-            color = const(themeColors.gpsGood),
+            color = const(NavDestinationColor),
             radius = const(8.dp),
-            strokeColor = const(themeColors.onSurface),
+            strokeColor = const(Color.White),
             strokeWidth = const(2.5.dp)
         )
 
-        val lineGeoJson = remember(routeCoordinates) {
-            if (routeCoordinates.size >= 2) lineStringJson(routeCoordinates) else EMPTY_GEOJSON
-        }
-        val lineSource = rememberGeoJsonSource(GeoJsonData.JsonString(lineGeoJson))
-        LineLayer(
-            id = "live-route-trail",
-            source = lineSource,
-            color = const(themeColors.accent),
-            width = const(4.5.dp)
-        )
-
-        val puckGeoJson = remember(latitude, longitude) {
-            if (latitude != null && longitude != null) pointJson(latitude, longitude) else EMPTY_GEOJSON
-        }
-        val puckSource = rememberGeoJsonSource(GeoJsonData.JsonString(puckGeoJson))
-
-        CircleLayer(
-            id = "rider-puck-halo",
-            source = puckSource,
-            color = const(themeColors.accent.copy(alpha = 0.28f)),
-            radius = const(14.dp)
-        )
-        CircleLayer(
-            id = "rider-puck-core",
-            source = puckSource,
-            color = const(themeColors.accent),
-            radius = const(7.dp),
-            strokeColor = const(themeColors.onAccent),
-            strokeWidth = const(2.dp)
+        RiderMarker(
+            animator = riderPose,
+            arrowPainter = arrowPainter,
+            accent = if (isNavigating) NavRouteColor else themeColors.accent
         )
     }
 
-    LaunchedEffect(latitude, longitude, followRider, cameraFollowMode, bearingDegrees) {
-        if (followRider && latitude != null && longitude != null && cameraFollowMode != CameraFollowMode.FREE) {
-            try {
-                val currentZoom = if (mapState.cameraPosition.zoom > 1.0) mapState.cameraPosition.zoom else 16.5
-                val targetBearing = if (cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP && bearingDegrees != null && speedKmh >= 3.0) {
-                    bearingDegrees
-                } else {
-                    0.0
-                }
-                val targetTilt = if (cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP && speedKmh >= 3.0) 35.0 else 0.0
-
-                mapState.animateCameraPosition(
-                    CameraPosition(
-                        bearing = targetBearing,
-                        target = Position(longitude, latitude),
-                        tilt = targetTilt,
-                        zoom = currentZoom
-                    ),
-                    CameraAnimation.Ease(duration = 500.milliseconds)
-                )
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
+    // Camera follow: on every fix, glide linearly to the fix over the same duration as the marker,
+    // so the two move together at the display frame rate instead of easing in and out once a second.
+    val heldBearing = riderPose.target?.bearingDegrees
+    val isHeadUp = cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP
+    var smoothedSpeedKmh by remember { mutableDoubleStateOf(speedKmh) }
+    // Bumped by the Re-centre button; the follow effect answers it with one eased fly-back.
+    var recenterRequest by remember { mutableIntStateOf(0) }
+    var handledRecenter by remember { mutableIntStateOf(0) }
+    LaunchedEffect(riderPose.fixSequence, followRider, cameraFollowMode, isNavigating, recenterRequest) {
+        smoothedSpeedKmh += (speedKmh - smoothedSpeedKmh) * 0.2
+        val target = riderPose.target ?: return@LaunchedEffect
+        if (!followRider || cameraFollowMode == CameraFollowMode.FREE) return@LaunchedEffect
+        val isRecenter = recenterRequest != handledRecenter
+        handledRecenter = recenterRequest
+        try {
+            val current = mapState.cameraPosition
+            val zoom = when {
+                isNavigating -> RiderPoseAnimator.navigationZoomForSpeed(smoothedSpeedKmh)
+                isRecenter || current.zoom < 10.0 -> 16.5
+                else -> current.zoom
             }
+            val bearing = if (isHeadUp) target.bearingDegrees ?: current.bearing else 0.0
+            val tilt = when {
+                !isHeadUp -> 0.0
+                isNavigating -> NAV_TILT_DEGREES
+                target.bearingDegrees != null -> RIDE_TILT_DEGREES
+                else -> 0.0
+            }
+            val duration = riderPose.glideDurationMs.coerceAtLeast(RiderPoseAnimator.MIN_GLIDE_MS)
+            // Fly back to the marker where it is now (eased), or glide with it to the latest fix (linear).
+            val pose = if (isRecenter) riderPose.pose ?: target else target
+            mapState.animateCameraPosition(
+                CameraPosition(
+                    bearing = bearing,
+                    target = Position(pose.longitude, pose.latitude),
+                    tilt = tilt,
+                    zoom = zoom
+                ),
+                if (isRecenter) {
+                    CameraAnimation.Ease(duration = RECENTER_ANIMATION_MS.milliseconds)
+                } else {
+                    CameraAnimation.Ease(duration = duration.milliseconds, easing = CubicBezier.Linear)
+                }
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
         }
     }
 
@@ -319,12 +394,6 @@ fun RetroLiveMap(
             when (event) {
                 is MapEvent.StyleLoadFailed, is MapEvent.SourceDataFailed -> mapUnavailable = true
                 is MapEvent.StyleLoaded -> mapUnavailable = false
-                is MapEvent.CameraMoveStarted -> {
-                    if (event.animated != true) {
-                        followRider = false
-                        onUserMapInteraction()
-                    }
-                }
                 else -> {}
             }
         }
@@ -355,33 +424,16 @@ fun RetroLiveMap(
         attribution = mapStyleProvider.getAttribution(),
         mapUnavailable = mapUnavailable,
         navState = navState,
-        isFollowingRider = followRider,
+        // No position yet means nothing to re-centre on, so the button stays hidden.
+        isFollowingRider = (followRider && cameraFollowMode != CameraFollowMode.FREE) || riderPose.target == null,
         onRecenterClick = {
             followRider = true
+            recenterRequest++
             onRecenterCamera()
-            if (latitude != null && longitude != null) {
-                coroutineScope.launch {
-                    try {
-                        val isHeadUp = cameraFollowMode == CameraFollowMode.FOLLOW_HEAD_UP
-                        val targetBearing = if (isHeadUp && bearingDegrees != null && speedKmh >= 3.0) bearingDegrees else 0.0
-                        val targetTilt = if (isHeadUp && speedKmh >= 3.0) 35.0 else 0.0
-                        mapState.animateCameraPosition(
-                            CameraPosition(
-                                bearing = targetBearing,
-                                target = Position(longitude, latitude),
-                                tilt = targetTilt,
-                                zoom = 16.5
-                            ),
-                            CameraAnimation.Ease(duration = 500.milliseconds)
-                        )
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                    }
-                }
-            }
         },
         onNavRecenterClick = {
             followRider = true
+            recenterRequest++
             onRecenterCamera()
         },
         onPauseClick = onPauseClick,
@@ -405,11 +457,144 @@ fun RetroLiveMap(
     ) { cameraPadding ->
         // cameraPadding keeps the rider puck centred in the part of the map that is not
         // covered by HUD cards, and moves MapLibre's logo/attribution ornaments with it.
-        MaplibreMap(
-            state = mapState,
-            cameraPadding = cameraPadding,
-            uiOptions = uiOptions,
-            modifier = Modifier.fillMaxSize()
+        // While navigating head-up, push the marker into the lower part of the visible map (as Google
+        // Maps does) so the road ahead gets most of the screen.
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val layoutDirection = LocalLayoutDirection.current
+            val visibleHeight = maxHeight - cameraPadding.calculateTopPadding() - cameraPadding.calculateBottomPadding()
+            val lookAhead = if (isNavigating && isHeadUp && followRider) {
+                (visibleHeight * NAV_LOOK_AHEAD_FRACTION).coerceAtLeast(0.dp)
+            } else {
+                0.dp
+            }
+            val padding = PaddingValues(
+                start = cameraPadding.calculateStartPadding(layoutDirection),
+                end = cameraPadding.calculateEndPadding(layoutDirection),
+                top = cameraPadding.calculateTopPadding() + lookAhead,
+                bottom = cameraPadding.calculateBottomPadding()
+            )
+            MaplibreMap(
+                state = mapState,
+                cameraPadding = padding,
+                uiOptions = uiOptions,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .detectMapPan {
+                        // Only a real drag or pinch by the rider stops following; the map's own
+                        // camera moves never do (they used to, so Re-centre flickered and gave up).
+                        if (followRider) {
+                            followRider = false
+                            onUserMapInteraction()
+                        }
+                    }
+            ) {
+                // No default ornaments: the library's logo and expanding credit bar floated over the
+                // road and duplicated our own credit chip (MapAttributionBadge), which carries the
+                // OpenStreetMap licence notice instead.
+            }
+        }
+    }
+}
+
+/**
+ * Calls [onPan] once per gesture when a finger moves beyond touch slop or a second finger lands
+ * (pinch / rotate / tilt). Observes the Initial pass without consuming, so the map still gets every
+ * event and a plain tap does not count.
+ */
+private fun Modifier.detectMapPan(onPan: () -> Unit): Modifier = pointerInput(Unit) {
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var reported = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.isEmpty()) break
+            if (!reported) {
+                val moved = pressed.any { (it.position - down.position).getDistance() > slop }
+                if (pressed.size >= 2 || moved) {
+                    reported = true
+                    onPan()
+                }
+            }
+        }
+    }
+}
+
+/** Live tail of the ride trail: last published point, fixes since then, and the gliding marker. */
+@Composable
+private fun LiveTrailTail(
+    routeCoordinates: List<Pair<Double, Double>>,
+    latitude: Double?,
+    longitude: Double?,
+    animator: RiderPoseAnimator,
+    color: Color,
+    width: Dp
+) {
+    val tail = remember(routeCoordinates) { mutableStateListOf<Pair<Double, Double>>() }
+    LaunchedEffect(routeCoordinates, latitude, longitude) {
+        if (latitude == null || longitude == null) return@LaunchedEffect
+        val p = latitude to longitude
+        if (tail.lastOrNull() != p && routeCoordinates.lastOrNull() != p) tail.add(p)
+    }
+    val pose = animator.pose
+    val geoJson = run {
+        val anchor = routeCoordinates.lastOrNull()
+        val points = ArrayList<Pair<Double, Double>>(tail.size + 2)
+        if (anchor != null) points.add(anchor)
+        // The newest fix is where the marker is gliding to; draw up to the marker, not past it.
+        val settled = if (pose != null && tail.isNotEmpty()) tail.subList(0, tail.size - 1) else tail
+        points.addAll(settled)
+        if (pose != null) points.add(pose.latitude to pose.longitude)
+        if (points.size >= 2) lineStringJson(points) else EMPTY_GEOJSON
+    }
+    val source = rememberGeoJsonSource(GeoJsonData.JsonString(geoJson))
+    LineLayer(
+        id = "live-route-trail-tail",
+        source = source,
+        color = const(color),
+        width = const(width),
+        cap = const(LineCap.Round),
+        join = const(LineJoin.Round)
+    )
+}
+
+/** Rider marker: a heading arrow lying flat on the map once a direction is known, a dot before that. */
+@Composable
+private fun RiderMarker(
+    animator: RiderPoseAnimator,
+    arrowPainter: Painter,
+    accent: Color
+) {
+    val pose = animator.pose
+    val geoJson = if (pose != null) pointJson(pose.latitude, pose.longitude) else EMPTY_GEOJSON
+    val source = rememberGeoJsonSource(GeoJsonData.JsonString(geoJson))
+    val bearing = pose?.bearingDegrees
+    CircleLayer(
+        id = "rider-puck-halo",
+        source = source,
+        color = const(accent.copy(alpha = 0.20f)),
+        radius = const(if (bearing != null) 22.dp else 14.dp)
+    )
+    if (bearing == null) {
+        CircleLayer(
+            id = "rider-puck-core",
+            source = source,
+            color = const(accent),
+            radius = const(8.dp),
+            strokeColor = const(Color.White),
+            strokeWidth = const(2.5.dp)
+        )
+    } else {
+        SymbolLayer(
+            id = "rider-puck-arrow",
+            source = source,
+            iconImage = image(arrowPainter, DpSize(34.dp, 34.dp)),
+            iconRotate = const(bearing.toFloat()),
+            iconRotationAlignment = const(IconRotationAlignment.Map),
+            iconPitchAlignment = const(IconPitchAlignment.Map),
+            iconAllowOverlap = const(true),
+            iconIgnorePlacement = const(true)
         )
     }
 }
@@ -811,18 +996,44 @@ internal fun MapAttributionBadge(
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
+    // Shown in full at first (licence requirement), then folded into a small (i) chip that
+    // re-opens it, so the credit never sits over the road while riding.
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(expanded, mapUnavailable) {
+        if (expanded && !mapUnavailable) {
+            kotlinx.coroutines.delay(ATTRIBUTION_VISIBLE_MS)
+            expanded = false
+        }
+    }
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
-        color = themeColors.surface
+            .clip(RoundedCornerShape(if (expanded || mapUnavailable) 8.dp else 14.dp))
+            .clickable {
+                if (expanded || mapUnavailable) {
+                    runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") }
+                } else {
+                    expanded = true
+                }
+            },
+        color = themeColors.surface.copy(alpha = 0.85f)
     ) {
-        Text(
-            text = if (mapUnavailable) "Map offline • $attribution" else attribution,
-            style = MaterialTheme.typography.bodySmall,
-            color = themeColors.mutedText,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
+        if (expanded || mapUnavailable) {
+            Text(
+                text = if (mapUnavailable) "Map offline • $attribution" else attribution,
+                style = MaterialTheme.typography.bodySmall,
+                color = themeColors.mutedText,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        } else {
+            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "Map data credits: $attribution",
+                    tint = themeColors.mutedText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
     }
 }
 

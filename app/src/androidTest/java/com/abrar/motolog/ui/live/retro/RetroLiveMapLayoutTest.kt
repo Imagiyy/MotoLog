@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
@@ -73,7 +74,7 @@ class RetroLiveMapLayoutTest {
         composeRule.onNodeWithText("© OpenMapTiles © OpenStreetMap contributors").assertIsDisplayed()
         // Route pill duplicates the nav summary and must be hidden while navigating.
         composeRule.onNodeWithText("Route").assertDoesNotExist()
-        composeRule.onNodeWithText("End route").assertExists()
+        composeRule.onNodeWithContentDescription("End route").assertExists()
     }
 
     @Test
@@ -84,6 +85,20 @@ class RetroLiveMapLayoutTest {
         assertTrue(controls.bottom <= 320.dp + 0.5.dp)
         assertFalse(bounds(LiveMapTestTags.SIDE_PANEL).overlaps(bounds(LiveMapTestTags.MAP_PANE)))
         composeRule.onNodeWithText("Hold stop").assertIsDisplayed()
+    }
+
+    @Test
+    fun portraitNavigation_isMinimalByDefault() {
+        setContent(411.dp, 891.dp, previewNavigatingState())
+
+        // Collapsed: banner + ETA bar only; stats and Remaining/ETA cards are gone.
+        val turnCard = bounds(LiveMapTestTags.TURN_CARD)
+        val bottomHud = bounds(LiveMapTestTags.BOTTOM_HUD)
+        val covered = (turnCard.bottom - turnCard.top) + (bottomHud.bottom - bottomHud.top)
+        assertTrue("nav HUD covers too much of the map: $covered", covered < 891.dp * 0.45f)
+        composeRule.onNodeWithText("Hold stop").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("End route").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Show ride details").assertIsDisplayed()
     }
 
     @Test
