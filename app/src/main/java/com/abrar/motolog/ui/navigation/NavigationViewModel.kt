@@ -65,6 +65,10 @@ class NavigationViewModel @Inject constructor(
     private var rerouteJob: Job? = null
     private var lastRerouteFailureTimestampMs: Long = 0L
 
+    /** Last GPS course taken while moving fast enough for it to be trustworthy, and when. */
+    private var lastReliableHeadingDegrees: Double? = null
+    private var lastReliableHeadingAtMs: Long = 0L
+
     /** Exponentially smoothed riding speed (km/h) used to temper the route time model for ETA. */
     private var smoothedSpeedKmh: Double? = null
 
@@ -116,13 +120,19 @@ class NavigationViewModel @Inject constructor(
 
                             if (lat != null && lon != null && !isGpsLost) {
                                 val now = clock.currentTimeMillis()
+                                val bearing = sessionState.bearingDegrees?.toDouble()
+                                if (bearing != null && bearing.isFinite() && speedKmh >= HEADING_MIN_SPEED_KMH) {
+                                    lastReliableHeadingDegrees = bearing
+                                    lastReliableHeadingAtMs = now
+                                }
                                 val fix = LocationPoint(
                                     latitude = lat,
                                     longitude = lon,
                                     speedMps = (speedKmh / 3.6).toFloat(),
                                     accuracyMeters = accuracy,
                                     timestamp = now,
-                                    elapsedTimestampMs = now
+                                    elapsedTimestampMs = now,
+                                    bearingDegrees = bearing?.toFloat()
                                 )
                                 processLocationUpdate(fix, current, sessionState.stats.currentSpeedKmh)
                             } else if (isGpsLost && !current.isGpsLost) {
@@ -456,7 +466,8 @@ class NavigationViewModel @Inject constructor(
                 destination = destination,
                 travelProfile = RouteProfile.MOTORCYCLE,
                 alternatives = false,
-                requestTimestamp = nowMs
+                requestTimestamp = nowMs,
+                originHeadingDegrees = rerouteHeadingDegrees(nowMs)
             )
 
             val result = routingRepository.calculateRoute(request)
@@ -480,6 +491,17 @@ class NavigationViewModel @Inject constructor(
                 }
             )
         }
+    }
+
+    /**
+     * Heading to send with a reroute: the rider's recent course while moving. Without it the router
+     * snaps the start to either side of the road and often answers "make a U-turn" back to the old
+     * route, even when the road ahead also reaches the destination. Stale headings (stopped for a
+     * while, maybe turned around) are not sent.
+     */
+    private fun rerouteHeadingDegrees(nowMs: Long): Double? {
+        val heading = lastReliableHeadingDegrees ?: return null
+        return if (nowMs - lastReliableHeadingAtMs <= HEADING_MAX_AGE_MS) heading else null
     }
 
     private suspend fun applyRerouteSuccess(
@@ -714,5 +736,11 @@ class NavigationViewModel @Inject constructor(
 
         /** EMA factor per GPS fix (~1 Hz) for the ETA speed estimate (time constant ~10 s). */
         private const val SPEED_SMOOTHING_ALPHA = 0.1
+
+        /** GPS course below this speed is too noisy to steer a reroute. */
+        private const val HEADING_MIN_SPEED_KMH = 8.0
+
+        /** A heading older than this (stopped, or GPS course lost) is not sent with a reroute. */
+        private const val HEADING_MAX_AGE_MS = 20_000L
     }
 }

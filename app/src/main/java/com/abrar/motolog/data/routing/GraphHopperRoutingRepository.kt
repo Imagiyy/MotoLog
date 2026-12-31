@@ -29,6 +29,8 @@ import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
 import com.abrar.motolog.shared.domain.diagnostics.NavigationDiagnostics
 import com.abrar.motolog.shared.domain.engine.RideCalculator
+import com.abrar.motolog.shared.domain.engine.RouteHeading
+import kotlin.math.roundToInt
 import com.abrar.motolog.shared.domain.model.RoutingMode
 
 @Singleton
@@ -57,6 +59,29 @@ class GraphHopperRoutingRepository @Inject constructor(
     }
 
     override suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
+        val heading = request.originHeadingDegrees?.takeIf { it.isFinite() }
+        val first = calculateRouteOnce(request)
+        if (heading == null) return first
+        val error = first.exceptionOrNull()
+        val retryWithoutHeading = error is RoutingError.NoRouteFound ||
+            (error is RoutingError.ProviderError && error.statusCode in 400..499)
+        val result = if (retryWithoutHeading) {
+            // A heading can make the start point unroutable (or an older server rejects the parameter):
+            // a route that may include a U-turn is still better than none.
+            calculateRouteOnce(request.copy(originHeadingDegrees = null))
+        } else {
+            first
+        }
+        return result.map { routes -> orderByHeading(routes, heading) }
+    }
+
+    /** Moves the first candidate that continues in the travel direction to the front. */
+    private fun orderByHeading(routes: List<PlannedRoute>, headingDegrees: Double): List<PlannedRoute> {
+        val best = RouteHeading.pickRouteForHeading(routes, headingDegrees) ?: return routes
+        return listOf(best) + routes.filter { it !== best }
+    }
+
+    private suspend fun calculateRouteOnce(request: RouteRequest): Result<List<PlannedRoute>> {
         diagnostics.recordRouteRequest()
         var currentMode: RoutingMode? = null
         var isLocalDefaultUrl = false
@@ -110,7 +135,16 @@ class GraphHopperRoutingRepository @Inject constructor(
             val avoidHighways = settingsRepository.routingAvoidHighways.first() || request.avoidances.contains(RouteAvoidance.HIGHWAYS)
             val avoidUnpaved = settingsRepository.routingAvoidUnpaved.first() || request.avoidances.contains(RouteAvoidance.UNPAVED)
 
-            if (request.avoidances.isNotEmpty() || avoidTolls || avoidFerries || avoidHighways || avoidUnpaved) {
+            val heading = request.originHeadingDegrees?.takeIf { it.isFinite() }
+            if (heading != null) {
+                // Favour leaving the start point in the direction of travel. heading_penalty is the time
+                // (seconds) a route pays for starting the other way, so a short U-turn is only chosen
+                // when continuing forward is much longer. Headings need the flexible (non-CH) mode.
+                queryParams.add("heading=${heading.roundToInt() % 360}")
+                queryParams.add("heading_penalty=$HEADING_PENALTY_SECONDS")
+            }
+
+            if (heading != null || request.avoidances.isNotEmpty() || avoidTolls || avoidFerries || avoidHighways || avoidUnpaved) {
                 queryParams.add("ch.disable=true")
             }
 
@@ -233,6 +267,7 @@ class GraphHopperRoutingRepository @Inject constructor(
         val rerouteRequest = lastRequest.copy(
             origin = currentOrigin,
             alternatives = false,
+            originHeadingDegrees = currentOrigin.bearingDegrees?.toDouble(),
             requestTimestamp = System.currentTimeMillis()
         )
 
@@ -325,7 +360,17 @@ class GraphHopperRoutingRepository @Inject constructor(
         return try {
             val origin = request.origin
             val destination = request.destination
-            val url = "https://router.project-osrm.org/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?overview=full&geometries=polyline&steps=true"
+            val heading = request.originHeadingDegrees?.takeIf { it.isFinite() }
+            // OSRM: bearings=<deg>,<range>; restricts which way the start may be snapped and left, and
+            // alternatives give a forward-continuing candidate when the best route turns around.
+            val headingParams = if (heading != null) {
+                "&bearings=${heading.roundToInt() % 360},$OSRM_BEARING_RANGE_DEGREES;&alternatives=true"
+            } else if (request.alternatives) {
+                "&alternatives=true"
+            } else {
+                ""
+            }
+            val url = "https://router.project-osrm.org/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?overview=full&geometries=polyline&steps=true$headingParams"
             val response = withTrackedRequest { httpTransport.get(url) }
 
             if (response.statusCode !in 200..299) {
@@ -541,6 +586,12 @@ class GraphHopperRoutingRepository @Inject constructor(
         RideCalculator.haversineDistanceMeters(point.latitude, point.longitude, loc[1], loc[0])
 
     private companion object {
+        /** Seconds of travel time a route pays for leaving the start against the rider's heading. */
+        const val HEADING_PENALTY_SECONDS = 300
+
+        /** OSRM bearing tolerance (+/- degrees) around the rider's heading at the start point. */
+        const val OSRM_BEARING_RANGE_DEGREES = 60
+
         /** OSRM maneuver locations are polyline vertices; 1e-5 polyline precision is ~1.1 m. */
         const val STEP_LOCATION_EXACT_METERS = 3.0
         const val STEP_LOCATION_MATCH_METERS = 10.0
