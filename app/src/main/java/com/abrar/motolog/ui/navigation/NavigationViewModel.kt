@@ -678,8 +678,11 @@ class NavigationViewModel @Inject constructor(
      * Re-center camera onto current rider position with auto-follow engaged.
      */
     fun recenterCamera() {
-        setCameraFollowMode(CameraFollowMode.FOLLOW_HEAD_UP)
+        setCameraFollowMode(modeBeforeFreePan)
     }
+
+    /** Orientation the rider had before panning, restored by Re-centre (north-up stays north-up). */
+    private var modeBeforeFreePan: CameraFollowMode = CameraFollowMode.FOLLOW_HEAD_UP
 
     /**
      * Called when the rider gestures or drags the map manually.
@@ -687,6 +690,7 @@ class NavigationViewModel @Inject constructor(
     fun onUserMapInteraction() {
         _uiState.update { state ->
             if (state is NavigationUiState.Navigating && state.cameraFollowMode != CameraFollowMode.FREE) {
+                modeBeforeFreePan = state.cameraFollowMode
                 state.copy(cameraFollowMode = CameraFollowMode.FREE)
             } else state
         }

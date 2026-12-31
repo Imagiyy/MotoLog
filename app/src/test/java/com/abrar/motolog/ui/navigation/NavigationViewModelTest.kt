@@ -285,7 +285,13 @@ class NavigationViewModelTest {
         viewModel.onUserMapInteraction()
         assertEquals(CameraFollowMode.FREE, (viewModel.uiState.value as NavigationUiState.Navigating).cameraFollowMode)
 
-        // Recenter -> resets back to FOLLOW_HEAD_UP
+        // Recenter -> back to the orientation the rider had before panning (North-Up here)
+        viewModel.recenterCamera()
+        assertEquals(CameraFollowMode.FOLLOW_NORTH_UP, (viewModel.uiState.value as NavigationUiState.Navigating).cameraFollowMode)
+
+        // Head-up rider pans and recenters -> head-up again
+        viewModel.toggleCameraFollowMode()
+        viewModel.onUserMapInteraction()
         viewModel.recenterCamera()
         assertEquals(CameraFollowMode.FOLLOW_HEAD_UP, (viewModel.uiState.value as NavigationUiState.Navigating).cameraFollowMode)
     }
