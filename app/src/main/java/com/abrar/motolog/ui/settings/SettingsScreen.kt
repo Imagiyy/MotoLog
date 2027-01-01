@@ -125,6 +125,7 @@ private enum class SettingsCategory(val title: String) {
     UNITS("Units"),
     TRACKING("Tracking and alerts"),
     NAVIGATION("Navigation"),
+    OFFLINE_MAPS("Offline maps"),
     DATA("Backup and export"),
     ABOUT("About")
 }
@@ -295,6 +296,12 @@ fun SettingsScreen(
                             "Off"
                         },
                         onClick = { activeCategory = SettingsCategory.NAVIGATION }
+                    )
+                    SettingsCategoryCard(
+                        icon = Icons.Default.Map,
+                        title = SettingsCategory.OFFLINE_MAPS.title,
+                        summary = "Download maps for places with weak signal",
+                        onClick = { activeCategory = SettingsCategory.OFFLINE_MAPS }
                     )
                     SettingsCategoryCard(
                         icon = Icons.Default.Save,
@@ -1100,6 +1107,11 @@ fun SettingsScreen(
                 }
             }
 
+                }
+
+                SettingsCategory.OFFLINE_MAPS -> {
+                    SettingsSectionHeader(title = "Offline maps")
+                    OfflineMapsSection(snackbarHostState = snackbarHostState)
                 }
 
                 SettingsCategory.DATA -> {
