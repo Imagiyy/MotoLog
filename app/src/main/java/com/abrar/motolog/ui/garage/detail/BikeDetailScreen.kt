@@ -98,6 +98,8 @@ import java.util.Locale
 @Composable
 fun BikeDetailScreen(
     onNavigateBack: () -> Unit,
+    onOpenDocument: (Long) -> Unit = {},
+    onAddDocument: (Long) -> Unit = {},
     viewModel: BikeDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -202,6 +204,11 @@ fun BikeDetailScreen(
                                 onClick = { viewModel.selectTab(1) },
                                 text = { Text("Maintenance (${uiState.maintenanceEvaluations.size})") }
                             )
+                            Tab(
+                                selected = uiState.selectedTab == 2,
+                                onClick = { viewModel.selectTab(2) },
+                                text = { Text("Documents") }
+                            )
                         }
 
                         when (uiState.selectedTab) {
@@ -221,6 +228,11 @@ fun BikeDetailScreen(
                                 onMarkDone = { viewModel.requestMarkDone(it.item.toEntity()) },
                                 onEdit = { viewModel.openEditMaintenanceDialog(it.item.toEntity()) },
                                 onDelete = { viewModel.requestDeleteMaintenanceItem(it.item.toEntity()) }
+                            )
+                            2 -> com.abrar.motolog.ui.documents.BikeDocumentsContent(
+                                bikeId = bike.id,
+                                onOpenDocument = onOpenDocument,
+                                onAddDocument = { onAddDocument(bike.id) }
                             )
                         }
                     }

@@ -81,6 +81,7 @@ import java.util.Locale
 @Composable
 fun GarageScreen(
     onNavigateToBikeDetail: (Long) -> Unit,
+    onNavigateToDocuments: () -> Unit = {},
     onNavigateBack: (() -> Unit)? = null,
     viewModel: GarageViewModel = hiltViewModel()
 ) {
@@ -131,10 +132,17 @@ fun GarageScreen(
                     }
                 }
                 uiState.bikes.isEmpty() && uiState.archivedBikes.isEmpty() -> {
-                    EmptyGarageView(
-                        onAddBike = { viewModel.openAddBikeDialog() },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // The licence needs no bike, so documents are reachable before any bike exists.
+                        com.abrar.motolog.ui.documents.DocumentsEntryCard(
+                            onClick = onNavigateToDocuments,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                        EmptyGarageView(
+                            onAddBike = { viewModel.openAddBikeDialog() },
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                        )
+                    }
                 }
                 else -> {
                     LazyColumn(
@@ -158,6 +166,9 @@ fun GarageScreen(
                             item(key = "no_active_bikes") {
                                 EmptyGarageView(onAddBike = { viewModel.openAddBikeDialog() })
                             }
+                        }
+                        item(key = "documents_entry") {
+                            com.abrar.motolog.ui.documents.DocumentsEntryCard(onClick = onNavigateToDocuments)
                         }
                         if (uiState.archivedBikes.isNotEmpty()) {
                             item(key = "archived_header") {

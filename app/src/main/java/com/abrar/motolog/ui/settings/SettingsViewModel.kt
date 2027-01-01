@@ -169,6 +169,9 @@ class SettingsViewModel @Inject constructor(
     val speedAlertEnabled: StateFlow<Boolean> = settingsRepository.speedAlertEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
+    val documentRemindersEnabled: StateFlow<Boolean> = settingsRepository.documentRemindersEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
+
     val speedAlertThresholdKmh: StateFlow<Double> = settingsRepository.speedAlertThresholdKmh
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), TrackingConstants.SPEED_ALERT_DEFAULT_THRESHOLD_KMH)
 
@@ -274,6 +277,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setSpeedAlertEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setSpeedAlertEnabled(enabled) }
+    }
+
+    fun setDocumentRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setDocumentRemindersEnabled(enabled) }
     }
 
     fun setSpeedAlertThresholdUser(userValue: Double, isMetric: Boolean) {

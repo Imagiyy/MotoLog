@@ -140,6 +140,7 @@ fun SettingsScreen(
     val currencySymbol by viewModel.currencySymbol.collectAsStateWithLifecycle()
     val trackingMode by viewModel.trackingMode.collectAsStateWithLifecycle()
     val speedAlertEnabled by viewModel.speedAlertEnabled.collectAsStateWithLifecycle()
+    val documentRemindersEnabled by viewModel.documentRemindersEnabled.collectAsStateWithLifecycle()
     val speedAlertThresholdKmh by viewModel.speedAlertThresholdKmh.collectAsStateWithLifecycle()
     val speedAlertStyle by viewModel.speedAlertStyle.collectAsStateWithLifecycle()
     val autoPauseEnabled by viewModel.autoPauseEnabled.collectAsStateWithLifecycle()
@@ -871,6 +872,12 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            SettingsSectionHeader(title = "Reminders")
+            DocumentRemindersCard(
+                enabled = documentRemindersEnabled,
+                onEnabledChange = viewModel::setDocumentRemindersEnabled
+            )
 
                 }
 

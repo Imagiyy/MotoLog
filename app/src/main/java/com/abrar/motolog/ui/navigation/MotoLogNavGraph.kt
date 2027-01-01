@@ -78,9 +78,20 @@ data class RideDetailRoute(val rideId: Long)
 @Serializable
 data object DestinationRoute
 
+@Serializable
+data object DocumentsRoute
+
+@Serializable
+data class DocumentDetailRoute(val documentId: Long)
+
+/** Add (documentId 0, optionally for [bikeId]) or edit a document. */
+@Serializable
+data class DocumentEditRoute(val documentId: Long = 0L, val bikeId: Long = -1L)
+
 sealed interface NavIntentEvent {
     data class NavigateToBike(val bikeId: Long) : NavIntentEvent
     data object RequestStopRide : NavIntentEvent
+    data class NavigateToDocument(val documentId: Long) : NavIntentEvent
 }
 
 /**
@@ -114,6 +125,12 @@ fun MotoLogNavGraph(
         when (val event = navEvent) {
             is NavIntentEvent.NavigateToBike -> {
                 navController.navigate(BikeDetailRoute(event.bikeId)) {
+                    launchSingleTop = true
+                }
+                onNavEventConsumed()
+            }
+            is NavIntentEvent.NavigateToDocument -> {
+                navController.navigate(DocumentDetailRoute(event.documentId)) {
                     launchSingleTop = true
                 }
                 onNavEventConsumed()
@@ -272,6 +289,9 @@ fun MotoLogNavGraph(
                 GarageScreen(
                     onNavigateToBikeDetail = { bikeId ->
                         navController.navigate(BikeDetailRoute(bikeId))
+                    },
+                    onNavigateToDocuments = {
+                        navController.navigate(DocumentsRoute)
                     }
                 )
             }
@@ -318,6 +338,12 @@ fun MotoLogNavGraph(
                 BikeDetailScreen(
                     onNavigateBack = {
                         navController.popBackStack()
+                    },
+                    onOpenDocument = { documentId ->
+                        navController.navigate(DocumentDetailRoute(documentId))
+                    },
+                    onAddDocument = { bikeId ->
+                        navController.navigate(DocumentEditRoute(bikeId = bikeId))
                     }
                 )
             }
@@ -353,7 +379,39 @@ fun MotoLogNavGraph(
                     }
                 )
             }
-            composable<DestinationRoute>(
+            composable<DocumentsRoute>(
+                enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(250)) },
+                exitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(250)) },
+                popEnterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(250)) },
+                popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(250)) }
+            ) {
+                com.abrar.motolog.ui.documents.DocumentsScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenDocument = { id -> navController.navigate(DocumentDetailRoute(id)) },
+                    onAddDocument = { navController.navigate(DocumentEditRoute()) }
+                )
+            }
+            composable<DocumentDetailRoute>(
+                enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(250)) },
+                exitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(250)) },
+                popEnterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(250)) },
+                popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(250)) }
+            ) {
+                com.abrar.motolog.ui.documents.DocumentDetailScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    onEdit = { id -> navController.navigate(DocumentEditRoute(documentId = id)) }
+                )
+            }
+            composable<DocumentEditRoute>(
+                enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Up, tween(250)) },
+                popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Down, tween(250)) }
+            ) {
+                com.abrar.motolog.ui.documents.DocumentEditScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() }
+                )
+            }
+                        composable<DestinationRoute>(
                 enterTransition = {
                     slideIntoContainer(
                         towards = AnimatedContentTransitionScope.SlideDirection.Start,

@@ -166,6 +166,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         val bikeId = intent.getLongExtra("EXTRA_NAV_BIKE_ID", -1L)
+        val documentId = intent.getLongExtra(com.abrar.motolog.service.DocumentReminderManager.EXTRA_NAV_DOCUMENT_ID, -1L)
         val requestStop = intent.getBooleanExtra("EXTRA_REQUEST_STOP", false)
         if (intent.getBooleanExtra(com.abrar.motolog.service.RideNotificationManager.EXTRA_START_RIDE, false)) {
             // Auto start prompt: the rider tapped "Start ride".
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
         }
         when {
             bikeId > 0L -> navEventChannel.trySend(NavIntentEvent.NavigateToBike(bikeId))
+            documentId > 0L -> navEventChannel.trySend(NavIntentEvent.NavigateToDocument(documentId))
             requestStop -> navEventChannel.trySend(NavIntentEvent.RequestStopRide)
         }
     }
