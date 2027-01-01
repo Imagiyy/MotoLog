@@ -1298,6 +1298,8 @@ private fun TftLandscapeBottomBar(
                 )
             }
 
+            LeanReadout(themeColors = themeColors)
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1461,6 +1463,8 @@ private fun TftPortraitBottomInfo(
                     maxLines = 1
                 )
             }
+
+            LeanReadout(themeColors = themeColors)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

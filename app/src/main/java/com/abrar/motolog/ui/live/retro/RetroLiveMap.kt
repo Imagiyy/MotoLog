@@ -1105,6 +1105,7 @@ internal fun RetroCompactMinimizedHudPill(
                             maxLines = 1
                         )
                     }
+                    if (!isIdle) LeanReadout(themeColors = themeColors)
                 }
             }
 

@@ -384,4 +384,29 @@ class DatabaseMigrationTest {
             executedSql.any { it.contains("CREATE INDEX IF NOT EXISTS `index_navigation_sessions_startedAtTimestamp`") }
         )
     }
+
+    /** Runs [migration] against a recording fake database and returns the SQL it executed. */
+    private fun sqlOf(migration: androidx.room.migration.Migration): List<String> {
+        val executedSql = mutableListOf<String>()
+        val mockDb = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) executedSql.add(args[0] as String)
+            null
+        } as SupportSQLiteDatabase
+        migration.migrate(mockDb)
+        return executedSql
+    }
+
+    @Test
+    fun migration_10_to_11_addsLeanAngleColumns() {
+        val sql = sqlOf(MotoLogDatabase.MIGRATION_10_11)
+        assertEquals(10, MotoLogDatabase.MIGRATION_10_11.startVersion)
+        assertEquals(11, MotoLogDatabase.MIGRATION_10_11.endVersion)
+        assertFalse(sql.any { it.contains("DROP TABLE", ignoreCase = true) })
+        assertTrue(sql.contains("ALTER TABLE `ride_points` ADD COLUMN `leanDeg` REAL"))
+        assertTrue(sql.contains("ALTER TABLE `rides` ADD COLUMN `maxLeanLeftDeg` REAL NOT NULL DEFAULT 0"))
+        assertTrue(sql.contains("ALTER TABLE `rides` ADD COLUMN `maxLeanRightDeg` REAL NOT NULL DEFAULT 0"))
+    }
 }

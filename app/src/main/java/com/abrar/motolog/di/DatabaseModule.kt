@@ -42,7 +42,8 @@ object DatabaseModule {
                 MotoLogDatabase.MIGRATION_6_7,
                 MotoLogDatabase.MIGRATION_7_8,
                 MotoLogDatabase.MIGRATION_8_9,
-                MotoLogDatabase.MIGRATION_9_10
+                MotoLogDatabase.MIGRATION_9_10,
+                MotoLogDatabase.MIGRATION_10_11
             )
             .build()
     }

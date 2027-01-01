@@ -87,5 +87,9 @@ data class RideEntity(
     val isImported: Boolean = false,
 
     /** Whether an imported ride contributes to the assigned bike's cumulative odometer */
-    val countsTowardOdometer: Boolean = false
+    val countsTowardOdometer: Boolean = false,
+
+    /** Deepest lean held for a second, each way, in degrees (0 when not measured). */
+    val maxLeanLeftDeg: Float = 0f,
+    val maxLeanRightDeg: Float = 0f
 )

@@ -29,6 +29,11 @@ import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.TrackingConstants
 import com.abrar.motolog.shared.domain.engine.AutoPauseStateMachine
 import com.abrar.motolog.shared.domain.engine.AutoStopPolicy
+import com.abrar.motolog.shared.domain.engine.LeanAngleEstimator
+import com.abrar.motolog.shared.domain.engine.MaxLeanTracker
+import com.abrar.motolog.shared.domain.engine.GpsLeanEstimator
+import com.abrar.motolog.data.sensor.LeanMonitor
+import com.abrar.motolog.data.sensor.LeanSensorSource
 import com.abrar.motolog.shared.domain.engine.ElevationCalculator
 import com.abrar.motolog.shared.domain.engine.PointFilterResult
 import com.abrar.motolog.shared.domain.engine.RideCalculator
@@ -99,6 +104,8 @@ class TrackingService : Service() {
     @Inject lateinit var clock: Clock
     @Inject lateinit var maintenanceNotificationManager: MaintenanceNotificationManager
     @Inject lateinit var barometerSource: BarometerSource
+    @Inject lateinit var leanSensorSource: LeanSensorSource
+    @Inject lateinit var leanMonitor: LeanMonitor
     @Inject lateinit var voiceAnnouncer: HelmetVoiceAnnouncer
     @Inject lateinit var serviceStatus: TrackingServiceStatus
     @Inject lateinit var guidanceBridge: RideGuidanceBridge
@@ -145,6 +152,14 @@ class TrackingService : Service() {
     private var batchWriterJob: Job? = null
     private var checkpointJob: Job? = null
     private var barometerJob: Job? = null
+    private var leanJob: Job? = null
+    private val leanEstimator = LeanAngleEstimator()
+    private val maxLean = MaxLeanTracker()
+    /** Phones without a gyroscope: lean from the GPS heading change instead. */
+    private val gpsLean = GpsLeanEstimator()
+    /** Latest GPS ground speed, for the lean angle (it needs speed x turn rate). */
+    @Volatile private var latestSpeedMps = 0.0
+    @Volatile private var leanPaused = false
     private var wakeLockRefreshJob: Job? = null
     private var guidanceJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -562,6 +577,7 @@ class TrackingService : Service() {
             )
             if (barometerAvailable) {
                 startBarometerCollection()
+                startLeanCollection()
             }
 
             pointChannel = Channel(capacity = 5_000)
@@ -620,6 +636,8 @@ class TrackingService : Service() {
             locationJob?.cancelAndJoin()
             locationSource.stopLocationUpdates()
             barometerSource.stopListening()
+            leanJob?.cancel()
+            leanMonitor.publish(null)
             pointChannel.close()
             batchWriterJob?.let { withTimeoutOrNull(3_000L) { it.join() } ?: it.cancel() }
             releaseTrackingWakeLock()
@@ -847,6 +865,14 @@ class TrackingService : Service() {
                     }
                     val measuredSpeedKmh = (filterResult as? PointFilterResult.Accepted)?.measuredSpeedKmh ?: speedKmh
                     autoStop.onSpeed(measuredSpeedKmh, pointTimestamp)
+                    latestSpeedMps = measuredSpeedKmh / 3.6
+                    leanPaused = pauseState.isPaused
+                    val gyroLean = leanJob?.isActive == true
+                    if (!gyroLean) {
+                        val lean = gpsLean.update(locationPoint.bearingDegrees, latestSpeedMps, pointTimestamp)
+                        if (!pauseState.isPaused && !isGap) maxLean.add(lean, pointTimestamp)
+                        leanMonitor.publish(lean.toFloat())
+                    }
 
                     // Evaluate speed alert
                     val alertFired = speedAlertEngine.evaluate(
@@ -880,7 +906,8 @@ class TrackingService : Service() {
                         accuracyMeters = locationPoint.accuracyMeters,
                         altitudeMeters = altitude ?: 0.0,
                         isPaused = pauseState.isPaused,
-                        isGap = isGap
+                        isGap = isGap,
+                        leanDeg = (if (gyroLean) leanEstimator.leanDegrees else gpsLean.leanDegrees).toFloat()
                     )
                     // Suspending send back-pressures the collector if the bounded channel is full.
                     // The channel is only closed after this job has been cancelled and joined, but a
@@ -945,6 +972,32 @@ class TrackingService : Service() {
                 .catch { /* Barometer failure is non-critical; the selector falls back to GPS if no sample came */ }
                 .collect { altitude ->
                     altitudeSelector.onBarometerSample(altitude, SystemClock.elapsedRealtime())
+                }
+        }
+    }
+
+    /** Lean angle from the gyroscope, about 50 Hz; published to the live screen 10 times a second. */
+    private fun startLeanCollection() {
+        leanJob?.cancel()
+        leanEstimator.reset()
+        maxLean.reset()
+        gpsLean.reset()
+        latestSpeedMps = 0.0
+        if (!leanSensorSource.isAvailable()) {
+            leanMonitor.publish(0f) // GPS-based lean, updated per fix in the location loop
+            return
+        }
+        leanJob = serviceScope.launch(Dispatchers.Default) {
+            var lastPublishNanos = 0L
+            leanSensorSource.samples()
+                .catch { Log.w(TAG, "Lean sensors failed", it) }
+                .collect { sample ->
+                    val lean = leanEstimator.update(sample.gyro, sample.up, latestSpeedMps, sample.timestampNanos)
+                    if (!leanPaused) maxLean.add(lean, sample.timestampNanos / 1_000_000L)
+                    if (sample.timestampNanos - lastPublishNanos >= 100_000_000L) {
+                        lastPublishNanos = sample.timestampNanos
+                        leanMonitor.publish(lean.toFloat())
+                    }
                 }
         }
     }
@@ -1110,6 +1163,8 @@ class TrackingService : Service() {
         signalLossMonitorJob?.cancelAndJoin()
         settingsJob?.cancelAndJoin()
         barometerJob?.cancelAndJoin()
+        leanJob?.cancelAndJoin()
+        leanMonitor.publish(null)
         guidanceJob?.cancelAndJoin()
         checkpointJob?.cancelAndJoin()
         locationSource.stopLocationUpdates()
@@ -1262,6 +1317,8 @@ class TrackingService : Service() {
             overallAvgSpeedMs = if (elapsedMs > 0L) finalStats.totalDistanceMeters / (elapsedMs / 1000.0) else 0.0,
             maxSpeedMs = finalStats.maxSpeedKmh / 3.6,
             status = RideStatus.COMPLETED,
+            maxLeanLeftDeg = maxLean.maxLeftDegrees.toFloat(),
+            maxLeanRightDeg = maxLean.maxRightDegrees.toFloat(),
             elevationGainMeters = elevationResult?.gainMeters ?: 0.0,
             elevationLossMeters = elevationResult?.lossMeters ?: 0.0,
             elevationSource = when {
@@ -1564,6 +1621,8 @@ class TrackingService : Service() {
         try {
             locationSource.stopLocationUpdates()
             barometerSource.stopListening()
+            leanJob?.cancel()
+            leanMonitor.publish(null)
         } catch (_: Exception) {
         }
         releaseTrackingWakeLock()

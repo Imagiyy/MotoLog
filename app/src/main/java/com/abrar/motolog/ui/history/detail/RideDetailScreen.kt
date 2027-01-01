@@ -1,5 +1,8 @@
 package com.abrar.motolog.ui.history.detail
 
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import kotlin.math.roundToInt
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -565,6 +568,31 @@ private fun RideDetailContent(
                     icon = Icons.Default.Timer,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        // Lean angle (rides recorded with a gyroscope)
+        if (ride.maxLeanLeftDeg > 0f || ride.maxLeanRightDeg > 0f) {
+            item(contentType = "lean") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    MetricStatCard(
+                        title = "Max lean left",
+                        value = "${ride.maxLeanLeftDeg.roundToInt()}°",
+                        subtitle = "",
+                        icon = Icons.AutoMirrored.Filled.RotateLeft,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricStatCard(
+                        title = "Max lean right",
+                        value = "${ride.maxLeanRightDeg.roundToInt()}°",
+                        subtitle = "",
+                        icon = Icons.AutoMirrored.Filled.RotateRight,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 

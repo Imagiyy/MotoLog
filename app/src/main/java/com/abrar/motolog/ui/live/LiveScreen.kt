@@ -121,6 +121,27 @@ fun LiveScreen(
     viewModel: LiveViewModel = hiltViewModel(),
     navigationViewModel: NavigationViewModel = hiltViewModel()
 ) {
+    val leanDegrees by viewModel.leanDegrees.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.abrar.motolog.ui.live.retro.LocalLeanDegrees provides leanDegrees
+    ) {
+        LiveScreenBody(
+            modifier, onNavigateToSettings, onNavigateToGarage, onNavigateToDestination,
+            onNavigateToRideDetail, viewModel, navigationViewModel
+        )
+    }
+}
+
+@Composable
+private fun LiveScreenBody(
+    modifier: Modifier,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToGarage: () -> Unit,
+    onNavigateToDestination: () -> Unit,
+    onNavigateToRideDetail: (Long) -> Unit,
+    viewModel: LiveViewModel,
+    navigationViewModel: NavigationViewModel
+) {
     val context = LocalContext.current
     val activity = context as? Activity
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

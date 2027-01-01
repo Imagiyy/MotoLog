@@ -43,7 +43,7 @@ import com.abrar.motolog.data.local.entity.SavedDestinationEntity
         NavigationSessionEntity::class,
         RestoreJournalEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -214,6 +214,15 @@ abstract class MotoLogDatabase : RoomDatabase() {
                     )
                     """.trimIndent()
                 )
+            }
+        }
+
+        /** Lean angle: per point, and the ride's deepest lean each way. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `ride_points` ADD COLUMN `leanDeg` REAL")
+                db.execSQL("ALTER TABLE `rides` ADD COLUMN `maxLeanLeftDeg` REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `rides` ADD COLUMN `maxLeanRightDeg` REAL NOT NULL DEFAULT 0")
             }
         }
     }

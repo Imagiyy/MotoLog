@@ -66,8 +66,12 @@ class LiveViewModel @Inject constructor(
     private val batteryGuide: OemBatteryGuideLauncher? = null,
     private val locationSettings: LocationSettingsHelper? = null,
     private val guidanceBridge: RideGuidanceBridge? = null,
-    private val serviceLauncher: TrackingServiceLauncher? = null
+    private val serviceLauncher: TrackingServiceLauncher? = null,
+    leanMonitor: com.abrar.motolog.data.sensor.LeanMonitor? = null
 ) : ViewModel() {
+
+    /** Current lean while recording (null when not measured). */
+    val leanDegrees: StateFlow<Float?> = leanMonitor?.leanDegrees ?: MutableStateFlow(null)
 
     constructor(
         trackingRepository: TrackingRepository,

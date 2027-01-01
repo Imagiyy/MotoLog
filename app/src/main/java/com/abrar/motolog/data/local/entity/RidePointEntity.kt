@@ -57,5 +57,8 @@ data class RidePointEntity(
     val isPaused: Boolean = false,
 
     /** True if this point marks a GPS signal gap */
-    val isGap: Boolean = false
+    val isGap: Boolean = false,
+
+    /** Lean angle in degrees, + right / - left; null when the phone has no gyroscope. */
+    val leanDeg: Float? = null
 )
