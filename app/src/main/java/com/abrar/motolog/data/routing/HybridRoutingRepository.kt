@@ -47,11 +47,16 @@ class HybridRoutingRepository @Inject constructor(
         return result
     }
 
-    override suspend fun refreshRoute(routeId: String, currentOrigin: LocationPoint): Result<PlannedRoute> {
+    override suspend fun refreshRoute(
+        routeId: String,
+        currentOrigin: LocationPoint,
+        remainingWaypoints: List<LocationPoint>?
+    ): Result<PlannedRoute> {
         val last = lastSuccessfulRequest
             ?: return Result.failure(RoutingError.NoRouteFound("No active route session to refresh"))
         val reroute = last.copy(
             origin = currentOrigin,
+            waypoints = remainingWaypoints ?: last.waypoints,
             alternatives = false,
             originHeadingDegrees = currentOrigin.bearingDegrees?.toDouble(),
             requestTimestamp = System.currentTimeMillis()
@@ -113,7 +118,7 @@ class HybridRoutingRepository @Inject constructor(
      * fix); otherwise report the online error.
      */
     private fun preferUseful(online: Result<List<PlannedRoute>>, request: RouteRequest): Result<List<PlannedRoute>> {
-        val missing = onPhone.missingRoadData(request.origin, request.destination)
+        val missing = request.allPoints.zipWithNext { a, b -> onPhone.missingRoadData(a, b) }.flatten().distinct()
         return if (missing.isNotEmpty()) Result.failure(RoutingError.RoadDataMissing(missing)) else online
     }
 

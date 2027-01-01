@@ -97,4 +97,52 @@ class BRouterRouteParserTest {
         assertEquals("W5_S5", RoadDataStore.areaName(RoadDataStore.floorTo5(-0.1), RoadDataStore.floorTo5(-0.1)))
         assertEquals("E0_N50", RoadDataStore.areaName(RoadDataStore.floorTo5(51.5), RoadDataStore.floorTo5(0.0)))
     }
+
+    // ============================================================
+    // Stops
+    // ============================================================
+
+    @Test
+    fun lonLatsListsStartStopsAndDestinationSeparatedByBars() {
+        val request = com.abrar.motolog.shared.domain.model.RouteRequest(
+            origin = com.abrar.motolog.shared.domain.model.LocationPoint(10.9, 76.9),
+            destination = com.abrar.motolog.shared.domain.model.LocationPoint(11.0, 76.96),
+            waypoints = listOf(
+                com.abrar.motolog.shared.domain.model.LocationPoint(10.95, 76.92),
+                com.abrar.motolog.shared.domain.model.LocationPoint(10.97, 76.94)
+            )
+        )
+        assertEquals("76.9,10.9|76.92,10.95|76.94,10.97|76.96,11.0", BRouterRouteParser.lonLats(request))
+    }
+
+    @Test
+    fun aStopOnTheTrackSplitsItIntoTwoLegsWithAnArrival() {
+        val stopPoint = route.geometry[200]
+        val withStop = BRouterRouteParser.parse(geoJson, routeId = "r2", nowMs = 42L, stops = listOf(stopPoint))
+
+        val arrival = withStop.instructions.single { it.stopIndex == 0 }
+        assertEquals(ManeuverType.ARRIVE, arrival.maneuverType)
+        assertEquals(200, arrival.pointIndex)
+        assertEquals("Arrive at Stop 1", arrival.instructionText)
+        assertEquals("Arrive at destination", withStop.instructions.last().instructionText)
+
+        assertEquals(listOf(200, route.geometry.lastIndex), withStop.legs.map { it.endPointIndex })
+        assertEquals(route.totalDistanceMeters, withStop.legs.sumOf { it.distanceMeters }, 1.0)
+        // Instructions stay in order along the track, and their distances still add up.
+        val indices = withStop.instructions.map { it.pointIndex }
+        assertEquals(indices.sorted(), indices)
+        assertEquals(route.totalDistanceMeters, withStop.instructions.sumOf { it.distanceMeters }, route.totalDistanceMeters * 0.01)
+        assertEquals(route.instructions.size + 1, withStop.instructions.size)
+
+        // The progress engine finds the stop on the route.
+        val engine = RouteProgressEngine()
+        engine.setRoute(withStop)
+        assertEquals(1, engine.stopCount)
+    }
+
+    @Test
+    fun withoutStopsThereAreNoLegs() {
+        assertTrue(route.legs.isEmpty())
+        assertTrue(route.instructions.none { it.stopIndex != null })
+    }
 }

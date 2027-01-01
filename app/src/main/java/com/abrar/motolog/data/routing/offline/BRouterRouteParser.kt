@@ -5,6 +5,9 @@ import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteBoundingBox
 import com.abrar.motolog.shared.domain.model.RouteInstruction
+import com.abrar.motolog.shared.domain.model.RouteLeg
+import com.abrar.motolog.shared.domain.model.RouteRequest
+import com.abrar.motolog.shared.domain.model.legEndIndices
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -31,7 +34,15 @@ object BRouterRouteParser {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun parse(geoJson: String, routeId: String, nowMs: Long): PlannedRoute {
+    /** BRouter's `lonlats` value: origin, each stop, destination as `lon,lat` joined by `|`. */
+    fun lonLats(request: RouteRequest): String =
+        request.allPoints.joinToString("|") { "${it.longitude},${it.latitude}" }
+
+    /**
+     * @param stops The request's stops, in order. BRouter returns one track through them all; each
+     *   stop is placed on it and gets an "Arrive at Stop n" instruction and a leg boundary.
+     */
+    fun parse(geoJson: String, routeId: String, nowMs: Long, stops: List<LocationPoint> = emptyList()): PlannedRoute {
         val feature = json.parseToJsonElement(geoJson).jsonObject["features"]!!.jsonArray.first().jsonObject
         val properties = feature["properties"]!!.jsonObject
         val coordinates = feature["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
@@ -63,10 +74,18 @@ object BRouterRouteParser {
 
         // "Continue straight" hints (command 1) mark junctions the route goes straight through;
         // announcing each would be noise, so only real maneuvers become instructions.
-        val maneuvers = hints
+        val stopIndices = if (stops.isEmpty()) emptyList() else legEndIndices(geometry, stops)
+            .map { it.coerceIn(1, (geometry.lastIndex - 1).coerceAtLeast(1)) }
+        val turnManeuvers = hints
             .mapNotNull { h -> maneuverFor(h.command)?.takeIf { h.command != 1 }?.let { h to it } }
             .filter { (h, _) -> h.pointIndex in 1 until geometry.lastIndex }
             .distinctBy { (h, _) -> h.pointIndex }
+        // Stop arrivals join the maneuvers, in order along the track (an arrival before a turn at the same point).
+        val stopManeuvers = stopIndices.mapIndexed { k, index ->
+            Hint(pointIndex = index, command = STOP_COMMAND, exit = k) to ManeuverType.ARRIVE
+        }
+        val maneuvers = (turnManeuvers + stopManeuvers)
+            .sortedWith(compareBy({ it.first.pointIndex }, { if (it.first.command == STOP_COMMAND) 0 else 1 }))
 
         val starts = listOf(0) + maneuvers.map { it.first.pointIndex }
         val legMeters = starts.mapIndexed { k, from ->
@@ -85,13 +104,15 @@ object BRouterRouteParser {
             )
             maneuvers.forEachIndexed { k, (hint, type) ->
                 val meters = legMeters[k + 1]
+                val isStop = hint.command == STOP_COMMAND
                 add(
                     RouteInstruction(
                         maneuverType = type,
                         distanceMeters = meters,
                         durationSeconds = (meters * secondsPerMeter).toLong(),
-                        instructionText = textFor(hint.command, hint.exit),
-                        pointIndex = hint.pointIndex
+                        instructionText = if (isStop) "Arrive at Stop ${hint.exit + 1}" else textFor(hint.command, hint.exit),
+                        pointIndex = hint.pointIndex,
+                        stopIndex = if (isStop) hint.exit else null
                     )
                 )
             }
@@ -116,12 +137,35 @@ object BRouterRouteParser {
                 maxLongitude = geometry.maxOf { it.longitude }
             ),
             instructions = instructions,
+            legs = legsFor(geometry, stopIndices, totalDistance, secondsPerMeter),
             providerAttribution = "BRouter · © OpenStreetMap contributors",
             calculatedAtTimestamp = nowMs
         )
     }
 
     private data class Hint(val pointIndex: Int, val command: Int, val exit: Int)
+
+    /** Not a BRouter code: marks a stop arrival among the maneuvers ([Hint.exit] holds the stop index). */
+    private const val STOP_COMMAND = -1
+
+    /** Legs split at the stops, their lengths scaled so they add up to BRouter's track length. */
+    private fun legsFor(
+        geometry: List<LocationPoint>,
+        stopIndices: List<Int>,
+        totalDistance: Double,
+        secondsPerMeter: Double
+    ): List<RouteLeg> {
+        if (stopIndices.isEmpty()) return emptyList()
+        val ends = stopIndices + geometry.lastIndex
+        val polylineTotal = distanceAlong(geometry, 0, geometry.lastIndex)
+        val scale = if (polylineTotal > 0 && totalDistance > 0) totalDistance / polylineTotal else 1.0
+        var from = 0
+        return ends.map { end ->
+            val meters = distanceAlong(geometry, from, end) * scale
+            from = end
+            RouteLeg(distanceMeters = meters, durationSeconds = (meters * secondsPerMeter).toLong(), endPointIndex = end)
+        }
+    }
 
     /** BRouter VoiceHint command codes. END (100) and off-route (12) produce no instruction. */
     internal fun maneuverFor(command: Int): ManeuverType? = when (command) {

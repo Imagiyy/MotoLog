@@ -210,4 +210,103 @@ class OsrmRoutingRepositoryTest {
         assertTrue(fakeTransport.requestedUrl!!.startsWith("https://router.project-osrm.org/table/v1/driving/77.0,12.0;"))
         assertFalse(fakeTransport.requestedUrl!!.contains("key="))
     }
+
+    // ============================================================
+    // Stops (multi-leg routes)
+    // ============================================================
+
+    @Test
+    fun urlWithStopsListsEveryPointAndGivesOnlyTheStartTheHeading() {
+        val withStops = RouteRequest(
+            origin = createPoint(12.0, 77.0),
+            destination = createPoint(12.5, 77.5),
+            waypoints = listOf(createPoint(12.1, 77.1), createPoint(12.2, 77.2)),
+            alternatives = true,
+            originHeadingDegrees = 45.0
+        )
+        val url = repository.buildRouteUrl(withStops)
+        assertTrue(url, url.contains("/route/v1/driving/77.0,12.0;77.1,12.1;77.2,12.2;77.5,12.5?"))
+        // One bearing per coordinate: the start gets the heading, the other three are empty.
+        assertTrue(url, url.contains("bearings=45,60;;;"))
+        assertFalse(url, url.contains("bearings=45,60;;;;"))
+        // OSRM gives no alternatives through stops.
+        assertFalse(url, url.contains("alternatives"))
+    }
+
+    @Test
+    fun urlWithStopsAndNoHeadingHasNoBearings() {
+        val url = repository.buildRouteUrl(
+            RouteRequest(
+                origin = createPoint(12.0, 77.0),
+                destination = createPoint(12.5, 77.5),
+                waypoints = listOf(createPoint(12.1, 77.1)),
+                alternatives = true
+            )
+        )
+        assertTrue(url, url.contains("77.0,12.0;77.1,12.1;77.5,12.5?"))
+        assertFalse(url, url.contains("bearings"))
+        assertFalse(url, url.contains("alternatives"))
+    }
+
+    @Test
+    fun urlWithoutStopsIsUnchanged() {
+        val url = repository.buildRouteUrl(request.copy(originHeadingDegrees = 45.0))
+        assertTrue(url, url.contains("77.0,12.0;77.5,12.5?"))
+        assertTrue(url, url.contains("bearings=45,60;&alternatives=true"))
+    }
+
+    @Test
+    fun multiLegResponseBecomesOneRouteWithLegBoundaries() = runTest {
+        val a = createPoint(12.000, 77.0)
+        val b = createPoint(12.001, 77.0)
+        val stop = createPoint(12.002, 77.0)
+        val d = createPoint(12.003, 77.0)
+        val e = createPoint(12.004, 77.0)
+        fun poly(vararg p: LocationPoint) = HighwayRouteFixture.encode(p.toList())
+        fun loc(p: LocationPoint) = "[${p.longitude},${p.latitude}]"
+        val body = """
+            {"code":"Ok","routes":[{"distance":450.0,"duration":60.0,"geometry":"${poly(a, b, stop, d, e)}",
+              "legs":[
+                {"distance":222.0,"duration":30.0,"steps":[
+                  {"distance":222.0,"duration":30.0,"name":"First Road","geometry":"${poly(a, b, stop)}",
+                   "maneuver":{"type":"depart","location":${loc(a)}}},
+                  {"distance":0.0,"duration":0.0,"name":"First Road","geometry":"${poly(stop, stop)}",
+                   "maneuver":{"type":"arrive","location":${loc(stop)}}}]},
+                {"distance":228.0,"duration":30.0,"steps":[
+                  {"distance":228.0,"duration":30.0,"name":"Second Road","geometry":"${poly(stop, d, e)}",
+                   "maneuver":{"type":"depart","location":${loc(stop)}}},
+                  {"distance":0.0,"duration":0.0,"name":"Second Road","geometry":"${poly(e, e)}",
+                   "maneuver":{"type":"arrive","location":${loc(e)}}}]}
+              ]}]}
+        """.trimIndent()
+        fakeTransport.responseToReturn = HttpResponse(200, body)
+
+        val route = repository.calculateRoute(
+            RouteRequest(origin = a, destination = e, waypoints = listOf(stop))
+        ).getOrThrow().single()
+
+        assertEquals(5, route.geometry.size)
+        assertEquals(450.0, route.totalDistanceMeters, 0.1)
+        assertEquals(2, route.legs.size)
+        assertEquals(2, route.legs[0].endPointIndex)
+        assertEquals(4, route.legs[1].endPointIndex)
+        assertEquals(222.0, route.legs[0].distanceMeters, 0.1)
+        assertEquals(30L, route.legs[1].durationSeconds)
+
+        val arrivals = route.instructions.filter { it.maneuverType == ManeuverType.ARRIVE }
+        assertEquals(listOf("Arrive at Stop 1", "Arrive at destination"), arrivals.map { it.instructionText })
+        assertEquals(listOf(0, null), arrivals.map { it.stopIndex })
+        assertEquals(listOf(0, 2, 2, 4), route.instructions.map { it.pointIndex })
+    }
+
+    @Test
+    fun singleLegResponseHasNoLegs() = runTest {
+        fakeTransport.responseToReturn = HttpResponse(
+            200,
+            """{"code":"Ok","routes":[{"distance":10.0,"duration":1.0,"geometry":"aqdnA{erxMCJEPABUv@GPA@GT",
+               "legs":[{"distance":10.0,"duration":1.0,"steps":[]}]}]}"""
+        )
+        val route = repository.calculateRoute(request).getOrThrow().single()
+        assertTrue(route.legs.isEmpty())
+    }
 }

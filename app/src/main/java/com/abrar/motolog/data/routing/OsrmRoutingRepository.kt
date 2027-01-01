@@ -7,6 +7,8 @@ import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteBoundingBox
 import com.abrar.motolog.shared.domain.model.RouteInstruction
+import com.abrar.motolog.shared.domain.model.RouteLeg
+import com.abrar.motolog.shared.domain.model.legEndIndices
 import com.abrar.motolog.shared.domain.model.RouteRequest
 import com.abrar.motolog.shared.domain.model.RoutingError
 import kotlinx.coroutines.CancellationException
@@ -60,19 +62,7 @@ class OsrmRoutingRepository @Inject constructor(
 
     suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
         return try {
-            val origin = request.origin
-            val destination = request.destination
-            val heading = request.originHeadingDegrees?.takeIf { it.isFinite() }
-            // OSRM: bearings=<deg>,<range>; restricts which way the start may be snapped and left, and
-            // alternatives give a forward-continuing candidate when the best route turns around.
-            val headingParams = if (heading != null) {
-                "&bearings=${heading.roundToInt() % 360},$OSRM_BEARING_RANGE_DEGREES;&alternatives=true"
-            } else if (request.alternatives) {
-                "&alternatives=true"
-            } else {
-                ""
-            }
-            val url = "https://router.project-osrm.org/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?overview=full&geometries=polyline&steps=true$headingParams"
+            val url = buildRouteUrl(request)
             val response = withTrackedRequest { httpTransport.get(url) }
 
             if (response.statusCode !in 200..299) {
@@ -119,6 +109,31 @@ class OsrmRoutingRepository @Inject constructor(
         }
     }
 
+    /**
+     * `route/v1/driving/lon,lat;lon,lat;...` through the origin, every stop and the destination.
+     *
+     * bearings=<deg>,<range> restricts which way the start may be snapped and left; OSRM wants one
+     * entry per coordinate, so only the origin gets the heading and the others are left empty.
+     * Alternatives give a forward-continuing candidate when the best route turns around, but OSRM
+     * never returns alternatives for routes with stops, so they are not asked for then.
+     */
+    internal fun buildRouteUrl(request: RouteRequest): String {
+        val points = request.allPoints
+        val coordinates = points.joinToString(";") { "${it.longitude},${it.latitude}" }
+        val heading = request.originHeadingDegrees?.takeIf { it.isFinite() }
+        val hasStops = request.waypoints.isNotEmpty()
+        val params = buildString {
+            append("?overview=full&geometries=polyline&steps=true")
+            if (heading != null) {
+                append("&bearings=")
+                append("${((heading.roundToInt() % 360) + 360) % 360},$OSRM_BEARING_RANGE_DEGREES")
+                append(";".repeat(points.size - 1))
+            }
+            if (!hasStops && (heading != null || request.alternatives)) append("&alternatives=true")
+        }
+        return "https://router.project-osrm.org/route/v1/driving/$coordinates$params"
+    }
+
     private fun mapOsrmRouteToPlannedRoute(
         route: OsrmRouteDto,
         request: RouteRequest
@@ -139,19 +154,38 @@ class OsrmRoutingRepository @Inject constructor(
         } else null
 
         val steps = route.legs.flatMap { it.steps }
+        // Leg of each step: every leg but the last ends at one of the rider's stops.
+        val stepLeg = route.legs.flatMapIndexed { legIdx, leg -> List(leg.steps.size) { legIdx } }
+        val lastLeg = route.legs.lastIndex
         val stepPointIndices = resolveOsrmStepPointIndices(steps, decodedPoints)
         val instructions = steps.mapIndexed { stepIdx, step ->
             val targetPointIndex = stepPointIndices[stepIdx]
+            val leg = stepLeg[stepIdx]
+            val stopIndex = leg.takeIf { step.maneuver?.type == "arrive" && it < lastLeg }
             RouteInstruction(
                 maneuverType = mapOsrmManeuver(step.maneuver?.type, step.maneuver?.modifier),
                 streetName = step.name.takeIf { it.isNotBlank() } ?: step.ref,
                 distanceMeters = step.distance,
                 durationSeconds = step.duration.toLong(),
-                instructionText = buildOsrmInstructionText(step),
+                instructionText = if (stopIndex != null) "Arrive at Stop ${stopIndex + 1}" else buildOsrmInstructionText(step),
                 pointIndex = targetPointIndex,
-                bearingDegrees = step.maneuver?.bearingAfter
+                bearingDegrees = step.maneuver?.bearingAfter,
+                stopIndex = stopIndex
             )
         }
+
+        // Where each leg ends on the polyline: its last step (the arrival) for a stop, the end for the destination.
+        var stepCursor = 0
+        val legs = route.legs.mapIndexed { legIdx, leg ->
+            stepCursor += leg.steps.size
+            val end = if (legIdx == lastLeg || leg.steps.isEmpty() || decodedPoints.isEmpty()) {
+                if (legIdx == lastLeg) decodedPoints.lastIndex.coerceAtLeast(0)
+                else request.waypoints.getOrNull(legIdx)?.let { legEndIndices(decodedPoints, listOf(it)).first() } ?: 0
+            } else {
+                stepPointIndices[stepCursor - 1]
+            }
+            RouteLeg(distanceMeters = leg.distance, durationSeconds = leg.duration.toLong(), endPointIndex = end)
+        }.takeIf { it.size > 1 }.orEmpty()
 
         return PlannedRoute(
             id = UUID.randomUUID().toString(),
@@ -160,6 +194,7 @@ class OsrmRoutingRepository @Inject constructor(
             expectedDurationSeconds = route.duration.toLong(),
             bounds = boundingBox,
             instructions = instructions,
+            legs = legs,
             providerAttribution = "Routing: OSRM · © OpenStreetMap contributors",
             calculatedAtTimestamp = System.currentTimeMillis()
         )
@@ -257,7 +292,12 @@ class OsrmRoutingRepository @Inject constructor(
 
             val stepPointCount = step.geometry?.takeIf { it.isNotBlank() }
                 ?.let { PolylineDecoder.decode(it).size } ?: 0
-            if (stepPointCount >= 2) {
+            if (step.maneuver?.type == "arrive") {
+                // Arriving at a stop: its geometry is the stop point twice, and the next leg's
+                // "depart" starts on that same vertex (the overview does not repeat it).
+                cursor = result[k]
+                cursorReliable = true
+            } else if (stepPointCount >= 2) {
                 cursor = result[k] + stepPointCount - 1
                 cursorReliable = cursor <= lastIndex
             } else {

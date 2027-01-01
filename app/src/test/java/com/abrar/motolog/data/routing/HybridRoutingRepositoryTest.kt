@@ -145,4 +145,32 @@ class HybridRoutingRepositoryTest {
         assertNull(distances[0])
         assertEquals(1234.0, distances[1]!!, 0.1)
     }
+
+    @Test
+    fun rerouteGoesOnlyThroughTheRemainingStops() = runTest {
+        transport.respond = { HttpResponse(200, osrmOk) }
+        val stop1 = LocationPoint(11.5, 76.95)
+        val stop2 = LocationPoint(12.0, 77.2)
+        repository.calculateRoute(request.copy(waypoints = listOf(stop1, stop2))).getOrThrow()
+        assertTrue(transport.urls.last(), transport.urls.last().contains("76.9,11.0;76.95,11.5;77.2,12.0;77.59,12.97"))
+
+        // Stop 1 is behind the rider: the reroute goes through Stop 2 only.
+        repository.refreshRoute("r", LocationPoint(11.6, 77.0, bearingDegrees = 10f), remainingWaypoints = listOf(stop2))
+            .getOrThrow()
+        val url = transport.urls.last()
+        assertTrue(url, url.contains("77.0,11.6;77.2,12.0;77.59,12.97?"))
+        assertTrue(url, url.contains("bearings=10,60;;&") || url.endsWith("bearings=10,60;;"))
+
+        // Without a list the last planned stops are kept.
+        repository.refreshRoute("r", LocationPoint(11.7, 77.0)).getOrThrow()
+        assertTrue(transport.urls.last(), transport.urls.last().contains("77.0,11.7;77.2,12.0;77.59,12.97?"))
+    }
+
+    @Test
+    fun stopsAreSentToThePhoneWhenOffline() = runTest {
+        transport.respond = { throw IOException("offline") }
+        val stop = LocationPoint(11.5, 76.95)
+        repository.calculateRoute(request.copy(waypoints = listOf(stop))).getOrThrow()
+        assertEquals(listOf(stop), phone.requests.single().waypoints)
+    }
 }

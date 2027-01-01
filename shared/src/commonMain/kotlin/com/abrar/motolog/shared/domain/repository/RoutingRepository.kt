@@ -18,8 +18,16 @@ interface RoutingRepository : RoutingProvider {
 
     /**
      * Request a fast recalculation / reroute from the current position towards the original destination.
+     *
+     * @param remainingWaypoints The stops still ahead of the rider, in order. Stops already reached
+     *   must be left out, or the new route would send the rider back to them. Null keeps the stops of
+     *   the last planned route.
      */
-    suspend fun refreshRoute(routeId: String, currentOrigin: LocationPoint): Result<PlannedRoute>
+    suspend fun refreshRoute(
+        routeId: String,
+        currentOrigin: LocationPoint,
+        remainingWaypoints: List<LocationPoint>? = null
+    ): Result<PlannedRoute>
 
     /**
      * Cancel any currently active or pending routing network requests.

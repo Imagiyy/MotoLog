@@ -49,13 +49,12 @@ class BRouterRoutingEngine @Inject constructor(
 
     override suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
         diagnostics.recordRouteRequest()
-        if (!request.origin.isValid() || !request.destination.isValid()) {
+        if (request.allPoints.any { !it.isValid() }) {
             return Result.failure(RoutingError.InvalidCoordinates())
         }
-        val missing = roadData.missingFor(
-            request.origin.latitude, request.origin.longitude,
-            request.destination.latitude, request.destination.longitude
-        )
+        val missing = request.allPoints.zipWithNext { a, b ->
+            roadData.missingFor(a.latitude, a.longitude, b.latitude, b.longitude)
+        }.flatten().distinct()
         if (missing.isNotEmpty()) return Result.failure(RoutingError.RoadDataMissing(missing))
 
         return try {
@@ -67,7 +66,7 @@ class BRouterRoutingEngine @Inject constructor(
                     return Result.failure(RoutingError.NoRouteFound())
                 }
             val routes = mutableListOf(primary)
-            if (request.alternatives) {
+            if (request.alternatives && request.waypoints.isEmpty()) {
                 // BRouter finds alternatives one index at a time; keep the ones that really differ.
                 for (idx in 1..2) {
                     val alt = runOnce(request, idx, heading) ?: break
@@ -123,10 +122,7 @@ class BRouterRoutingEngine @Inject constructor(
                 System.setProperty("profileBaseDir", roadData.profilesDir.absolutePath)
 
                 val collector = RoutingParamCollector()
-                val waypoints: List<OsmNodeNamed> = collector.getWayPointList(
-                    "${request.origin.longitude},${request.origin.latitude}|" +
-                        "${request.destination.longitude},${request.destination.latitude}"
-                )
+                val waypoints: List<OsmNodeNamed> = collector.getWayPointList(BRouterRouteParser.lonLats(request))
                 val rc = RoutingContext().apply {
                     localFunction = RoadDataStore.PROFILE
                     memoryclass = memoryClassMb()
@@ -147,7 +143,7 @@ class BRouterRoutingEngine @Inject constructor(
                     val message = engine.errorMessage
                     if (message != null && message.contains("datafile", ignoreCase = true)) {
                         throw RoutingError.RoadDataMissing(
-                            roadData.areasFor(listOf(request.origin.pair(), request.destination.pair()))
+                            roadData.areasFor(request.allPoints.map { it.pair() })
                                 .filterNot(roadData::isInstalled)
                         )
                     }
@@ -156,7 +152,8 @@ class BRouterRoutingEngine @Inject constructor(
                 BRouterRouteParser.parse(
                     geoJson = btools.router.FormatJson(rc).format(track),
                     routeId = UUID.randomUUID().toString(),
-                    nowMs = System.currentTimeMillis()
+                    nowMs = System.currentTimeMillis(),
+                    stops = request.waypoints
                 )
             }
         }

@@ -33,7 +33,11 @@ class FakeRoutingRepository : RoutingRepository {
         return routeToReturn
     }
 
-    override suspend fun refreshRoute(routeId: String, currentOrigin: LocationPoint): Result<PlannedRoute> {
+    override suspend fun refreshRoute(
+        routeId: String,
+        currentOrigin: LocationPoint,
+        remainingWaypoints: List<LocationPoint>?
+    ): Result<PlannedRoute> {
         return refreshRouteToReturn ?: routeToReturn.map { it.first() }
     }
 
