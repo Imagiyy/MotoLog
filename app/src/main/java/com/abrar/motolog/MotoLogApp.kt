@@ -22,6 +22,7 @@ import javax.inject.Inject
 class MotoLogApp : Application() {
     @Inject lateinit var backupManager: BackupManager
     @Inject lateinit var settingsRepository: com.abrar.motolog.data.settings.SettingsRepository
+    @Inject lateinit var autoStartManager: com.abrar.motolog.service.autostart.AutoStartManager
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _isStartupReady = MutableStateFlow(false)
@@ -40,6 +41,11 @@ class MotoLogApp : Application() {
                     settingsRepository.removeRetiredRoutingSettings()
                 } catch (e: Exception) {
                     Log.e("MotoLogApp", "Could not clear old routing settings", e)
+                }
+                try {
+                    autoStartManager.sync()
+                } catch (e: Exception) {
+                    Log.e("MotoLogApp", "Could not set up auto start", e)
                 }
                 try {
                     backupManager.recoverPendingRestore()

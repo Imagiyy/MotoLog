@@ -238,6 +238,72 @@ class RideNotificationManager @Inject constructor(
         }
     }
 
+    /** After auto stop: the bike stood still long enough that the ride was saved on its own. */
+    fun showRideAutoSaved(rideId: Long, distanceMeters: Double, isMetric: Boolean) {
+        ensureAlertChannel()
+        val distance = if (isMetric) {
+            String.format(java.util.Locale.US, "%.1f km", distanceMeters / 1000.0)
+        } else {
+            String.format(java.util.Locale.US, "%.1f mi", distanceMeters / 1609.344)
+        }
+        val openApp = PendingIntent.getActivity(
+            context,
+            5,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Ride saved")
+            .setContentText("$distance. You stopped moving, so the ride was saved automatically.")
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        try {
+            notificationManager.notify(AUTO_SAVED_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /**
+     * Auto start without "Allow all the time" location: Android will not let a location
+     * recording start from the background, so ask the rider with a one-tap Start.
+     */
+    fun showAutoStartPrompt() {
+        ensureAlertChannel()
+        val start = PendingIntent.getActivity(
+            context,
+            6,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_START_RIDE, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Riding? Start recording")
+            .setContentText("Looks like you set off. Tap to start recording this ride.")
+            .setContentIntent(start)
+            .addAction(0, "Start ride", start)
+            .setAutoCancel(true)
+            .setTimeoutAfter(10 * 60_000L)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        try {
+            notificationManager.notify(AUTO_START_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun cancelAutoStartPrompt() {
+        notificationManager.cancel(AUTO_START_NOTIFICATION_ID)
+    }
+
     fun cancelRideInterrupted() {
         notificationManager.cancel(INTERRUPTED_NOTIFICATION_ID)
     }
@@ -260,5 +326,9 @@ class RideNotificationManager @Inject constructor(
         const val ALERT_CHANNEL_ID = "motolog_ride_alerts_channel"
         const val INTERRUPTED_NOTIFICATION_ID = 1002
         const val EXTRA_INTERRUPTED_RIDE_ID = "EXTRA_INTERRUPTED_RIDE_ID"
+        const val AUTO_SAVED_NOTIFICATION_ID = 1003
+        const val AUTO_START_NOTIFICATION_ID = 1004
+        /** MainActivity starts a ride when opened with this extra (auto start prompt). */
+        const val EXTRA_START_RIDE = "EXTRA_START_RIDE"
     }
 }

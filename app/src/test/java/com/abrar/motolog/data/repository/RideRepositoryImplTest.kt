@@ -280,6 +280,10 @@ private class FakeRidePointDao : RidePointDao {
         pointsMap.remove(rideId)
     }
 
+    override suspend fun deletePointsAfter(rideId: Long, afterMs: Long) {
+        pointsMap[rideId]?.removeAll { it.timestamp > afterMs }
+    }
+
     override suspend fun getAllPointsOnce(): List<RidePointEntity> =
         pointsMap.values.flatten()
 

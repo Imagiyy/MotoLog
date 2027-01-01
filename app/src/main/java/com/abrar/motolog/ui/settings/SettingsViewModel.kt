@@ -65,7 +65,8 @@ class SettingsViewModel @Inject constructor(
     private val backupManager: BackupManager,
     @ApplicationContext private val context: Context? = null,
     private val database: MotoLogDatabase? = null,
-    private val roadDataStore: RoadDataStore? = null
+    private val roadDataStore: RoadDataStore? = null,
+    private val autoStartManager: com.abrar.motolog.service.autostart.AutoStartManager? = null
 ) : ViewModel() {
 
     // ============================================================
@@ -177,6 +178,15 @@ class SettingsViewModel @Inject constructor(
     val autoPauseEnabled: StateFlow<Boolean> = settingsRepository.autoPauseEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
+    val autoStartEnabled: StateFlow<Boolean> = settingsRepository.autoStartEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    val autoStopEnabled: StateFlow<Boolean> = settingsRepository.autoStopEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
+
+    val autoStopMinutes: StateFlow<Int> = settingsRepository.autoStopMinutes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsRepository.DEFAULT_AUTO_STOP_MINUTES)
+
     val keepScreenOn: StateFlow<Boolean> = settingsRepository.keepScreenOn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
@@ -275,6 +285,22 @@ class SettingsViewModel @Inject constructor(
 
     fun setSpeedAlertStyle(style: SpeedAlertStyle) {
         viewModelScope.launch { settingsRepository.setSpeedAlertStyle(style) }
+    }
+
+    /** Call after the motion permission was granted (or to turn auto start off). */
+    fun setAutoStartEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAutoStartEnabled(enabled)
+            autoStartManager?.sync()
+        }
+    }
+
+    fun setAutoStopEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoStopEnabled(enabled) }
+    }
+
+    fun setAutoStopMinutes(minutes: Int) {
+        viewModelScope.launch { settingsRepository.setAutoStopMinutes(minutes) }
     }
 
     fun setAutoPauseEnabled(enabled: Boolean) {

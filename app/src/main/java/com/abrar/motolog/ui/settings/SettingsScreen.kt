@@ -143,6 +143,9 @@ fun SettingsScreen(
     val speedAlertThresholdKmh by viewModel.speedAlertThresholdKmh.collectAsStateWithLifecycle()
     val speedAlertStyle by viewModel.speedAlertStyle.collectAsStateWithLifecycle()
     val autoPauseEnabled by viewModel.autoPauseEnabled.collectAsStateWithLifecycle()
+    val autoStartEnabled by viewModel.autoStartEnabled.collectAsStateWithLifecycle()
+    val autoStopEnabled by viewModel.autoStopEnabled.collectAsStateWithLifecycle()
+    val autoStopMinutes by viewModel.autoStopMinutes.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val voiceAnnouncementsEnabled by viewModel.voiceAnnouncementsEnabled.collectAsStateWithLifecycle()
     val thermalEcoMode by viewModel.thermalEcoMode.collectAsStateWithLifecycle()
@@ -279,7 +282,7 @@ fun SettingsScreen(
                     SettingsCategoryCard(
                         icon = Icons.Default.GpsFixed,
                         title = SettingsCategory.TRACKING.title,
-                        summary = listOfNotNull(trackingMode.displayName, if (autoPauseEnabled) "Auto-pause" else null, if (speedAlertEnabled) "Speed alert" else null, if (keepScreenOn) "Screen stays on" else null).joinToString(" · "),
+                        summary = listOfNotNull(trackingMode.displayName, if (autoStartEnabled) "Auto start" else null, if (autoPauseEnabled) "Auto-pause" else null, if (speedAlertEnabled) "Speed alert" else null, if (keepScreenOn) "Screen stays on" else null).joinToString(" · "),
                         onClick = { activeCategory = SettingsCategory.TRACKING }
                     )
                     SettingsCategoryCard(
@@ -541,6 +544,15 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            AutoStartStopCard(
+                autoStartEnabled = autoStartEnabled,
+                autoStopEnabled = autoStopEnabled,
+                autoStopMinutes = autoStopMinutes,
+                onAutoStartChange = viewModel::setAutoStartEnabled,
+                onAutoStopChange = viewModel::setAutoStopEnabled,
+                onAutoStopMinutesChange = viewModel::setAutoStopMinutes
+            )
 
             // ============================================================
             // 3. SPEED ALERT

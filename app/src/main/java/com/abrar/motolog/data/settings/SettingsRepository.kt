@@ -74,6 +74,9 @@ class SettingsRepository @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val AUTO_PAUSE_ENABLED = booleanPreferencesKey("auto_pause_enabled")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val AUTO_START_ENABLED = booleanPreferencesKey("auto_start_enabled")
+        val AUTO_STOP_ENABLED = booleanPreferencesKey("auto_stop_enabled")
+        val AUTO_STOP_MINUTES = intPreferencesKey("auto_stop_minutes")
         val USE_METRIC_UNITS = booleanPreferencesKey("use_metric_units")
         val FUEL_UNIT = stringPreferencesKey("fuel_unit")
         val CURRENCY_SYMBOL = stringPreferencesKey("currency_symbol")
@@ -119,6 +122,8 @@ class SettingsRepository @Inject constructor(
     // ============================================================
 
     companion object {
+        const val DEFAULT_AUTO_STOP_MINUTES = 15
+
         const val DEFAULT_DASHBOARD_TEXT_COLOR = 0xFFEFECE4L
         const val DEFAULT_DASHBOARD_BG_COLOR = 0xFF16161AL
         const val DEFAULT_DASHBOARD_ACCENT_COLOR = 0xFFEB674BL
@@ -243,6 +248,32 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { prefs ->
             prefs[Keys.AUTO_PAUSE_ENABLED] = enabled
         }
+    }
+
+    // ============================================================
+    // Auto start / auto stop
+    // ============================================================
+
+    /** Start recording when Android's motion detection says the rider set off. Off by default. */
+    val autoStartEnabled: Flow<Boolean> = settingsData.map { prefs -> prefs[Keys.AUTO_START_ENABLED] ?: false }
+
+    suspend fun setAutoStartEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.AUTO_START_ENABLED] = enabled }
+    }
+
+    /** Save the ride on its own after the bike has not moved for [autoStopMinutes]. */
+    val autoStopEnabled: Flow<Boolean> = settingsData.map { prefs -> prefs[Keys.AUTO_STOP_ENABLED] ?: true }
+
+    suspend fun setAutoStopEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.AUTO_STOP_ENABLED] = enabled }
+    }
+
+    val autoStopMinutes: Flow<Int> = settingsData.map { prefs ->
+        (prefs[Keys.AUTO_STOP_MINUTES] ?: DEFAULT_AUTO_STOP_MINUTES).coerceIn(1, 120)
+    }
+
+    suspend fun setAutoStopMinutes(minutes: Int) {
+        dataStore.edit { prefs -> prefs[Keys.AUTO_STOP_MINUTES] = minutes.coerceIn(1, 120) }
     }
 
     // ============================================================

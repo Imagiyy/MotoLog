@@ -36,6 +36,10 @@ interface RidePointDao {
     @Query("DELETE FROM ride_points WHERE rideId = :rideId")
     suspend fun deletePointsForRide(rideId: Long)
 
+    /** Drops the standing-still tail an auto-stopped ride recorded while waiting. */
+    @Query("DELETE FROM ride_points WHERE rideId = :rideId AND timestamp > :afterMs")
+    suspend fun deletePointsAfter(rideId: Long, afterMs: Long)
+
     @Query("SELECT * FROM ride_points ORDER BY rideId ASC, timestamp ASC")
     suspend fun getAllPointsOnce(): List<RidePointEntity>
 

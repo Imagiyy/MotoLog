@@ -28,6 +28,7 @@ import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.TrackingConstants
 import com.abrar.motolog.shared.domain.engine.AutoPauseStateMachine
+import com.abrar.motolog.shared.domain.engine.AutoStopPolicy
 import com.abrar.motolog.shared.domain.engine.ElevationCalculator
 import com.abrar.motolog.shared.domain.engine.PointFilterResult
 import com.abrar.motolog.shared.domain.engine.RideCalculator
@@ -184,6 +185,11 @@ class TrackingService : Service() {
     @Volatile private var lastNotificationInputs = NotificationInputs()
     @Volatile private var lastNotification: Notification? = null
     @Volatile private var currentLocationIssue = LocationIssue.NONE
+
+    /** Ends the ride after the bike has stood still for the set time (see AutoStopPolicy). */
+    private val autoStop = AutoStopPolicy()
+    /** Set when auto stop asked for the stop: the ride is trimmed back to when it last moved. */
+    @Volatile private var autoStopTrimAtMs: Long? = null
 
     private val currentSamplingRateMs = AtomicLong(TrackingConstants.LOCATION_UPDATE_INTERVAL_MS)
 
@@ -482,8 +488,14 @@ class TrackingService : Service() {
         currentLocationIssue = LocationIssue.NONE
         lastNotificationInputs = NotificationInputs()
         speedAlertEngine.reset()
+        autoStopTrimAtMs = null
+        autoStop.enabled = settingsRepository.autoStopEnabled.firstOrNull() ?: true
+        autoStop.stopAfterMs = (settingsRepository.autoStopMinutes.firstOrNull()
+            ?: SettingsRepository.DEFAULT_AUTO_STOP_MINUTES) * 60_000L
+        autoStop.onRideStarted(clock.currentTimeMillis())
         serviceStatus.onSessionStarted()
         rideNotificationManager.cancelRideInterrupted()
+        rideNotificationManager.cancelAutoStartPrompt()
         acquireTrackingWakeLock()
 
         try {
@@ -670,6 +682,12 @@ class TrackingService : Service() {
                 }
             }
             launch {
+                settingsRepository.autoStopEnabled.collect { autoStop.enabled = it }
+            }
+            launch {
+                settingsRepository.autoStopMinutes.collect { autoStop.stopAfterMs = it * 60_000L }
+            }
+            launch {
                 settingsRepository.useMetricUnits.collect { metric ->
                     isMetricUnits = metric
                 }
@@ -828,6 +846,7 @@ class TrackingService : Service() {
                         Triple(forceGap, ps, 0.0)
                     }
                     val measuredSpeedKmh = (filterResult as? PointFilterResult.Accepted)?.measuredSpeedKmh ?: speedKmh
+                    autoStop.onSpeed(measuredSpeedKmh, pointTimestamp)
 
                     // Evaluate speed alert
                     val alertFired = speedAlertEngine.evaluate(
@@ -963,6 +982,13 @@ class TrackingService : Service() {
                 val (stats, pauseState) = calculatorMutex.withLock {
                     rideCalculator.stats to rideCalculator.autoPauseStateMachine.pauseState
                 }
+                if (serviceState == ServiceState.TRACKING && autoStopTrimAtMs == null &&
+                    autoStop.shouldStop(clock.currentTimeMillis(), pauseState)
+                ) {
+                    Log.i(TAG, "Auto stop: no movement for ${autoStop.stopAfterMs / 60_000} min")
+                    autoStopTrimAtMs = autoStop.lastMovingAtMs
+                    commandChannel.trySend(PendingCommand(ServiceCommand.STOP, startIds.latestStartId, 0L))
+                }
                 if (isTimedOut && !isGpsLost.get() && stats.acceptedPointCount > 0) {
                     isGpsLost.set(true)
 
@@ -1041,6 +1067,7 @@ class TrackingService : Service() {
      */
     private suspend fun handleResume() {
         if (serviceState != ServiceState.TRACKING) return
+        autoStop.onResumed(clock.currentTimeMillis())
         val resumeElapsed = SystemClock.elapsedRealtime()
         val anchorElapsed = firstFixElapsedMs
         val resumeTimestamp = if (anchorElapsed != null) {
@@ -1141,6 +1168,9 @@ class TrackingService : Service() {
                     } catch (_: Exception) {
                         // Non-critical
                     }
+                    if (autoStopTrimAtMs != null) {
+                        rideNotificationManager.showRideAutoSaved(completedRide.id, finalStats.totalDistanceMeters, isMetricUnits)
+                    }
                     completionSummary = Triple(
                         finalStats.totalDistanceMeters / 1000.0,
                         finalStats.avgMovingSpeedKmh,
@@ -1203,7 +1233,13 @@ class TrackingService : Service() {
     }
 
     private suspend fun finalizeRide(rideId: Long, finalStats: RideStats): RideEntity = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
+        val stoppedAt = System.currentTimeMillis()
+        // Auto stop: the ride really ended when the bike last moved, not after the wait.
+        val trimAt = autoStopTrimAtMs?.takeIf { it in 1 until stoppedAt }
+        if (trimAt != null) ridePointDao.deletePointsAfter(rideId, trimAt)
+        val trimmedMs = if (trimAt != null) stoppedAt - trimAt else 0L
+        val now = stoppedAt - trimmedMs
+        val elapsedMs = (finalStats.elapsedTimeMs - trimmedMs).coerceAtLeast(finalStats.movingTimeMs)
         val existingRide = rideDao.getRideById(rideId)
         val startTime = existingRide?.startTime ?: now
         val rideName = if (existingRide?.name.isNullOrBlank()) {
@@ -1220,10 +1256,10 @@ class TrackingService : Service() {
             startTime = startTime,
             endTime = now,
             distanceMeters = finalStats.totalDistanceMeters,
-            elapsedTimeMs = finalStats.elapsedTimeMs,
+            elapsedTimeMs = elapsedMs,
             movingTimeMs = finalStats.movingTimeMs,
             avgMovingSpeedMs = finalStats.avgMovingSpeedKmh / 3.6,
-            overallAvgSpeedMs = finalStats.avgOverallSpeedKmh / 3.6,
+            overallAvgSpeedMs = if (elapsedMs > 0L) finalStats.totalDistanceMeters / (elapsedMs / 1000.0) else 0.0,
             maxSpeedMs = finalStats.maxSpeedKmh / 3.6,
             status = RideStatus.COMPLETED,
             elevationGainMeters = elevationResult?.gainMeters ?: 0.0,

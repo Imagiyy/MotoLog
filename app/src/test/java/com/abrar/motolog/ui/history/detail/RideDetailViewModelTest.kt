@@ -300,6 +300,7 @@ class RideDetailViewModelTest {
             points.asSequence().filter { it.rideId == rideId }.drop(offset).take(limit).toList()
         override suspend fun getPointCount(rideId: Long): Int = points.count { it.rideId == rideId }
         override suspend fun deletePointsForRide(rideId: Long) { points.removeAll { it.rideId == rideId } }
+        override suspend fun deletePointsAfter(rideId: Long, afterMs: Long) { points.removeAll { it.rideId == rideId && it.timestamp > afterMs } }
         override suspend fun getAllPointsOnce(): List<RidePointEntity> = points.toList()
         override suspend fun getTotalPointCount(): Int = points.size
         override suspend fun getPointsPaged(limit: Int, offset: Int): List<RidePointEntity> = points.drop(offset).take(limit)

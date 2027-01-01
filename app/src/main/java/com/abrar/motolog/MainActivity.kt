@@ -167,6 +167,16 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         val bikeId = intent.getLongExtra("EXTRA_NAV_BIKE_ID", -1L)
         val requestStop = intent.getBooleanExtra("EXTRA_REQUEST_STOP", false)
+        if (intent.getBooleanExtra(com.abrar.motolog.service.RideNotificationManager.EXTRA_START_RIDE, false)) {
+            // Auto start prompt: the rider tapped "Start ride".
+            intent.removeExtra(com.abrar.motolog.service.RideNotificationManager.EXTRA_START_RIDE)
+            val state = trackingRepository.sessionState.value
+            if (state is com.abrar.motolog.shared.domain.repository.TrackingSessionState.Idle ||
+                state is com.abrar.motolog.shared.domain.repository.TrackingSessionState.Stopped
+            ) {
+                trackingRepository.startTracking()
+            }
+        }
         when {
             bikeId > 0L -> navEventChannel.trySend(NavIntentEvent.NavigateToBike(bikeId))
             requestStop -> navEventChannel.trySend(NavIntentEvent.RequestStopRide)
