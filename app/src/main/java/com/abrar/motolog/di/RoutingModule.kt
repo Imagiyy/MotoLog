@@ -32,6 +32,12 @@ abstract class RoutingModule {
 
     @Binds
     @Singleton
+    abstract fun bindRoadPathFinder(
+        impl: com.abrar.motolog.data.routing.HybridRoutingRepository
+    ): com.abrar.motolog.data.routing.RoadPathFinder
+
+    @Binds
+    @Singleton
     abstract fun bindPhoneRouter(
         impl: com.abrar.motolog.data.routing.offline.BRouterRoutingEngine
     ): com.abrar.motolog.data.routing.offline.PhoneRouter

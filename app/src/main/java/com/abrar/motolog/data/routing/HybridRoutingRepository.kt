@@ -32,7 +32,7 @@ class HybridRoutingRepository @Inject constructor(
     private val onPhone: PhoneRouter,
     private val osrm: OsrmRoutingRepository,
     private val settingsRepository: SettingsRepository
-) : RoutingRepository {
+) : RoutingRepository, RoadPathFinder {
 
     @Volatile private var lastSuccessfulRequest: RouteRequest? = null
 
@@ -91,6 +91,20 @@ class HybridRoutingRepository @Inject constructor(
         }
     }
 
+    /**
+     * Same order as routes, but without touching the navigation session ([refreshRoute]).
+     * The phone only takes short gaps: a long search would hold the engine for seconds.
+     */
+    override suspend fun roadPath(from: LocationPoint, to: LocationPoint): List<LocationPoint>? {
+        val request = RouteRequest(origin = from, destination = to, alternatives = false)
+        if (onlineAllowed()) {
+            osrm.calculateRoute(request).getOrNull()?.firstOrNull()?.let { return it.geometry }
+        }
+        val chord = RideCalculator.haversineDistanceMeters(from.latitude, from.longitude, to.latitude, to.longitude)
+        if (chord > PHONE_PATH_MAX_M || onPhone.missingRoadData(from, to).isNotEmpty()) return null
+        return onPhone.calculateRoute(request).getOrNull()?.firstOrNull()?.geometry
+    }
+
     private suspend fun phoneRoute(request: RouteRequest): Result<List<PlannedRoute>> =
         onPhone.calculateRoute(request.copy(alternatives = false))
 
@@ -115,5 +129,6 @@ class HybridRoutingRepository @Inject constructor(
 
     private companion object {
         const val PHONE_DISTANCE_RADIUS_M = 50_000.0
+        const val PHONE_PATH_MAX_M = 30_000.0
     }
 }

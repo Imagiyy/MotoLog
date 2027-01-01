@@ -11,6 +11,12 @@ import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.map.MapLibreMapProvider
 import com.abrar.motolog.data.map.OpenFreeMapStyleProvider
 import com.abrar.motolog.domain.engine.RouteMapPreparer
+import com.abrar.motolog.domain.engine.TrackGap
+import com.abrar.motolog.data.routing.RoadPathFinder
+import com.abrar.motolog.shared.domain.engine.RideCalculator
+import com.abrar.motolog.shared.domain.model.LocationPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import com.abrar.motolog.shared.domain.engine.RideChartPreparer
 import com.abrar.motolog.domain.repository.RideRepository
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
@@ -55,7 +61,8 @@ class RideDetailViewModel internal constructor(
     private val mapProvider: MapProvider,
     private val settingsRepository: SettingsRepository?,
     private val ridePointDao: RidePointDao?,
-    internal var defaultDispatcher: CoroutineDispatcher
+    internal var defaultDispatcher: CoroutineDispatcher,
+    private val roadPathFinder: RoadPathFinder? = null
 ) : ViewModel() {
 
     @Inject
@@ -66,7 +73,8 @@ class RideDetailViewModel internal constructor(
         savedStateHandle: SavedStateHandle,
         mapProvider: MapProvider,
         settingsRepository: SettingsRepository? = null,
-        ridePointDao: RidePointDao? = null
+        ridePointDao: RidePointDao? = null,
+        roadPathFinder: RoadPathFinder? = null
     ) : this(
         rideRepository,
         rideDao,
@@ -75,7 +83,8 @@ class RideDetailViewModel internal constructor(
         mapProvider,
         settingsRepository,
         ridePointDao,
-        Dispatchers.Default
+        Dispatchers.Default,
+        roadPathFinder
     )
 
     internal constructor(
@@ -143,11 +152,12 @@ class RideDetailViewModel internal constructor(
                 )
             }
 
+            var entities: List<RidePointEntity> = emptyList()
             val visuals = withContext(defaultDispatcher) {
                 val track = loadRideTrack(rideId)
                 splitsByInterval = track.splitsByInterval
                 val points = track.displayPoints
-                val entities = points.map { point ->
+                entities = points.map { point ->
                     RidePointEntity(
                         rideId = rideId,
                         timestamp = point.timestampEpochMs,
@@ -178,6 +188,7 @@ class RideDetailViewModel internal constructor(
                     profileSeries = visuals.third
                 )
             }
+            followRoadsAcrossGaps(entities)
         }
     }
 
@@ -200,6 +211,38 @@ class RideDetailViewModel internal constructor(
         return RideTrackLoader.load(dao.getPointCount(rideId), splitBaseMeters) { offset, limit ->
             dao.getPointsForRidePaged(rideId = rideId, limit = limit, offset = offset).map { it.toGpsPoint() }
         }
+    }
+
+    /**
+     * The map first bridges GPS dropouts with straight lines; this redraws longer ones along
+     * the road between the two fixes (online router, or the phone's for short gaps), keeping
+     * a road only when it is a believable path for the time the gap lasted.
+     */
+    private suspend fun followRoadsAcrossGaps(entities: List<RidePointEntity>) {
+        val finder = roadPathFinder ?: return
+        val gaps = withContext(defaultDispatcher) { RouteMapPreparer.findGaps(entities) }
+            .filter { it.chordMeters in ROAD_FILL_MIN_METERS..ROAD_FILL_MAX_METERS }
+            .take(MAX_ROAD_FILLS)
+        if (gaps.isEmpty()) return
+        val paths = mutableMapOf<Long, List<LocationPoint>>()
+        for (gap in gaps) {
+            val path = try {
+                withTimeoutOrNull(ROAD_FILL_TIMEOUT_MS) {
+                    finder.roadPath(
+                        LocationPoint(gap.fromLatitude, gap.fromLongitude),
+                        LocationPoint(gap.toLatitude, gap.toLongitude)
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: continue
+            if (isBelievableRoad(gap, path)) paths[gap.key] = path
+        }
+        if (paths.isEmpty()) return
+        val map = withContext(defaultDispatcher) { RouteMapPreparer.prepare(entities, roadPaths = paths) }
+        _uiState.update { it.copy(routeMap = map) }
     }
 
     private fun RidePointEntity.toGpsPoint() = com.abrar.motolog.shared.domain.model.GpsPoint(
@@ -428,6 +471,25 @@ class RideDetailViewModel internal constructor(
                     ).show()
                 }
             }
+        }
+    }
+
+    internal companion object {
+        /** Shorter gaps look fine as a straight line. */
+        const val ROAD_FILL_MIN_METERS = 200.0
+        const val ROAD_FILL_MAX_METERS = 100_000.0
+        const val MAX_ROAD_FILLS = 30
+        private const val ROAD_FILL_TIMEOUT_MS = 15_000L
+
+        /** A road much longer than the straight line is a different road, not the one ridden. */
+        fun isBelievableRoad(gap: TrackGap, path: List<LocationPoint>): Boolean {
+            if (path.size < 2) return false
+            val roadMeters = path.zipWithNext { a, b ->
+                RideCalculator.haversineDistanceMeters(a.latitude, a.longitude, b.latitude, b.longitude)
+            }.sum()
+            val chord = gap.chordMeters
+            if (roadMeters > maxOf(chord * 2.5, chord + 1_500.0)) return false
+            return RouteMapPreparer.bridge(gap, path) != null
         }
     }
 }
