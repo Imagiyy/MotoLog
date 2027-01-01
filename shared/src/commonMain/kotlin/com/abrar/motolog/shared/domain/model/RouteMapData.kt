@@ -6,7 +6,12 @@ data class RouteMapData(
     val start: RouteMapPoint?,
     val end: RouteMapPoint?,
     val minSpeedKmh: Double,
-    val maxSpeedKmh: Double
+    val maxSpeedKmh: Double,
+    /**
+     * The whole track as continuous lines (recorded stretches joined across bridged gaps),
+     * drawn under the speed colours so the route never looks broken when zoomed out.
+     */
+    val outline: List<List<RouteMapPoint>> = emptyList()
 )
 
 data class RouteMapSegment(

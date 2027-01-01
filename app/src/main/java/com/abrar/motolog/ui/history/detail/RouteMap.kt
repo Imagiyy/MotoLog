@@ -43,6 +43,8 @@ import org.maplibre.compose.expressions.dsl.const
 import org.maplibre.compose.interaction.MapInteractions
 import org.maplibre.compose.layers.CircleLayer
 import org.maplibre.compose.layers.LineLayer
+import org.maplibre.compose.expressions.value.LineCap
+import org.maplibre.compose.expressions.value.LineJoin
 import org.maplibre.compose.map.AndroidRenderMode
 import org.maplibre.compose.map.MapEvent
 import org.maplibre.compose.map.MapUiOptions
@@ -150,6 +152,7 @@ fun RouteMap(
             bucketMultiLineJson(segs)
         }
     }
+    val outlineGeoJson = remember(route) { bucketMultiLineJson(route.outline) }
     val startGeoJson = remember(route.start) {
         route.start?.let { pointJson(it.latitude, it.longitude) } ?: EMPTY_GEOJSON
     }
@@ -161,20 +164,26 @@ fun RouteMap(
         baseStyle = BaseStyle.Uri(styleUrl),
         initialCameraPosition = initialCameraPosition
     ) {
-        val s0 = rememberGeoJsonSource(GeoJsonData.JsonString(bucketGeoJsons[0]))
-        LineLayer(id = "route-b0", source = s0, color = const(bucketColors[0]), width = const(4.dp))
+        // One continuous line under the speed colours (white edge, then a neutral track colour):
+        // zoomed out, the coloured pieces are tiny and the map simplifies them away, so without
+        // this the route looked dotted.
+        val sOutline = rememberGeoJsonSource(GeoJsonData.JsonString(outlineGeoJson))
+        LineLayer(
+            id = "route-casing", source = sOutline, color = const(Color.White), width = const(7.dp),
+            cap = const(LineCap.Round), join = const(LineJoin.Round)
+        )
+        LineLayer(
+            id = "route-outline", source = sOutline, color = const(bucketColors[2]), width = const(4.dp),
+            cap = const(LineCap.Round), join = const(LineJoin.Round)
+        )
 
-        val s1 = rememberGeoJsonSource(GeoJsonData.JsonString(bucketGeoJsons[1]))
-        LineLayer(id = "route-b1", source = s1, color = const(bucketColors[1]), width = const(4.dp))
-
-        val s2 = rememberGeoJsonSource(GeoJsonData.JsonString(bucketGeoJsons[2]))
-        LineLayer(id = "route-b2", source = s2, color = const(bucketColors[2]), width = const(4.dp))
-
-        val s3 = rememberGeoJsonSource(GeoJsonData.JsonString(bucketGeoJsons[3]))
-        LineLayer(id = "route-b3", source = s3, color = const(bucketColors[3]), width = const(4.dp))
-
-        val s4 = rememberGeoJsonSource(GeoJsonData.JsonString(bucketGeoJsons[4]))
-        LineLayer(id = "route-b4", source = s4, color = const(bucketColors[4]), width = const(4.dp))
+        bucketGeoJsons.forEachIndexed { b, json ->
+            val source = rememberGeoJsonSource(GeoJsonData.JsonString(json))
+            LineLayer(
+                id = "route-b$b", source = source, color = const(bucketColors[b]), width = const(4.dp),
+                cap = const(LineCap.Round), join = const(LineJoin.Round)
+            )
+        }
 
         val sStart = rememberGeoJsonSource(GeoJsonData.JsonString(startGeoJson))
         CircleLayer(id = "route-start", source = sStart, color = const(themeColors.gpsGood), radius = const(7.dp))

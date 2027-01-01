@@ -42,6 +42,7 @@ object RouteMapPreparer {
     const val MAX_BRIDGE_SPEED_KMH: Double = 200.0
 
     private const val MAX_ACCURACY_METERS = 25f
+    private const val SMOOTHING_RADIUS = 3
 
     private class Run(val points: List<RouteDownsampler.RoutePoint>, val gapBefore: TrackGap?)
 
@@ -75,17 +76,27 @@ object RouteMapPreparer {
         val minSpeed = scale?.minSpeedKmh ?: 0.0
         val maxSpeed = scale?.maxSpeedKmh ?: 1.0
         val segments = mutableListOf<RouteMapSegment>()
+        val outline = mutableListOf<MutableList<RouteMapPoint>>()
         downsampledRuns.forEach { run ->
-            run.gapBefore?.let { gap -> bridge(gap, roadPaths[gap.key])?.let { (speed, line) ->
+            val bridged = run.gapBefore?.let { gap -> bridge(gap, roadPaths[gap.key]) }
+            if (bridged != null) {
+                val (speed, line) = bridged
                 segments += RouteMapSegment(bucket(speed, minSpeed, maxSpeed), line)
-            } }
+                outline.lastOrNull()?.addAll(line.drop(1).dropLast(1)) ?: outline.add(line.dropLast(1).toMutableList())
+            } else {
+                outline += mutableListOf<RouteMapPoint>()
+            }
+            outline.last().addAll(run.points.map { it.toMapPoint() })
             val chunk = run.points
             if (chunk.size < 2) return@forEach
-            var currentBucket = bucket(chunk[0].speedKmh, minSpeed, maxSpeed)
+            // Colour by a short moving average: raw GPS speed flickers between buckets point to
+            // point, which cut the line into slivers that vanish when zoomed out.
+            val smoothed = smoothSpeeds(chunk)
+            var currentBucket = bucket(smoothed[0], minSpeed, maxSpeed)
             var currentPoints = mutableListOf(chunk[0].toMapPoint())
             for (index in 1 until chunk.size) {
                 val point = chunk[index]
-                val pointBucket = bucket(point.speedKmh, minSpeed, maxSpeed)
+                val pointBucket = bucket(smoothed[index], minSpeed, maxSpeed)
                 currentPoints.add(point.toMapPoint())
                 if (pointBucket != currentBucket) {
                     segments += RouteMapSegment(currentBucket, currentPoints.toList())
@@ -101,8 +112,21 @@ object RouteMapPreparer {
             start = downsampled.first().toMapPoint(),
             end = downsampled.last().toMapPoint(),
             minSpeedKmh = minSpeed,
-            maxSpeedKmh = maxSpeed
+            maxSpeedKmh = maxSpeed,
+            outline = outline.filter { it.size >= 2 }
         )
+    }
+
+    /** Centred moving average over [SMOOTHING_RADIUS] points on each side. */
+    private fun smoothSpeeds(points: List<RouteDownsampler.RoutePoint>): DoubleArray {
+        val n = points.size
+        val prefix = DoubleArray(n + 1)
+        for (i in 0 until n) prefix[i + 1] = prefix[i] + points[i].speedKmh
+        return DoubleArray(n) { i ->
+            val from = maxOf(0, i - SMOOTHING_RADIUS)
+            val to = minOf(n - 1, i + SMOOTHING_RADIUS)
+            (prefix[to + 1] - prefix[from]) / (to - from + 1)
+        }
     }
 
     /** Average speed across the gap and the line to draw, or null when it is not plausible. */
