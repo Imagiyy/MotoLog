@@ -74,6 +74,16 @@ class NavigationVoiceEngine {
     }
 
     /**
+     * The rider reached one of the route's stops: "You've reached Stop 1." Guidance carries on to
+     * the next leg by itself.
+     */
+    fun onStopReached(stopLabel: String, stopName: String? = null): VoiceAnnouncement {
+        val shortName = stopName?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
+        val text = if (shortName != null) "You've reached $stopLabel, $shortName." else "You've reached $stopLabel."
+        return VoiceAnnouncement(text = text, isUrgent = true)
+    }
+
+    /**
      * Evaluate incoming navigation progress and determine whether a voice announcement
      * should be delivered.
      *
@@ -303,7 +313,9 @@ class NavigationVoiceEngine {
             ManeuverType.MERGE -> "merge$ontoStreet"
             ManeuverType.RAMP -> "take the ramp$ontoStreet"
             ManeuverType.FORK -> "take the fork$ontoStreet"
-            ManeuverType.ARRIVE -> "arrive at destination"
+            ManeuverType.ARRIVE -> if (instruction.stopIndex != null && customText.isNotEmpty()) {
+                customText.replaceFirstChar { it.lowercase() }
+            } else "arrive at destination"
             ManeuverType.UNKNOWN -> if (customText.isNotEmpty()) customText else "continue$onStreet"
         }
     }

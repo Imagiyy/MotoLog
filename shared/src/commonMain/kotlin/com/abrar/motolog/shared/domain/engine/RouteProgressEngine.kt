@@ -2,6 +2,7 @@ package com.abrar.motolog.shared.domain.engine
 
 import com.abrar.motolog.shared.domain.TrackingConstants
 import com.abrar.motolog.shared.domain.model.LocationPoint
+import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.shared.domain.model.NavigationStatus
 import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteProgress
@@ -22,6 +23,9 @@ import kotlin.math.sqrt
  * 5. Time-sustained off-route warning (40m for 5s) and automatic reroute trigger (80m for 10s).
  * 6. Reroute cooldown to prevent request loops and provider quota waste.
  * 7. Graceful handling of degraded GPS fixes and signal loss.
+ * 8. Multi-stop routes: tracks which stop is next ([passedStopCount]); a stop counts as reached when
+ *    the rider gets close to it or rides past it along the route, and the destination only counts
+ *    once every stop is behind the rider (so a round trip does not "arrive" at the start).
  *
  * No Android dependencies — fully unit-testable across JVM and iOS.
  */
@@ -68,13 +72,34 @@ class RouteProgressEngine(
     private var rerouteStartTimeMs: Long? = null
     private var lastRerouteTimestampMs: Long? = null
 
+    /** Along-route (geometric) distance of each stop, and the geometry vertex it sits on. */
+    private var stopDistances: DoubleArray = DoubleArray(0)
+    private var stopPointIndices: IntArray = IntArray(0)
+
+    /** Index of each stop's ARRIVE instruction, or -1 when the route has none for it. */
+    private var stopArriveInstruction: IntArray = IntArray(0)
+
+    /** Stops of [currentRoute] behind the rider (reached or skipped). */
+    var passedStopCount: Int = 0
+        private set
+
+    /** Number of stops on [currentRoute] (not counting the destination). */
+    val stopCount: Int
+        get() = stopDistances.size
+
+    /** Index in [PlannedRoute.stops] of the next stop, or null when every stop is behind the rider. */
+    val nextStopIndex: Int?
+        get() = passedStopCount.takeIf { it < stopCount }
+
     /**
      * Set or replace the active navigation route.
      * Precomputes cumulative segment distances and initializes tracking state.
      *
      * @param isReroute When true, preserves active reroute cooldown to avoid immediate retrigger loops.
+     * @param passedStops Stops already behind the rider, e.g. from [RouteProgress.passedStopCount] of a
+     *   session restored after the app was killed.
      */
-    fun setRoute(route: PlannedRoute, isReroute: Boolean = false) {
+    fun setRoute(route: PlannedRoute, isReroute: Boolean = false, passedStops: Int = 0) {
         currentRoute = route
         val geometry = route.geometry
         if (geometry.size < 2) {
@@ -117,6 +142,9 @@ class RouteProgressEngine(
             previousIndex = clamped
         }
 
+        setUpStops(route, lastPointIndex)
+        passedStopCount = passedStops.coerceIn(0, stopCount)
+
         lastMatchedSegmentIndex = 0
         maxDistanceAlongRouteMeters = 0.0
         warningStartTimeMs = null
@@ -133,8 +161,70 @@ class RouteProgressEngine(
             crossTrackDistanceMeters = 0.0,
             status = NavigationStatus.ON_ROUTE,
             currentInstructionIndex = findUpcomingInstructionIndex(0.0),
-            timestamp = route.calculatedAtTimestamp
+            timestamp = route.calculatedAtTimestamp,
+            passedStopCount = passedStopCount
         )
+    }
+
+    /**
+     * Where each stop is on the polyline. The router's leg ends are exact; without them (or when
+     * they don't match the stop list) the nearest vertex is searched forward, stop by stop.
+     */
+    private fun setUpStops(route: PlannedRoute, lastPointIndex: Int) {
+        val count = if (route.stops.isNotEmpty()) route.stops.size else (route.legs.size - 1).coerceAtLeast(0)
+        val indices = when {
+            count == 0 -> emptyList()
+            route.legs.size == count + 1 -> route.legs.take(count).map { it.endPointIndex }
+            else -> com.abrar.motolog.shared.domain.model.legEndIndices(
+                route.geometry,
+                route.stops.map { it.toLocationPoint() }
+            )
+        }
+        var previous = 0
+        stopPointIndices = IntArray(count) { k ->
+            indices[k].coerceIn(0, lastPointIndex).coerceAtLeast(previous).also { previous = it }
+        }
+        stopDistances = DoubleArray(count) { k -> cumulativeDistances.getOrElse(stopPointIndices[k]) { 0.0 } }
+        stopArriveInstruction = IntArray(count) { k ->
+            route.instructions.indexOfFirst { it.maneuverType == ManeuverType.ARRIVE && it.stopIndex == k }
+                .takeIf { it >= 0 }
+                ?: route.instructions.indices.firstOrNull { i ->
+                    route.instructions[i].maneuverType == ManeuverType.ARRIVE &&
+                        i < route.instructions.lastIndex &&
+                        instructionDistances[i] >= stopDistances[k] - 1.0
+                }
+                ?: -1
+        }
+    }
+
+    /**
+     * Rider chose to skip the next stop: it counts as passed from now on (no "reached" announcement,
+     * and the destination can be reached without it). Returns the updated progress.
+     */
+    fun skipNextStop(): RouteProgress? {
+        if (passedStopCount >= stopCount) return lastProgress
+        passedStopCount++
+        lastProgress = lastProgress?.let {
+            it.copy(
+                passedStopCount = passedStopCount,
+                currentInstructionIndex = findUpcomingInstructionIndex(it.distanceAlongRouteMeters)
+            )
+        }
+        return lastProgress
+    }
+
+    /** Distance along the route from the rider to the next stop (scaled like every rider-facing distance). */
+    fun getDistanceToNextStop(): Double? {
+        val k = nextStopIndex ?: return null
+        val along = lastProgress?.distanceAlongRouteMeters ?: 0.0
+        return max(0.0, stopDistances[k] - along) * distanceScale
+    }
+
+    /** Provider time model from the rider to the next stop, like [getRemainingModelDurationSeconds]. */
+    fun getModelDurationToNextStopSeconds(): Long? {
+        val k = nextStopIndex ?: return null
+        val along = lastProgress?.distanceAlongRouteMeters ?: 0.0
+        return modelDurationSeconds(along, stopDistances[k])
     }
 
     /**
@@ -163,6 +253,13 @@ class RouteProgressEngine(
         val progress = lastProgress
         if (progress?.status == NavigationStatus.ARRIVED) return 0L
         val along = progress?.distanceAlongRouteMeters ?: 0.0
+        return modelDurationSeconds(along, geometryLengthMeters)
+    }
+
+    /** Provider time model for the stretch between two along-route (geometric) distances. */
+    private fun modelDurationSeconds(fromAlong: Double, toAlong: Double): Long {
+        val route = currentRoute ?: return 0L
+        if (toAlong <= fromAlong) return 0L
         val instructions = route.instructions
         val stepDurationSum = instructions.sumOf { it.durationSeconds }
         if (instructions.isNotEmpty() && stepDurationSum > 0L && geometryLengthMeters > 0.0) {
@@ -172,19 +269,21 @@ class RouteProgressEngine(
                 val end = if (i + 1 < instructions.size) instructionDistances[i + 1] else geometryLengthMeters
                 val duration = instructions[i].durationSeconds.toDouble()
                 if (duration <= 0.0) continue
-                when {
-                    along <= start -> remaining += duration
-                    along >= end -> Unit
-                    else -> {
-                        val length = end - start
-                        remaining += if (length > 0.0) duration * (end - along) / length else 0.0
-                    }
+                // Overlap of this step [start, end] with the stretch [fromAlong, toAlong].
+                val lo = max(start, fromAlong)
+                val hi = min(end, toAlong)
+                val length = end - start
+                if (hi <= lo) {
+                    // A zero-length step (e.g. at the start) counts only if it is inside the stretch.
+                    if (length <= 0.0 && start >= fromAlong && start < toAlong) remaining += duration
+                    continue
                 }
+                remaining += if (length > 0.0) duration * (hi - lo) / length else 0.0
             }
             return remaining.toLong().coerceAtLeast(0L)
         }
         val fraction = if (geometryLengthMeters > 0.0) {
-            ((geometryLengthMeters - along) / geometryLengthMeters).coerceIn(0.0, 1.0)
+            ((toAlong.coerceAtMost(geometryLengthMeters) - fromAlong) / geometryLengthMeters).coerceIn(0.0, 1.0)
         } else 1.0
         return (route.expectedDurationSeconds * fraction).toLong().coerceAtLeast(0L)
     }
@@ -254,8 +353,17 @@ class RouteProgressEngine(
         )
         val speedKmh = if (point.speedMps != null) point.speedMps * 3.6 else 0.0
 
-        val hasArrived = distanceToDest <= immediateArrivalRadiusMeters ||
+        // A stop counts as reached when the rider gets close to it, like the destination.
+        while (passedStopCount < stopCount) {
+            val stop = geometry[stopPointIndices[passedStopCount]]
+            val toStop = RideCalculator.haversineDistanceMeters(point.latitude, point.longitude, stop.latitude, stop.longitude)
+            if (toStop <= arrivalRadiusMeters) passedStopCount++ else break
+        }
+
+        val hasArrived = passedStopCount >= stopCount && (
+            distanceToDest <= immediateArrivalRadiusMeters ||
                 (distanceToDest <= arrivalRadiusMeters && speedKmh <= arrivalSpeedConfirmationKmh)
+            )
 
         if (hasArrived) {
             val arrivedProgress = RouteProgress(
@@ -266,7 +374,8 @@ class RouteProgressEngine(
                 crossTrackDistanceMeters = distanceToDest,
                 status = NavigationStatus.ARRIVED,
                 currentInstructionIndex = if (route.instructions.isNotEmpty()) route.instructions.size - 1 else null,
-                timestamp = point.timestamp
+                timestamp = point.timestamp,
+                passedStopCount = passedStopCount
             )
             lastProgress = arrivedProgress
             return arrivedProgress
@@ -318,6 +427,14 @@ class RouteProgressEngine(
         } else if (matchResult.crossTrackDistanceMeters <= offRouteWarningMeters) {
             // Sustained backward movement on route: update max
             maxDistanceAlongRouteMeters = distanceAlongRoute
+        }
+
+        // A stop the rider has ridden past on the route is behind them too (they may not slow down).
+        while (passedStopCount < stopCount &&
+            matchResult.crossTrackDistanceMeters <= offRouteWarningMeters &&
+            distanceAlongRoute >= stopDistances[passedStopCount]
+        ) {
+            passedStopCount++
         }
 
         // Remaining is measured along the polyline from the snapped position, scaled to the provider total.
@@ -386,7 +503,8 @@ class RouteProgressEngine(
             crossTrackDistanceMeters = crossTrack,
             status = status,
             currentInstructionIndex = currentInstructionIdx,
-            timestamp = point.timestamp
+            timestamp = point.timestamp,
+            passedStopCount = passedStopCount
         )
 
         lastProgress = progress
@@ -444,6 +562,10 @@ class RouteProgressEngine(
         warningStartTimeMs = null
         rerouteStartTimeMs = null
         lastRerouteTimestampMs = null
+        stopDistances = DoubleArray(0)
+        stopPointIndices = IntArray(0)
+        stopArriveInstruction = IntArray(0)
+        passedStopCount = 0
     }
 
     private fun findBestSegmentInRange(
@@ -501,12 +623,26 @@ class RouteProgressEngine(
      */
     private fun findUpcomingInstructionIndex(distanceAlongRoute: Double): Int? {
         if (instructionDistances.isEmpty()) return null
-        for (i in instructionDistances.indices) {
+        for (i in firstInstructionAfterPassedStops() until instructionDistances.size) {
             if (instructionDistances[i] > distanceAlongRoute + INSTRUCTION_PASSED_EPSILON_METERS) {
                 return i
             }
         }
         return instructionDistances.size - 1
+    }
+
+    /**
+     * Once a stop is behind the rider its "Arrive at Stop" instruction (and the "Depart" that follows
+     * it) are done, even if the rider stopped a little short of the exact point.
+     */
+    private fun firstInstructionAfterPassedStops(): Int {
+        if (passedStopCount == 0) return 0
+        val arrive = stopArriveInstruction.getOrElse(passedStopCount - 1) { -1 }
+        if (arrive < 0) return 0
+        var next = arrive + 1
+        val instructions = currentRoute?.instructions.orEmpty()
+        if (instructions.getOrNull(next)?.maneuverType == ManeuverType.DEPART) next++
+        return next.coerceAtMost(instructionDistances.size - 1)
     }
 
     companion object {

@@ -34,6 +34,8 @@ enum class NavigationStatus {
  * @property status Current navigational state (on-route, warning, reroute needed, arrived, paused).
  * @property currentInstructionIndex Index of the active / upcoming maneuver in [PlannedRoute.instructions].
  * @property timestamp Monotonic or wall-clock timestamp (ms) when this progress snapshot was calculated.
+ * @property passedStopCount How many of the route's stops ([PlannedRoute.stops]) are behind the rider,
+ *   reached or skipped. The next stop is `stops[passedStopCount]`.
  */
 @Serializable
 data class RouteProgress(
@@ -44,5 +46,6 @@ data class RouteProgress(
     val crossTrackDistanceMeters: Double,
     val status: NavigationStatus,
     val currentInstructionIndex: Int? = null,
-    val timestamp: Long = 0L
+    val timestamp: Long = 0L,
+    val passedStopCount: Int = 0
 )
