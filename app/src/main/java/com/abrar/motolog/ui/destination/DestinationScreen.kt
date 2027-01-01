@@ -64,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,6 +99,10 @@ import com.abrar.motolog.shared.domain.model.LocationPoint
 import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteAvoidance
 import com.abrar.motolog.shared.domain.model.RouteProfile
+import com.abrar.motolog.ui.destination.routeinfo.FuelStationLayer
+import com.abrar.motolog.ui.destination.routeinfo.LocalRouteInfoState
+import com.abrar.motolog.ui.destination.routeinfo.RouteInfoSection
+import com.abrar.motolog.ui.destination.routeinfo.RouteInfoViewModel
 import com.abrar.motolog.ui.theme.MotoLogTelemetryTypography
 import com.abrar.motolog.ui.theme.ThemeColors
 import com.abrar.motolog.ui.theme.motoColors
@@ -127,9 +132,12 @@ fun DestinationScreen(
     onNavigateBack: () -> Unit,
     onNavigationStarted: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: DestinationViewModel = hiltViewModel()
+    viewModel: DestinationViewModel = hiltViewModel(),
+    routeInfoViewModel: RouteInfoViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val routeInfoState by routeInfoViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(uiState.selectedRoute) { routeInfoViewModel.onRouteChanged(uiState.selectedRoute) }
     val palette = MaterialTheme.motoColors
     // The map is always the light style, whatever the app theme.
     val isDarkMap = false
@@ -144,6 +152,7 @@ fun DestinationScreen(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    CompositionLocalProvider(LocalRouteInfoState provides routeInfoState) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -191,6 +200,7 @@ fun DestinationScreen(
                 modifier = Modifier.fillMaxSize()
             )
         }
+    }
     }
 }
 
@@ -1007,6 +1017,8 @@ private fun RouteSummaryCockpitCard(
                     }
                 }
 
+                RouteInfoSection(state = LocalRouteInfoState.current)
+
                 // Profile and Avoidances Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1158,6 +1170,7 @@ private fun RoutePreviewMapView(
     }
 
     val styleUrl = mapStyleProvider.getStyleUrl(isDarkTheme = isDarkMap)
+    val fuelStationPoints = LocalRouteInfoState.current.stationPoints
     val startLat = currentLocation?.latitude ?: destination?.latitude ?: 0.0
     val startLon = currentLocation?.longitude ?: destination?.longitude ?: 0.0
 
@@ -1189,6 +1202,9 @@ private fun RoutePreviewMapView(
             color = const(palette.accent),
             width = const(5.dp)
         )
+
+        // Fuel stations along the route (drawn under the start and end pucks)
+        FuelStationLayer(fuelStationPoints)
 
         // Start point puck
         val startGeoJson = remember(currentLocation) {

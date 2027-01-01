@@ -162,6 +162,7 @@ fun SettingsScreen(
     val routingAvoidHighways by viewModel.routingAvoidHighways.collectAsStateWithLifecycle()
     val routingAvoidUnpaved by viewModel.routingAvoidUnpaved.collectAsStateWithLifecycle()
     val routingAutoRerouteEnabled by viewModel.routingAutoRerouteEnabled.collectAsStateWithLifecycle()
+    val routeFuelWeatherEnabled by viewModel.routeFuelWeatherEnabled.collectAsStateWithLifecycle()
     val navigationFeatureEnabled by viewModel.navigationFeatureEnabled.collectAsStateWithLifecycle()
     val gpxPrivacyZoneEnabled by viewModel.gpxPrivacyZoneEnabled.collectAsStateWithLifecycle()
     val gpxPrivacyRadiusMeters by viewModel.gpxPrivacyRadiusMeters.collectAsStateWithLifecycle()
@@ -1101,6 +1102,35 @@ fun SettingsScreen(
                             Switch(
                                 checked = routingAutoRerouteEnabled,
                                 onCheckedChange = { viewModel.setRoutingAutoRerouteEnabled(it) }
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Fuel and weather on route",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (routingMode == RoutingMode.ON_PHONE_ONLY) {
+                                        "Needs online routing: it asks OpenStreetMap (Overpass) and Open-Meteo about your route"
+                                    } else {
+                                        "Show fuel stations and the forecast along a planned route, from OpenStreetMap (Overpass) and Open-Meteo"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = routeFuelWeatherEnabled,
+                                onCheckedChange = { viewModel.setRouteFuelWeatherEnabled(it) }
                             )
                         }
                     }

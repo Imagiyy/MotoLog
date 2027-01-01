@@ -116,6 +116,7 @@ class SettingsRepository @Inject constructor(
         val GPX_IMPORT_ADD_TO_ODO_DEFAULT = booleanPreferencesKey("gpx_import_add_to_odo_default")
         val GPX_PRIVACY_ZONE_ENABLED = booleanPreferencesKey("gpx_privacy_zone_enabled")
         val GPX_PRIVACY_RADIUS_METERS = intPreferencesKey("gpx_privacy_radius_meters")
+        val ROUTE_FUEL_WEATHER_ENABLED = booleanPreferencesKey("route_fuel_weather_enabled")
     }
 
     // ============================================================
@@ -715,6 +716,21 @@ class SettingsRepository @Inject constructor(
             gpxPrivacyRadiusMeters.first().toDouble()
         } else {
             0.0
+        }
+    }
+
+    // ============================================================
+    // Fuel and weather on route
+    // ============================================================
+
+    /** Look up fuel stations and weather along a planned route (online mode only). */
+    val routeFuelWeatherEnabled: Flow<Boolean> = settingsData.map { prefs ->
+        prefs[Keys.ROUTE_FUEL_WEATHER_ENABLED] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setRouteFuelWeatherEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.ROUTE_FUEL_WEATHER_ENABLED] = enabled
         }
     }
 }

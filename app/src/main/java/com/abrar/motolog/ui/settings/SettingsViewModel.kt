@@ -205,6 +205,9 @@ class SettingsViewModel @Inject constructor(
     val routingAutoRerouteEnabled: StateFlow<Boolean> = settingsRepository.routingAutoRerouteEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
+    val routeFuelWeatherEnabled: StateFlow<Boolean> = settingsRepository.routeFuelWeatherEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
+
     val navigationFeatureEnabled: StateFlow<Boolean> = settingsRepository.navigationFeatureEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
@@ -320,6 +323,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setRoutingAutoRerouteEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setRoutingAutoRerouteEnabled(enabled) }
+    }
+
+    fun setRouteFuelWeatherEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setRouteFuelWeatherEnabled(enabled) }
     }
 
     fun setNavigationFeatureEnabled(enabled: Boolean) {
