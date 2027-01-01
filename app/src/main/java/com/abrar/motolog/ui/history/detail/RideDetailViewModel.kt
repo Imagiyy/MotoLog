@@ -44,6 +44,9 @@ import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.shared.domain.engine.UnitConverter
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.first
+import com.abrar.motolog.shared.domain.stats.AchievementEngine
+import kotlinx.datetime.TimeZone
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -151,6 +154,7 @@ class RideDetailViewModel internal constructor(
                     renameCandidateName = ride?.name.orEmpty()
                 )
             }
+            if (ride != null) launch { loadUnlockedAchievements(ride.id) }
 
             var entities: List<RidePointEntity> = emptyList()
             val visuals = withContext(defaultDispatcher) {
@@ -190,6 +194,26 @@ class RideDetailViewModel internal constructor(
             }
             followRoadsAcrossGaps(entities)
         }
+    }
+
+    /**
+     * Achievements are worked out from ride summaries (no points), so this is cheap even with
+     * thousands of rides. A failure here must never break the detail screen.
+     */
+    private suspend fun loadUnlockedAchievements(rideId: Long) {
+        val titles = try {
+            val isMetric = settingsRepository?.useMetricUnits?.firstOrNull() ?: true
+            val summaries = rideRepository.observeRideSummaries().first()
+            withContext(defaultDispatcher) {
+                AchievementEngine.unlockedByRide(rideId, summaries, TimeZone.currentSystemDefault(), isMetric)
+                    .map { it.achievement.title(isMetric) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        _uiState.update { it.copy(unlockedAchievements = titles) }
     }
 
     /**

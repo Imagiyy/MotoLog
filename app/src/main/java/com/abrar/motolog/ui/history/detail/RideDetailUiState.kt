@@ -32,5 +32,7 @@ data class RideDetailUiState(
     val isVisualsLoading: Boolean = true,
     val showOverallStats: Boolean = false,
     val isRenameDialogOpen: Boolean = false,
-    val renameCandidateName: String = ""
+    val renameCandidateName: String = "",
+    /** Titles of achievements this ride unlocked (first ride past the target), in catalogue order. */
+    val unlockedAchievements: List<String> = emptyList()
 )

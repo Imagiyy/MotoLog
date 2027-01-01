@@ -290,6 +290,27 @@ class RideDetailViewModelTest {
         testDispatcher
     )
 
+    @Test
+    fun unlockedAchievements_listsWhatThisRideUnlocked() = runTest(testDispatcher) {
+        val day = 86_400_000L
+        val first = RideEntity(id = 1L, startTime = 1_700_000_000_000L, distanceMeters = 20_000.0, status = RideStatus.COMPLETED)
+        val long = RideEntity(id = 2L, startTime = first.startTime + day, distanceMeters = 150_000.0, status = RideStatus.COMPLETED)
+        fakeRepository.seedRides(listOf(first, long))
+        fakeRideDao.rides[1L] = first
+        fakeRideDao.rides[2L] = long
+
+        val longVm = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 2L)), testDispatcher)
+        advanceUntilIdle()
+        val titles = longVm.uiState.value.unlockedAchievements
+        assertTrue(titles.contains("100 km in one ride"))
+        assertTrue(titles.contains("100 km in total"))
+        assertFalse(titles.contains("First ride"))
+
+        val firstVm = RideDetailViewModel(fakeRepository, fakeRideDao, fakeBikeDao, SavedStateHandle(mapOf("rideId" to 1L)), testDispatcher)
+        advanceUntilIdle()
+        assertTrue(firstVm.uiState.value.unlockedAchievements.contains("First ride"))
+    }
+
     private class FakeRidePointDao : RidePointDao {
         val points = mutableListOf<RidePointEntity>()
         override suspend fun insertAll(points: List<RidePointEntity>) { this.points.addAll(points) }

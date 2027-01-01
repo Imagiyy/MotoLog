@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -250,7 +251,8 @@ fun RideDetailScreen(
                         showOverallStats = uiState.showOverallStats,
                         useMetricUnits = useMetricUnits,
                         onToggleStatsMode = viewModel::toggleStatsMode,
-                        onChangeBike = viewModel::openChangeBikeDialog
+                        onChangeBike = viewModel::openChangeBikeDialog,
+                        unlockedAchievements = uiState.unlockedAchievements
                     )
                 }
             }
@@ -292,7 +294,8 @@ private fun RideDetailContent(
     showOverallStats: Boolean,
     useMetricUnits: Boolean = true,
     onToggleStatsMode: () -> Unit,
-    onChangeBike: () -> Unit
+    onChangeBike: () -> Unit,
+    unlockedAchievements: List<String> = emptyList()
 ) {
     val stoppedTimeMs = (ride.elapsedTimeMs - ride.movingTimeMs).coerceAtLeast(0L)
     val themeColors = MaterialTheme.motoColors
@@ -409,6 +412,28 @@ private fun RideDetailContent(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                }
+            }
+        }
+
+        if (unlockedAchievements.isNotEmpty()) {
+            item(contentType = "unlocked_achievements") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.EmojiEvents,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Unlocked on this ride: ${unlockedAchievements.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
