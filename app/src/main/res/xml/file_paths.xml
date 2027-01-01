@@ -2,4 +2,6 @@
 <paths>
     <!-- Scoped cache directory for exported GPX and CSV files to share -->
     <cache-path name="shared_exports" path="exports/" />
+    <!-- Photos and PDFs attached to rider documents, opened read-only in a viewer app -->
+    <files-path name="documents" path="documents/" />
 </paths>

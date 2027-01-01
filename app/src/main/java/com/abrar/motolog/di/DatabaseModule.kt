@@ -43,7 +43,8 @@ object DatabaseModule {
                 MotoLogDatabase.MIGRATION_7_8,
                 MotoLogDatabase.MIGRATION_8_9,
                 MotoLogDatabase.MIGRATION_9_10,
-                MotoLogDatabase.MIGRATION_10_11
+                MotoLogDatabase.MIGRATION_10_11,
+                MotoLogDatabase.MIGRATION_11_12
             )
             .build()
     }
@@ -75,6 +76,10 @@ object DatabaseModule {
     @Provides
     fun provideRestoreJournalDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.RestoreJournalDao =
         database.restoreJournalDao()
+
+    @Provides
+    fun provideDocumentDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.DocumentDao =
+        database.documentDao()
 
     @Provides
     fun provideRideQueryDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.RideQueryDao =

@@ -8,6 +8,8 @@
             that are not backed up, and they contain the routing API key.
         -->
         <exclude domain="file" path="datastore/" />
+        <!-- Photos / PDFs of the licence, RC and insurance: private, and their database rows are not backed up. -->
+        <exclude domain="file" path="documents/" />
         <!-- TrackingService's record of the ride it was recording (ride id + heartbeat): device-local only. -->
         <exclude domain="sharedpref" path="motolog_tracking_session.xml" />
     </cloud-backup>

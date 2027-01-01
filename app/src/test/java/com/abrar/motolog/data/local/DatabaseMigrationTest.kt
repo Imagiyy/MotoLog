@@ -409,4 +409,37 @@ class DatabaseMigrationTest {
         assertTrue(sql.contains("ALTER TABLE `rides` ADD COLUMN `maxLeanLeftDeg` REAL NOT NULL DEFAULT 0"))
         assertTrue(sql.contains("ALTER TABLE `rides` ADD COLUMN `maxLeanRightDeg` REAL NOT NULL DEFAULT 0"))
     }
+
+    @Test
+    fun migration_11_to_12_createsDocumentsTableMatchingRoomSchema() {
+        val sql = sqlOf(MotoLogDatabase.MIGRATION_11_12)
+        assertEquals(11, MotoLogDatabase.MIGRATION_11_12.startVersion)
+        assertEquals(12, MotoLogDatabase.MIGRATION_11_12.endVersion)
+        assertFalse(sql.any { it.contains("DROP TABLE", ignoreCase = true) })
+        assertFalse("Must not alter existing tables", sql.any { it.contains("ALTER TABLE", ignoreCase = true) })
+
+        // The SQL must be exactly what Room generated for version 12, or Room's schema
+        // validation fails on first open after the upgrade.
+        val schemaFile = listOf(
+            java.io.File("schemas/com.abrar.motolog.data.local.MotoLogDatabase/12.json"),
+            java.io.File("app/schemas/com.abrar.motolog.data.local.MotoLogDatabase/12.json")
+        ).first { it.exists() }
+        val schema = kotlinx.serialization.json.Json.parseToJsonElement(schemaFile.readText())
+        val entities = schema.jsonObjectAt("database").getValue("entities") as kotlinx.serialization.json.JsonArray
+        val documents = entities.map { it as kotlinx.serialization.json.JsonObject }
+            .first { it.stringAt("tableName") == "documents" }
+        val expectedTable = documents.stringAt("createSql").replace("\${TABLE_NAME}", "documents")
+        val expectedIndices = (documents.getValue("indices") as kotlinx.serialization.json.JsonArray)
+            .map { (it as kotlinx.serialization.json.JsonObject).stringAt("createSql").replace("\${TABLE_NAME}", "documents") }
+
+        assertEquals(expectedTable, sql.first())
+        assertEquals(expectedIndices.toSet(), sql.drop(1).toSet())
+        assertTrue(expectedTable.contains("ON DELETE SET NULL"))
+    }
+
+    private fun kotlinx.serialization.json.JsonElement.jsonObjectAt(key: String) =
+        (this as kotlinx.serialization.json.JsonObject).getValue(key) as kotlinx.serialization.json.JsonObject
+
+    private fun kotlinx.serialization.json.JsonObject.stringAt(key: String): String =
+        (getValue(key) as kotlinx.serialization.json.JsonPrimitive).content
 }

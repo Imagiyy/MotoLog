@@ -41,6 +41,11 @@ class MotoLogApp : Application() {
                     Log.e("MotoLogApp", "Could not schedule maintenance worker", e)
                 }
                 try {
+                    com.abrar.motolog.service.DocumentReminderWorker.schedule(this@MotoLogApp)
+                } catch (e: Exception) {
+                    Log.e("MotoLogApp", "Could not schedule document reminders", e)
+                }
+                try {
                     settingsRepository.removeRetiredRoutingSettings()
                 } catch (e: Exception) {
                     Log.e("MotoLogApp", "Could not clear old routing settings", e)

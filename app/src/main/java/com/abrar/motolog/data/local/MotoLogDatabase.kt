@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.abrar.motolog.data.local.dao.BikeDao
+import com.abrar.motolog.data.local.dao.DocumentDao
 import com.abrar.motolog.data.local.dao.FuelLogDao
 import com.abrar.motolog.data.local.dao.MaintenanceDao
 import com.abrar.motolog.data.local.dao.MileageCycleDao
@@ -15,6 +16,7 @@ import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.local.dao.RestoreJournalDao
 import com.abrar.motolog.data.local.dao.SavedDestinationDao
 import com.abrar.motolog.data.local.entity.BikeEntity
+import com.abrar.motolog.data.local.entity.DocumentEntity
 import com.abrar.motolog.data.local.entity.FuelLogEntity
 import com.abrar.motolog.data.local.entity.MaintenanceItemEntity
 import com.abrar.motolog.data.local.entity.MileageCycleEntity
@@ -41,9 +43,10 @@ import com.abrar.motolog.data.local.entity.SavedDestinationEntity
         MileageCycleEntity::class,
         SavedDestinationEntity::class,
         NavigationSessionEntity::class,
-        RestoreJournalEntity::class
+        RestoreJournalEntity::class,
+        DocumentEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -59,6 +62,7 @@ abstract class MotoLogDatabase : RoomDatabase() {
     abstract fun restoreJournalDao(): RestoreJournalDao
     abstract fun rideQueryDao(): com.abrar.motolog.data.local.dao.RideQueryDao
     abstract fun widgetDao(): com.abrar.motolog.data.local.dao.WidgetDao
+    abstract fun documentDao(): DocumentDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -224,6 +228,31 @@ abstract class MotoLogDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `ride_points` ADD COLUMN `leanDeg` REAL")
                 db.execSQL("ALTER TABLE `rides` ADD COLUMN `maxLeanLeftDeg` REAL NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `rides` ADD COLUMN `maxLeanRightDeg` REAL NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Rider documents (licence, RC, insurance, PUC...) with expiry reminders. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `documents` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`type` TEXT NOT NULL, " +
+                        "`customName` TEXT NOT NULL DEFAULT '', " +
+                        "`bikeId` INTEGER, " +
+                        "`number` TEXT NOT NULL DEFAULT '', " +
+                        "`issuedDateEpochDay` INTEGER, " +
+                        "`expiryDateEpochDay` INTEGER, " +
+                        "`provider` TEXT NOT NULL DEFAULT '', " +
+                        "`notes` TEXT NOT NULL DEFAULT '', " +
+                        "`attachmentPaths` TEXT NOT NULL DEFAULT '', " +
+                        "`lastReminderStage` INTEGER NOT NULL DEFAULT 0, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`bikeId`) REFERENCES `bikes`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_bikeId` ON `documents` (`bikeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_expiryDateEpochDay` ON `documents` (`expiryDateEpochDay`)")
             }
         }
     }

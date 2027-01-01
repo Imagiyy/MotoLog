@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.abrar.motolog.data.local.dao.BikeDao
+import com.abrar.motolog.data.local.dao.DocumentDao
 import com.abrar.motolog.data.local.dao.FuelLogDao
 import com.abrar.motolog.data.local.dao.MaintenanceDao
 import com.abrar.motolog.data.local.dao.MileageCycleDao
@@ -12,6 +13,7 @@ import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.local.dao.RideQueryDao
 import com.abrar.motolog.data.local.dao.RestoreJournalDao
 import com.abrar.motolog.data.local.entity.BikeEntity
+import com.abrar.motolog.data.local.entity.DocumentEntity
 import com.abrar.motolog.data.local.entity.FuelLogEntity
 import com.abrar.motolog.data.local.entity.MaintenanceItemEntity
 import com.abrar.motolog.data.local.entity.MileageCycleEntity
@@ -60,6 +62,7 @@ class BackupManagerTest {
     private lateinit var fuelLogDao: FakeFuelLogDao
     private lateinit var mileageCycleDao: FakeMileageCycleDao
     private lateinit var restoreJournalDao: FakeRestoreJournalDao
+    private lateinit var documentDao: FakeDocumentDao
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var backupManager: BackupManager
 
@@ -72,6 +75,7 @@ class BackupManagerTest {
         fuelLogDao = FakeFuelLogDao()
         mileageCycleDao = FakeMileageCycleDao()
         restoreJournalDao = FakeRestoreJournalDao()
+        documentDao = FakeDocumentDao()
 
         val testDataStore = PreferenceDataStoreFactory.create(
             scope = testScope,
@@ -88,8 +92,51 @@ class BackupManagerTest {
             mileageCycleDao = mileageCycleDao,
             settingsRepository = settingsRepository,
             database = null,
-            restoreJournalDao = restoreJournalDao
+            restoreJournalDao = restoreJournalDao,
+            documentDao = documentDao
         )
+    }
+
+    @Test
+    fun backupAndRestore_roundTripsDocuments() = runTest(testDispatcher) {
+        bikeDao.insertAll(listOf(BikeEntity(id = 1L, name = "Pulsar")))
+        val docs = listOf(
+            DocumentEntity(id = 1L, type = "LICENCE", number = "TN01 20200001234", expiryDateEpochDay = 21000L),
+            DocumentEntity(
+                id = 2L, type = "INSURANCE", bikeId = 1L, provider = "Acme General",
+                expiryDateEpochDay = 20500L, attachmentPaths = "a.jpg\nb.pdf", lastReminderStage = 2
+            )
+        )
+        documentDao.insertAll(docs)
+
+        val out = ByteArrayOutputStream()
+        backupManager.createBackup(out)
+        assertEquals(2, backupManager.inspectBackup(ByteArrayInputStream(out.toByteArray())).documentCount)
+
+        documentDao.deleteAll()
+        bikeDao.deleteAllBikes()
+        val manifest = backupManager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+
+        assertEquals(2, manifest.documentCount)
+        assertEquals(docs, documentDao.getAllOnce())
+        assertEquals(listOf("a.jpg", "b.pdf"), documentDao.getAllOnce()[1].attachments)
+    }
+
+    @Test
+    fun restoreBackup_documentWithUnknownBike_isRejected() = runTest(testDispatcher) {
+        bikeDao.insertAll(listOf(BikeEntity(id = 1L, name = "Pulsar")))
+        documentDao.insertAll(listOf(DocumentEntity(id = 1L, type = "PUC", bikeId = 99L)))
+        val out = ByteArrayOutputStream()
+        backupManager.createBackup(out)
+        documentDao.deleteAll()
+
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            runTest(testDispatcher) {
+                backupManager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+            }
+        }
+        assertTrue(ex.message?.contains("non-existent bike ID 99") == true)
+        assertEquals(0, documentDao.getAllOnce().size)
     }
 
     @Test
@@ -749,6 +796,27 @@ class BackupManagerTest {
             cycles.clear()
         }
         override suspend fun getAllOnce(): List<MileageCycleEntity> = cycles.toList()
+    }
+
+    private class FakeDocumentDao : DocumentDao {
+        val docs = mutableListOf<DocumentEntity>()
+        override suspend fun insert(document: DocumentEntity): Long { docs.add(document); return document.id }
+        override suspend fun update(document: DocumentEntity) {
+            docs.replaceAll { if (it.id == document.id) document else it }
+        }
+        override suspend fun delete(document: DocumentEntity) { docs.removeAll { it.id == document.id } }
+        override fun observeAll(): Flow<List<DocumentEntity>> = MutableStateFlow(docs.toList())
+        override fun observeForBike(bikeId: Long): Flow<List<DocumentEntity>> =
+            MutableStateFlow(docs.filter { it.bikeId == bikeId })
+        override fun observeById(id: Long): Flow<DocumentEntity?> = MutableStateFlow(docs.find { it.id == id })
+        override suspend fun getById(id: Long): DocumentEntity? = docs.find { it.id == id }
+        override suspend fun getAllOnce(): List<DocumentEntity> = docs.toList()
+        override suspend fun getWithExpiryOnce(): List<DocumentEntity> = docs.filter { it.expiryDateEpochDay != null }
+        override suspend fun updateReminderStage(id: Long, stage: Int) {
+            docs.replaceAll { if (it.id == id) it.copy(lastReminderStage = stage) else it }
+        }
+        override suspend fun insertAll(documents: List<DocumentEntity>) { docs.addAll(documents) }
+        override suspend fun deleteAll() { docs.clear() }
     }
 
     private class FakeRestoreJournalDao : RestoreJournalDao {

@@ -82,6 +82,7 @@ class SettingsRepository @Inject constructor(
         val CURRENCY_SYMBOL = stringPreferencesKey("currency_symbol")
         val TRACKING_MODE = stringPreferencesKey("tracking_mode")
         val SPEED_ALERT_ENABLED = booleanPreferencesKey("speed_alert_enabled")
+        val DOCUMENT_REMINDERS_ENABLED = booleanPreferencesKey("document_reminders_enabled")
         val SPEED_ALERT_THRESHOLD_KMH = doublePreferencesKey("speed_alert_threshold_kmh")
         val SPEED_ALERT_STYLE = stringPreferencesKey("speed_alert_style")
         val VOICE_ANNOUNCEMENTS_ENABLED = booleanPreferencesKey("voice_announcements_enabled")
@@ -351,6 +352,21 @@ class SettingsRepository @Inject constructor(
     suspend fun setTrackingMode(mode: TrackingMode) {
         dataStore.edit { prefs ->
             prefs[Keys.TRACKING_MODE] = mode.name
+        }
+    }
+
+    // ============================================================
+    // Document reminders
+    // ============================================================
+
+    /** Expiry reminders for licence, insurance, PUC and other papers. On by default. */
+    val documentRemindersEnabled: Flow<Boolean> = settingsData.map { prefs ->
+        prefs[Keys.DOCUMENT_REMINDERS_ENABLED] ?: true
+    }
+
+    suspend fun setDocumentRemindersEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.DOCUMENT_REMINDERS_ENABLED] = enabled
         }
     }
 
