@@ -119,15 +119,28 @@ fun LiveScreen(
     onNavigateToDestination: () -> Unit = {},
     onNavigateToRideDetail: (Long) -> Unit = {},
     viewModel: LiveViewModel = hiltViewModel(),
-    navigationViewModel: NavigationViewModel = hiltViewModel()
+    navigationViewModel: NavigationViewModel = hiltViewModel(),
+    markSpotViewModel: MarkSpotViewModel = hiltViewModel()
 ) {
     val leanDegrees by viewModel.leanDegrees.collectAsStateWithLifecycle()
+    val spotContext = LocalContext.current
+    LaunchedEffect(markSpotViewModel) {
+        markSpotViewModel.results.collect { result ->
+            val message = when (result) {
+                MarkSpotViewModel.Result.SAVED -> "Spot saved"
+                MarkSpotViewModel.Result.NO_LOCATION -> "No GPS fix yet. Try again in a moment."
+                MarkSpotViewModel.Result.NOT_RECORDING -> "Start a ride to mark spots"
+            }
+            Toast.makeText(spotContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         com.abrar.motolog.ui.live.retro.LocalLeanDegrees provides leanDegrees
     ) {
         LiveScreenBody(
             modifier, onNavigateToSettings, onNavigateToGarage, onNavigateToDestination,
-            onNavigateToRideDetail, viewModel, navigationViewModel
+            onNavigateToRideDetail, viewModel, navigationViewModel,
+            onMarkSpot = markSpotViewModel::markSpot
         )
     }
 }
@@ -140,7 +153,8 @@ private fun LiveScreenBody(
     onNavigateToDestination: () -> Unit,
     onNavigateToRideDetail: (Long) -> Unit,
     viewModel: LiveViewModel,
-    navigationViewModel: NavigationViewModel
+    navigationViewModel: NavigationViewModel,
+    onMarkSpot: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -395,6 +409,10 @@ private fun LiveScreenBody(
                     bikeName = state.bikeName,
                     themeColors = themeColors,
                     statusBanner = statusBanner,
+                    onMarkSpot = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onMarkSpot()
+                    },
                     modifier = modifier.fillMaxSize()
                 )
             } else {
@@ -422,6 +440,10 @@ private fun LiveScreenBody(
                     navigationUiState = navState,
                     themeColors = themeColors,
                     statusBanner = statusBanner,
+                    onMarkSpot = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onMarkSpot()
+                    },
                     modifier = modifier.fillMaxSize()
                 )
             }

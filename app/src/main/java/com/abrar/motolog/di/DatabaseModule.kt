@@ -44,7 +44,8 @@ object DatabaseModule {
                 MotoLogDatabase.MIGRATION_8_9,
                 MotoLogDatabase.MIGRATION_9_10,
                 MotoLogDatabase.MIGRATION_10_11,
-                MotoLogDatabase.MIGRATION_11_12
+                MotoLogDatabase.MIGRATION_11_12,
+                MotoLogDatabase.MIGRATION_12_13
             )
             .build()
     }
@@ -88,4 +89,8 @@ object DatabaseModule {
     @Provides
     fun provideWidgetDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.WidgetDao =
         database.widgetDao()
+
+    @Provides
+    fun provideRideSpotDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.RideSpotDao =
+        database.rideSpotDao()
 }

@@ -169,7 +169,8 @@ fun RetroLiveMap(
     themeColors: ThemeColors = MaterialTheme.motoColors,
     isIdle: Boolean = false,
     onStartClick: () -> Unit = {},
-    statusBanner: LiveStatusBanner? = null
+    statusBanner: LiveStatusBanner? = null,
+    onMarkSpot: (() -> Unit)? = null
 ) {
     val isNativeSupported = remember { MapSupport.isNativeSupported }
     if (!isNativeSupported) {
@@ -452,7 +453,8 @@ fun RetroLiveMap(
         isIdle = isIdle,
         onStartClick = onStartClick,
         modifier = modifier,
-        statusBanner = statusBanner
+        statusBanner = statusBanner,
+        onMarkSpot = onMarkSpot
     ) { cameraPadding ->
         // cameraPadding keeps the rider puck centred in the part of the map that is not
         // covered by HUD cards, and moves MapLibre's logo/attribution ornaments with it.

@@ -80,9 +80,13 @@ fun RouteMap(
     isInteractive: Boolean = true,
     isFullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Marked spots and placed photos drawn on top of the route. */
+    spots: List<MapSpotMarker> = emptyList(),
+    onPhotoClick: ((Long) -> Unit)? = null
 ) {
     val themeColors = MaterialTheme.motoColors
+    val spotColor = MaterialTheme.colorScheme.primary
     val bucketColors = remember(themeColors) {
         listOf(
             themeColors.arcLow,
@@ -160,6 +164,9 @@ fun RouteMap(
         route.end?.let { pointJson(it.latitude, it.longitude) } ?: EMPTY_GEOJSON
     }
 
+    val spotGeoJson = remember(spots) { spotMarkersJson(spots.filterNot { it.isPhoto }) }
+    val photoGeoJson = remember(spots) { spotMarkersJson(spots.filter { it.isPhoto }) }
+
     val mapState = rememberMapState(
         baseStyle = BaseStyle.Uri(styleUrl),
         initialCameraPosition = initialCameraPosition
@@ -190,6 +197,28 @@ fun RouteMap(
 
         val sEnd = rememberGeoJsonSource(GeoJsonData.JsonString(endGeoJson))
         CircleLayer(id = "route-end", source = sEnd, color = const(themeColors.gpsError), radius = const(7.dp))
+
+        // Spots: filled accent dots. Photos: white dots ringed in the accent colour; tap opens it.
+        val sSpots = rememberGeoJsonSource(GeoJsonData.JsonString(spotGeoJson))
+        CircleLayer(
+            id = "ride-spots", source = sSpots, color = const(spotColor), radius = const(6.dp),
+            strokeColor = const(Color.White), strokeWidth = const(2.dp)
+        )
+        val sPhotos = rememberGeoJsonSource(GeoJsonData.JsonString(photoGeoJson))
+        CircleLayer(
+            id = "ride-photos", source = sPhotos, color = const(Color.White), radius = const(7.dp),
+            strokeColor = const(spotColor), strokeWidth = const(3.dp),
+            onClick = { features ->
+                val id = features.firstOrNull()?.properties?.get("id")
+                    ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() }
+                if (id != null && onPhotoClick != null) {
+                    onPhotoClick(id)
+                    org.maplibre.compose.interaction.ClickResult.Consume
+                } else {
+                    org.maplibre.compose.interaction.ClickResult.Pass
+                }
+            }
+        )
     }
 
     LaunchedEffect(route) {
@@ -524,3 +553,20 @@ private fun bucketMultiLineJson(segments: List<List<com.abrar.motolog.shared.dom
 
 private fun pointJson(latitude: Double, longitude: Double): String =
     "{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${longitude},${latitude}]}}"
+
+
+/** A spot or photo with a known position, as the ride map draws it. */
+data class MapSpotMarker(
+    val id: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val isPhoto: Boolean
+)
+
+internal fun spotMarkersJson(markers: List<MapSpotMarker>): String {
+    if (markers.isEmpty()) return EMPTY_GEOJSON
+    val features = markers.joinToString(",") {
+        "{\"type\":\"Feature\",\"properties\":{\"id\":${it.id}},\"geometry\":{\"type\":\"Point\",\"coordinates\":[${it.longitude},${it.latitude}]}}"
+    }
+    return "{\"type\":\"FeatureCollection\",\"features\":[$features]}"
+}

@@ -140,6 +140,50 @@ class BackupManagerTest {
     }
 
     @Test
+    fun backupAndRestore_keepsSpotsAndPhotoEntries() = runTest(testDispatcher) {
+        val spotDao = com.abrar.motolog.fake.FakeRideSpotDao()
+        val manager = BackupManager(
+            bikeDao = bikeDao,
+            rideDao = rideDao,
+            ridePointDao = ridePointDao,
+            maintenanceDao = maintenanceDao,
+            fuelLogDao = fuelLogDao,
+            mileageCycleDao = mileageCycleDao,
+            settingsRepository = settingsRepository,
+            database = null,
+            restoreJournalDao = restoreJournalDao,
+            rideSpotDao = spotDao
+        )
+        rideDao.insertAll(listOf(RideEntity(id = 10L, startTime = 1700000000000L, status = RideStatus.COMPLETED)))
+        spotDao.insertAll(
+            listOf(
+                com.abrar.motolog.data.local.entity.RideSpotEntity(
+                    id = 1L, rideId = 10L, latitude = 12.9, longitude = 77.5,
+                    timestampMs = 1700000100000L, note = "Tea stop", createdAt = 1L
+                ),
+                com.abrar.motolog.data.local.entity.RideSpotEntity(
+                    id = 2L, rideId = 10L, latitude = null, longitude = null,
+                    timestampMs = 1700000200000L, photoPath = "a.jpg", createdAt = 2L
+                )
+            )
+        )
+
+        val out = ByteArrayOutputStream()
+        manager.createBackup(out)
+        assertEquals(2, manager.inspectBackup(ByteArrayInputStream(out.toByteArray())).spotCount)
+
+        spotDao.clearAll()
+        rideDao.deleteAllRides()
+        manager.restoreBackup(ByteArrayInputStream(out.toByteArray()))
+
+        val restored = spotDao.getAllOnce()
+        assertEquals(2, restored.size)
+        assertEquals("Tea stop", restored[0].note)
+        assertEquals("a.jpg", restored[1].photoPath)
+        assertEquals(null, restored[1].latitude)
+    }
+
+    @Test
     fun createBackupAndInspect_returnsCorrectManifestAndSummary() = runTest(testDispatcher) {
         val bikes = listOf(BikeEntity(id = 1L, name = "Ninja 400", makeModel = "Kawasaki"))
         val rides = listOf(

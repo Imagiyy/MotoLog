@@ -113,6 +113,8 @@ internal fun RetroLiveMapLayout(
     onStartClick: () -> Unit,
     modifier: Modifier = Modifier,
     statusBanner: LiveStatusBanner? = null,
+    /** Saves the current place; the button shows only while recording. */
+    onMarkSpot: (() -> Unit)? = null,
     map: @Composable (cameraPadding: PaddingValues) -> Unit
 ) {
     var isHudMinimized by rememberSaveable { mutableStateOf(false) }
@@ -395,6 +397,28 @@ internal fun RetroLiveMapLayout(
                             )
                         }
                     }
+                }
+
+                if (onMarkSpot != null && !isIdle) {
+                    // Bottom-right of the visible map: above the portrait HUD, and above
+                    // Re-centre in landscape navigation.
+                    val extraBottom = if (isLandscape && navState != null) GLOVE_TARGET + 12.dp else 0.dp
+                    MarkSpotButton(
+                        onClick = onMarkSpot,
+                        themeColors = themeColors,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(bottom = if (isLandscape) 0.dp else cameraPadding.calculateBottomPadding())
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    if (isLandscape) WindowInsetsSides.End + WindowInsetsSides.Bottom else WindowInsetsSides.End
+                                )
+                            )
+                            .padding(
+                                end = 12.dp + if (isLandscape && panelPrefs.side == PanelSide.RIGHT) EDGE_CAPSULE_WIDTH else 0.dp,
+                                bottom = 12.dp + extraBottom
+                            )
+                    )
                 }
             }
 

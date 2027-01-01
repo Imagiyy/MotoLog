@@ -5,7 +5,10 @@ import androidx.compose.material.icons.automirrored.filled.RotateRight
 import kotlin.math.roundToInt
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -109,9 +112,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 fun RideDetailScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: RideDetailViewModel = hiltViewModel()
+    viewModel: RideDetailViewModel = hiltViewModel(),
+    onOpenDestinations: (() -> Unit)? = null,
+    spotsViewModel: RideSpotsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val spots by spotsViewModel.spots.collectAsStateWithLifecycle()
+    val isAddingPhotos by spotsViewModel.isAddingPhotos.collectAsStateWithLifecycle()
     val useMetricUnits by viewModel.useMetricUnits.collectAsStateWithLifecycle()
     val ride = uiState.ride
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -129,6 +136,38 @@ fun RideDetailScreen(
     }
 
     var isOverflowMenuOpen by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20)
+    ) { uris: List<Uri> ->
+        spotsViewModel.addPhotos(uris)
+    }
+    var openPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var noteSpotId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deleteSpotId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val spotActions = remember(spotsViewModel, onOpenDestinations) {
+        RideSpotActions(
+            onAddPhotos = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onOpenPhoto = { openPhotoId = it },
+            onEditNote = { noteSpotId = it.id },
+            onDelete = { deleteSpotId = it.id },
+            onUseAsDestination = if (onOpenDestinations != null) spotsViewModel::useAsDestination else null
+        )
+    }
+    val loadPhoto: PhotoLoader = remember(spotsViewModel) { { name, size -> spotsViewModel.loadBitmap(name, size) } }
+    LaunchedEffect(spotsViewModel) {
+        spotsViewModel.events.collect { event ->
+            when (event) {
+                is RideSpotsViewModel.Event.Message ->
+                    android.widget.Toast.makeText(context, event.text, android.widget.Toast.LENGTH_SHORT).show()
+                RideSpotsViewModel.Event.OpenDestinations -> onOpenDestinations?.invoke()
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -252,7 +291,11 @@ fun RideDetailScreen(
                         useMetricUnits = useMetricUnits,
                         onToggleStatsMode = viewModel::toggleStatsMode,
                         onChangeBike = viewModel::openChangeBikeDialog,
-                        unlockedAchievements = uiState.unlockedAchievements
+                        unlockedAchievements = uiState.unlockedAchievements,
+                        spots = spots,
+                        isAddingPhotos = isAddingPhotos,
+                        loadPhoto = loadPhoto,
+                        spotActions = spotActions
                     )
                 }
             }
@@ -265,6 +308,43 @@ fun RideDetailScreen(
                     onDismiss = viewModel::dismissRenameDialog,
                     onConfirm = viewModel::confirmRename
                 )
+            }
+
+            openPhotoId?.let { startId ->
+                PhotoViewerDialog(
+                    photos = spots.filter { it.isPhoto },
+                    startPhotoId = startId,
+                    loadPhoto = loadPhoto,
+                    onEditNote = { noteSpotId = it.id },
+                    onDelete = { deleteSpotId = it.id },
+                    onDismiss = { openPhotoId = null }
+                )
+            }
+            noteSpotId?.let { id ->
+                val spot = spots.firstOrNull { it.id == id }
+                if (spot != null) {
+                    SpotNoteDialog(
+                        spot = spot,
+                        onSave = { note ->
+                            spotsViewModel.updateNote(id, note)
+                            noteSpotId = null
+                        },
+                        onDismiss = { noteSpotId = null }
+                    )
+                }
+            }
+            deleteSpotId?.let { id ->
+                val spot = spots.firstOrNull { it.id == id }
+                if (spot != null) {
+                    DeleteSpotDialog(
+                        spot = spot,
+                        onConfirm = {
+                            spotsViewModel.deleteSpot(id)
+                            deleteSpotId = null
+                        },
+                        onDismiss = { deleteSpotId = null }
+                    )
+                }
             }
 
             if (uiState.isChangeBikeDialogOpen) {
@@ -295,8 +375,19 @@ private fun RideDetailContent(
     useMetricUnits: Boolean = true,
     onToggleStatsMode: () -> Unit,
     onChangeBike: () -> Unit,
-    unlockedAchievements: List<String> = emptyList()
+    unlockedAchievements: List<String> = emptyList(),
+    spots: List<com.abrar.motolog.data.local.entity.RideSpotEntity> = emptyList(),
+    isAddingPhotos: Boolean = false,
+    loadPhoto: PhotoLoader = { _, _ -> null },
+    spotActions: RideSpotActions? = null
 ) {
+    val spotMarkers = remember(spots) {
+        spots.mapNotNull { spot ->
+            val lat = spot.latitude ?: return@mapNotNull null
+            val lon = spot.longitude ?: return@mapNotNull null
+            MapSpotMarker(spot.id, lat, lon, spot.isPhoto)
+        }
+    }
     val stoppedTimeMs = (ride.elapsedTimeMs - ride.movingTimeMs).coerceAtLeast(0L)
     val themeColors = MaterialTheme.motoColors
     var isMapPanUnlocked by remember { mutableStateOf(false) }
@@ -315,7 +406,9 @@ private fun RideDetailContent(
                     isInteractive = true,
                     isFullscreen = true,
                     onToggleFullscreen = { isFullscreenMap = false },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    spots = spotMarkers,
+                    onPhotoClick = spotActions?.let { actions -> { id: Long -> actions.onOpenPhoto(id) } }
                 )
             }
         }
@@ -348,7 +441,9 @@ private fun RideDetailContent(
                         isInteractive = isMapPanUnlocked,
                         isFullscreen = false,
                         onToggleFullscreen = { isFullscreenMap = true },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        spots = spotMarkers,
+                        onPhotoClick = spotActions?.let { actions -> { id: Long -> actions.onOpenPhoto(id) } }
                     )
 
                     // Scroll-guard toggle chip so map panning doesn't hijack LazyColumn scrolling
@@ -676,6 +771,16 @@ private fun RideDetailContent(
                     }
                 }
             }
+        }
+
+        // Spots marked during the ride and photos added to it
+        if (spotActions != null) {
+            rideSpotsSection(
+                spots = spots,
+                isAddingPhotos = isAddingPhotos,
+                loadPhoto = loadPhoto,
+                actions = spotActions
+            )
         }
 
         // Speed & Elevation Profile Charts (Scrubbable Canvas graphs)

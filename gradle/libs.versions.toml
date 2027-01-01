@@ -23,6 +23,7 @@ maplibreCompose = "0.17.0"
 maplibreNativeFfi = "0.202609.2"
 kotlinxDatetime = "0.6.2"
 glance = "1.1.1"
+exifinterface = "1.4.2"
 
 [libraries]
 # AndroidX Core
@@ -77,6 +78,9 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 # Map
 maplibre-compose-material3 = { group = "org.maplibre.compose", name = "maplibre-compose-material3", version.ref = "maplibreCompose" }
 maplibre-native-ffi-runtime-opengl = { group = "org.maplibre.nativeffi", name = "maplibre-native-ffi-runtime-opengl-android", version.ref = "maplibreNativeFfi" }
+
+# Photos
+androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

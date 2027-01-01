@@ -440,6 +440,29 @@ class DatabaseMigrationTest {
     private fun kotlinx.serialization.json.JsonElement.jsonObjectAt(key: String) =
         (this as kotlinx.serialization.json.JsonObject).getValue(key) as kotlinx.serialization.json.JsonObject
 
+    @Test
+    fun migration_12_to_13_createsRideSpotsTableMatchingRoomSchema() {
+        val sql = sqlOf(MotoLogDatabase.MIGRATION_12_13)
+        assertEquals(12, MotoLogDatabase.MIGRATION_12_13.startVersion)
+        assertEquals(13, MotoLogDatabase.MIGRATION_12_13.endVersion)
+        assertFalse(sql.any { it.contains("DROP TABLE", ignoreCase = true) })
+
+        // Must be exactly the table Room validates on open for version 13.
+        val schemaFile = listOf(
+            java.io.File("schemas/com.abrar.motolog.data.local.MotoLogDatabase/13.json"),
+            java.io.File("app/schemas/com.abrar.motolog.data.local.MotoLogDatabase/13.json")
+        ).first { it.exists() }
+        val schema = kotlinx.serialization.json.Json.parseToJsonElement(schemaFile.readText())
+        val entity = (schema.jsonObjectAt("database").getValue("entities") as kotlinx.serialization.json.JsonArray)
+            .map { it as kotlinx.serialization.json.JsonObject }
+            .first { it.stringAt("tableName") == "ride_spots" }
+        val expectedTable = entity.stringAt("createSql").replace("\${TABLE_NAME}", "ride_spots")
+        val expectedIndices = (entity.getValue("indices") as kotlinx.serialization.json.JsonArray)
+            .map { (it as kotlinx.serialization.json.JsonObject).stringAt("createSql").replace("\${TABLE_NAME}", "ride_spots") }
+        assertEquals(expectedTable, sql[0])
+        assertEquals(expectedIndices, sql.drop(1))
+    }
+
     private fun kotlinx.serialization.json.JsonObject.stringAt(key: String): String =
         (getValue(key) as kotlinx.serialization.json.JsonPrimitive).content
 }

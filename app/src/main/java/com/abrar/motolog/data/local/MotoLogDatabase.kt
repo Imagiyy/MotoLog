@@ -44,9 +44,10 @@ import com.abrar.motolog.data.local.entity.SavedDestinationEntity
         SavedDestinationEntity::class,
         NavigationSessionEntity::class,
         RestoreJournalEntity::class,
-        DocumentEntity::class
+        DocumentEntity::class,
+        com.abrar.motolog.data.local.entity.RideSpotEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -63,6 +64,7 @@ abstract class MotoLogDatabase : RoomDatabase() {
     abstract fun rideQueryDao(): com.abrar.motolog.data.local.dao.RideQueryDao
     abstract fun widgetDao(): com.abrar.motolog.data.local.dao.WidgetDao
     abstract fun documentDao(): DocumentDao
+    abstract fun rideSpotDao(): com.abrar.motolog.data.local.dao.RideSpotDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -253,6 +255,25 @@ abstract class MotoLogDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_bikeId` ON `documents` (`bikeId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_expiryDateEpochDay` ON `documents` (`expiryDateEpochDay`)")
+            }
+        }
+
+        /** Spots marked during a ride and photos added to it. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ride_spots` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`rideId` INTEGER, " +
+                        "`latitude` REAL, " +
+                        "`longitude` REAL, " +
+                        "`timestampMs` INTEGER NOT NULL, " +
+                        "`note` TEXT NOT NULL DEFAULT '', " +
+                        "`photoPath` TEXT, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`rideId`) REFERENCES `rides`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ride_spots_rideId` ON `ride_spots` (`rideId`)")
             }
         }
     }

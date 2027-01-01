@@ -12,6 +12,7 @@ import com.abrar.motolog.domain.repository.RideHistoryQuery
 import com.abrar.motolog.domain.repository.RideRepository
 import com.abrar.motolog.domain.repository.toRideSummary
 import com.abrar.motolog.shared.domain.stats.RideSummary
+import com.abrar.motolog.domain.repository.SpotRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -32,7 +33,9 @@ class RideRepositoryImpl(
     private val ridePointDao: RidePointDao,
     private val bikeDao: BikeDao?,
     private val database: MotoLogDatabase?,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Removes the ride's spots and their photo files when the ride is deleted. */
+    private val spotRepository: SpotRepository? = null
 ) : RideRepository {
 
     @Inject
@@ -40,8 +43,9 @@ class RideRepositoryImpl(
         rideDao: RideDao,
         ridePointDao: RidePointDao,
         bikeDao: BikeDao,
-        database: MotoLogDatabase
-    ) : this(rideDao, ridePointDao, bikeDao, database, Dispatchers.IO)
+        database: MotoLogDatabase,
+        spotRepository: SpotRepository
+    ) : this(rideDao, ridePointDao, bikeDao, database, Dispatchers.IO, spotRepository)
 
     constructor(
         rideDao: RideDao,
@@ -155,8 +159,9 @@ class RideRepositoryImpl(
                 }
             }
 
-            // Explicitly delete points first, then the ride itself
+            // Explicitly delete points and spots (and photo files) first, then the ride itself
             ridePointDao.deletePointsForRide(rideId)
+            spotRepository?.deleteAllForRide(rideId)
             rideDao.delete(ride)
         }
         if (database != null) {

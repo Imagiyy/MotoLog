@@ -1246,7 +1246,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Creates a portable ZIP containing all rides, GPS points, bikes, maintenance records, and settings.",
+                        text = "Creates a portable ZIP containing all rides, GPS points, spots, bikes, maintenance records, and settings. Ride photos are not included.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

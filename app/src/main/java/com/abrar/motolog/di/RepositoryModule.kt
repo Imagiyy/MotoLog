@@ -35,4 +35,10 @@ abstract class RepositoryModule {
     abstract fun bindNavigationSessionRepository(
         impl: com.abrar.motolog.data.repository.NavigationSessionRepositoryImpl
     ): com.abrar.motolog.domain.repository.NavigationSessionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSpotRepository(
+        impl: com.abrar.motolog.data.repository.SpotRepositoryImpl
+    ): com.abrar.motolog.domain.repository.SpotRepository
 }

@@ -278,7 +278,9 @@ fun RacingTftDashboard(
     speedAlertThresholdKmh: Double = TrackingConstants.SPEED_ALERT_DEFAULT_THRESHOLD_KMH,
     navigationUiState: NavigationUiState = NavigationUiState.Idle,
     themeColors: ThemeColors = MaterialTheme.motoColors,
-    statusBanner: LiveStatusBanner? = null
+    statusBanner: LiveStatusBanner? = null,
+    /** Saves the current place; the button shows only while recording. */
+    onMarkSpot: (() -> Unit)? = null
 ) {
     val timeFormat = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     var currentTimeString by remember { mutableStateOf(timeFormat.format(Date())) }
@@ -380,7 +382,8 @@ fun RacingTftDashboard(
                     batteryState = batteryState,
                     altitudeDisplay = altitudeDisplay,
                     headingDisplay = headingDisplay,
-                    showExtendedInfo = maxWidth >= LANDSCAPE_NARROW_WIDTH
+                    showExtendedInfo = maxWidth >= LANDSCAPE_NARROW_WIDTH,
+                    onMarkSpot = onMarkSpot
                 )
             } else {
                 TftPortraitView(
@@ -422,7 +425,8 @@ fun RacingTftDashboard(
                     themeColors = themeColors,
                     batteryState = batteryState,
                     altitudeDisplay = altitudeDisplay,
-                    headingDisplay = headingDisplay
+                    headingDisplay = headingDisplay,
+                    onMarkSpot = onMarkSpot
                 )
             }
         }
@@ -467,7 +471,8 @@ private fun TftLandscapeView(
     batteryState: BatteryState,
     altitudeDisplay: String,
     headingDisplay: String,
-    showExtendedInfo: Boolean = true
+    showExtendedInfo: Boolean = true,
+    onMarkSpot: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -618,6 +623,7 @@ private fun TftLandscapeView(
             altitudeDisplay = altitudeDisplay,
             headingDisplay = headingDisplay,
             showExtendedInfo = showExtendedInfo,
+            onMarkSpot = onMarkSpot,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -663,7 +669,8 @@ private fun TftPortraitView(
     themeColors: ThemeColors,
     batteryState: BatteryState,
     altitudeDisplay: String,
-    headingDisplay: String
+    headingDisplay: String,
+    onMarkSpot: (() -> Unit)? = null
 ) {
     // Small phones (e.g. 360x640 dp minus system bars) can't fit every card plus a weighted
     // gauge: the weighted gauge would collapse to nothing and the controls would be clipped.
@@ -952,6 +959,14 @@ private fun TftPortraitView(
                 )
             }
         } else {
+            if (onMarkSpot != null) {
+                MarkSpotButton(
+                    onClick = onMarkSpot,
+                    themeColors = themeColors,
+                    shadow = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             ThemedCockpitControlsRow(
                 isPaused = pauseState.isPaused,
                 onPauseClick = onPauseClick,
@@ -1249,7 +1264,8 @@ private fun TftLandscapeBottomBar(
     altitudeDisplay: String,
     headingDisplay: String,
     modifier: Modifier = Modifier,
-    showExtendedInfo: Boolean = true
+    showExtendedInfo: Boolean = true,
+    onMarkSpot: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier
@@ -1409,6 +1425,15 @@ private fun TftLandscapeBottomBar(
                     )
                 }
             } else {
+                if (onMarkSpot != null) {
+                    MarkSpotButton(
+                        onClick = onMarkSpot,
+                        themeColors = themeColors,
+                        showLabel = showExtendedInfo,
+                        minHeight = 48.dp,
+                        shadow = 0.dp
+                    )
+                }
                 ThemedCockpitControlsRow(
                     isPaused = pauseState.isPaused,
                     onPauseClick = onPauseClick,

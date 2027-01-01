@@ -156,6 +156,8 @@ dependencies {
     // Home-screen widget
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
+    // Photos (EXIF time and GPS of ride photos)
+    implementation(libs.androidx.exifinterface)
 
     // Map
     implementation(libs.maplibre.compose.material3)

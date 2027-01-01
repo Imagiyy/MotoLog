@@ -417,7 +417,8 @@ fun MotoLogNavGraph(
                 com.abrar.motolog.ui.history.detail.RideDetailScreen(
                     onNavigateBack = {
                         navController.popBackStack()
-                    }
+                    },
+                    onOpenDestinations = { navController.navigate(DestinationRoute) }
                 )
             }
             composable<DocumentsRoute>(

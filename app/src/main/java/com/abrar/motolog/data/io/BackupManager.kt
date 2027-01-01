@@ -14,6 +14,8 @@ import com.abrar.motolog.data.local.dao.RidePointDao
 import com.abrar.motolog.data.local.dao.RideQueryDao
 import com.abrar.motolog.data.local.dao.RestoreJournalDao
 import com.abrar.motolog.data.local.dao.SavedDestinationDao
+import com.abrar.motolog.data.local.dao.RideSpotDao
+import com.abrar.motolog.data.local.entity.RideSpotEntity
 import com.abrar.motolog.data.local.entity.BikeEntity
 import com.abrar.motolog.data.local.entity.FuelLogEntity
 import com.abrar.motolog.data.local.entity.MaintenanceItemEntity
@@ -66,6 +68,7 @@ data class BackupManifest(
     val mileageCycleCount: Int = 0,
     val savedDestinationCount: Int = 0,
     val documentCount: Int = 0,
+    val spotCount: Int = 0,
     val checksums: Map<String, String> = emptyMap()
 )
 
@@ -110,7 +113,13 @@ class BackupManager @Inject constructor(
     private val savedDestinationDao: SavedDestinationDao? = null,
     private val navigationSessionDao: NavigationSessionDao? = null,
     rideQueryDao: RideQueryDao? = null,
-    private val documentDao: DocumentDao? = null
+    private val documentDao: DocumentDao? = null,
+    /**
+     * Ride spots and photo entries. Only the rows are backed up: the photo files themselves
+     * stay in app storage and are not in the backup, so a restore on another phone lists the
+     * photos without their pictures.
+     */
+    private val rideSpotDao: RideSpotDao? = null
 ) {
     /** Keyset point paging for consistent snapshots; resolved from the database if not given. */
     private val rideQueryDao: RideQueryDao? = rideQueryDao ?: database?.rideQueryDao()
@@ -133,7 +142,7 @@ class BackupManager @Inject constructor(
             "manifest.json", "settings.json",
             "bikes.json", "rides.json", "points.json",
             "maintenance.json", "fuel.json", "mileage_cycles.json",
-            "saved_destinations.json", "documents.json"
+            "saved_destinations.json", "documents.json", "spots.json"
         )
 
         private val json = Json {
@@ -159,7 +168,8 @@ class BackupManager @Inject constructor(
             val fuel: List<FuelLogEntity>,
             val mileageCycles: List<MileageCycleEntity>,
             val savedDestinations: List<SavedDestinationEntity>,
-            val documents: List<DocumentEntity>
+            val documents: List<DocumentEntity>,
+            val spots: List<RideSpotEntity>
         )
 
         val readSnapshot: suspend () -> Snapshot = {
@@ -177,7 +187,8 @@ class BackupManager @Inject constructor(
                 // Document rows only: attached photos / PDFs in filesDir/documents/ are not
                 // copied into the backup, so a restore on another phone keeps the details
                 // but not the attachments.
-                documents = documentDao?.getAllOnce() ?: emptyList()
+                documents = documentDao?.getAllOnce() ?: emptyList(),
+                spots = rideSpotDao?.getAllOnce().orEmpty()
             )
         }
 
@@ -218,6 +229,10 @@ class BackupManager @Inject constructor(
         val cyclesJson = json.encodeToString(snapshot.mileageCycles)
         val savedDestinationsJson = json.encodeToString(snapshot.savedDestinations)
         val documentsJson = json.encodeToString(snapshot.documents)
+        // Spots of a ride left out above (still recording) are left out too.
+        val backedUpRideIds = snapshot.rides.mapTo(HashSet()) { it.id }
+        val spots = snapshot.spots.filter { it.rideId == null || it.rideId in backedUpRideIds }
+        val spotsJson = json.encodeToString(spots)
 
         ZipOutputStream(outputStream).use { zip ->
             writeZipEntry(zip, "settings.json", settingsJson)
@@ -249,6 +264,7 @@ class BackupManager @Inject constructor(
 
             writeZipEntry(zip, "saved_destinations.json", savedDestinationsJson)
             writeZipEntry(zip, "documents.json", documentsJson)
+            writeZipEntry(zip, "spots.json", spotsJson)
             onProgress?.invoke(0.95f)
 
             val checksums = mapOf(
@@ -260,7 +276,8 @@ class BackupManager @Inject constructor(
                 "fuel.json" to sha256Hex(fuelJson.toByteArray(StandardCharsets.UTF_8)),
                 "mileage_cycles.json" to sha256Hex(cyclesJson.toByteArray(StandardCharsets.UTF_8)),
                 "saved_destinations.json" to sha256Hex(savedDestinationsJson.toByteArray(StandardCharsets.UTF_8)),
-                "documents.json" to sha256Hex(documentsJson.toByteArray(StandardCharsets.UTF_8))
+                "documents.json" to sha256Hex(documentsJson.toByteArray(StandardCharsets.UTF_8)),
+                "spots.json" to sha256Hex(spotsJson.toByteArray(StandardCharsets.UTF_8))
             )
 
             val manifest = BackupManifest(
@@ -276,6 +293,7 @@ class BackupManager @Inject constructor(
                 mileageCycleCount = snapshot.mileageCycles.size,
                 savedDestinationCount = snapshot.savedDestinations.size,
                 documentCount = snapshot.documents.size,
+                spotCount = spots.size,
                 checksums = checksums
             )
 
@@ -424,6 +442,7 @@ class BackupManager @Inject constructor(
         var mileageCycles: List<MileageCycleEntity>? = null
         var savedDestinations: List<SavedDestinationEntity>? = null
         var documents: List<DocumentEntity>? = null
+        var spots: List<RideSpotEntity>? = null
         var totalBytesRead = 0L
         var entryCount = 0
         val seenEntries = mutableSetOf<String>()
@@ -482,6 +501,7 @@ class BackupManager @Inject constructor(
                             "mileage_cycles.json" -> mileageCycles = json.decodeFromString(content)
                             "saved_destinations.json" -> savedDestinations = json.decodeFromString(content)
                             "documents.json" -> documents = json.decodeFromString(content)
+                            "spots.json" -> spots = json.decodeFromString(content)
                         }
                     }
                     entry = zip.nextEntry
@@ -497,7 +517,8 @@ class BackupManager @Inject constructor(
             if (parsedManifest.bikeCount < 0 || parsedManifest.rideCount < 0 || parsedManifest.pointCount < 0 ||
                 parsedManifest.maintenanceCount < 0 || parsedManifest.fuelLogCount < 0 ||
                 parsedManifest.mileageCycleCount < 0 || parsedManifest.savedDestinationCount < 0 ||
-                parsedManifest.documentCount < 0
+                parsedManifest.documentCount < 0 ||
+                parsedManifest.spotCount < 0
             ) {
                 errors.add("Manifest contains negative entity counts.")
             }
@@ -525,6 +546,7 @@ class BackupManager @Inject constructor(
             val actualMileageCycles = mileageCycles ?: emptyList()
             val actualSavedDestinations = savedDestinations ?: emptyList()
             val actualDocuments = documents ?: emptyList()
+            val actualSpots = spots ?: emptyList()
 
             if (parsedManifest.bikeCount != actualBikes.size) {
                 errors.add("Manifest declares ${parsedManifest.bikeCount} bikes but found ${actualBikes.size}.")
@@ -546,6 +568,12 @@ class BackupManager @Inject constructor(
             if ("saved_destinations.json" in seenEntries || parsedManifest.savedDestinationCount > 0) {
                 if (parsedManifest.savedDestinationCount != actualSavedDestinations.size) {
                     errors.add("Manifest declares ${parsedManifest.savedDestinationCount} saved destinations but found ${actualSavedDestinations.size}.")
+                }
+            }
+
+            if ("spots.json" in seenEntries || parsedManifest.spotCount > 0) {
+                if (parsedManifest.spotCount != actualSpots.size) {
+                    errors.add("Manifest declares ${parsedManifest.spotCount} spots but found ${actualSpots.size}.")
                 }
             }
 
@@ -648,6 +676,22 @@ class BackupManager @Inject constructor(
                     break
                 }
             }
+            validateUniqueIds(actualSpots.map { it.id }, "spots", errors)
+            for (spot in actualSpots) {
+                if (spot.rideId != null && spot.rideId !in rideIds) {
+                    errors.add("Spot references non-existent ride ID ${spot.rideId}.")
+                    break
+                }
+                val lat = spot.latitude
+                val lon = spot.longitude
+                if ((lat == null) != (lon == null) ||
+                    (lat != null && (!lat.isFinite() || lat !in -90.0..90.0)) ||
+                    (lon != null && (!lon.isFinite() || lon !in -180.0..180.0))
+                ) {
+                    errors.add("Spot has invalid coordinates.")
+                    break
+                }
+            }
 
             var actualPointCount = 0
             val ptsFile = pointsTempFile
@@ -702,6 +746,7 @@ class BackupManager @Inject constructor(
                 navigationSessionDao?.clearAll()
                 savedDestinationDao?.clearAll()
                 documentDao?.deleteAll()
+                rideSpotDao?.clearAll()
                 ridePointDao.deleteAllPoints()
                 rideDao.deleteAllRides()
                 maintenanceDao.deleteAllMaintenance()
@@ -721,6 +766,9 @@ class BackupManager @Inject constructor(
                 if (actualMileageCycles.isNotEmpty()) mileageCycleDao.insertAll(actualMileageCycles)
                 if (actualSavedDestinations.isNotEmpty()) savedDestinationDao?.insertAll(actualSavedDestinations)
                 if (actualDocuments.isNotEmpty()) documentDao?.insertAll(actualDocuments)
+                // Photo files are not in the backup; on the same phone the restored rows find
+                // their pictures again, elsewhere they show as missing.
+                if (actualSpots.isNotEmpty()) rideSpotDao?.insertAll(actualSpots)
             }
 
             if (database != null) {

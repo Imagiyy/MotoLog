@@ -66,6 +66,28 @@ class RideRepositoryImplTest {
     }
 
     @Test
+    fun commitDeletion_alsoRemovesTheRidesSpotsAndPhotos() = runTest(testDispatcher) {
+        val cleared = mutableListOf<Long>()
+        val spots = object : com.abrar.motolog.domain.repository.SpotRepository {
+            override fun observeSpots(rideId: Long) = kotlinx.coroutines.flow.emptyFlow<List<com.abrar.motolog.data.local.entity.RideSpotEntity>>()
+            override suspend fun markSpot(rideId: Long?, latitude: Double, longitude: Double, timestampMs: Long) = 0L
+            override suspend fun updateNote(spotId: Long, note: String) {}
+            override suspend fun deleteSpot(spotId: Long) {}
+            override suspend fun addPhotos(rideId: Long, uris: List<android.net.Uri>) =
+                com.abrar.motolog.domain.repository.PhotoImportResult(0, 0, 0)
+            override suspend fun deleteAllForRide(rideId: Long) { cleared += rideId }
+        }
+        val repo = RideRepositoryImpl(fakeRideDao, fakeRidePointDao, fakeBikeDao, null, testDispatcher, spots)
+        fakeRideDao.ridesMap[8L] = RideEntity(id = 8, name = "Ride 8", startTime = 1000L, status = RideStatus.COMPLETED)
+
+        repo.commitDeletion(8L)
+        advanceUntilIdle()
+
+        assertEquals(listOf(8L), cleared)
+        assertNull(fakeRideDao.ridesMap[8L])
+    }
+
+    @Test
     fun commitDeletion_deletesPointsAndRideLeavingNoOrphans() = runTest(testDispatcher) {
         val ride = RideEntity(id = 5, name = "Ride 5", startTime = 1000L, status = RideStatus.COMPLETED)
         fakeRideDao.ridesMap[5L] = ride
