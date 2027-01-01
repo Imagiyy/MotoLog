@@ -79,4 +79,8 @@ object DatabaseModule {
     @Provides
     fun provideRideQueryDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.RideQueryDao =
         database.rideQueryDao()
+
+    @Provides
+    fun provideWidgetDao(database: MotoLogDatabase): com.abrar.motolog.data.local.dao.WidgetDao =
+        database.widgetDao()
 }

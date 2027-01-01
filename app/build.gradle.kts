@@ -151,6 +151,10 @@ dependencies {
     // WorkManager
     implementation(libs.androidx.work.runtime)
 
+    // Home-screen widget
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+
     // Map
     implementation(libs.maplibre.compose.material3)
     runtimeOnly(libs.maplibre.native.ffi.runtime.opengl)

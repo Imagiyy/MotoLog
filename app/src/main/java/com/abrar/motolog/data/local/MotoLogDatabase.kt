@@ -58,6 +58,7 @@ abstract class MotoLogDatabase : RoomDatabase() {
     abstract fun navigationSessionDao(): NavigationSessionDao
     abstract fun restoreJournalDao(): RestoreJournalDao
     abstract fun rideQueryDao(): com.abrar.motolog.data.local.dao.RideQueryDao
+    abstract fun widgetDao(): com.abrar.motolog.data.local.dao.WidgetDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {

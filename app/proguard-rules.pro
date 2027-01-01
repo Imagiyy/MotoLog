@@ -61,3 +61,6 @@
 # BRouter (offline routing): keep the engine intact; it is small and loads parts reflectively.
 -keep class btools.** { *; }
 -dontwarn btools.**
+
+# Home-screen widget: Glance creates ActionCallback classes by name with their no-arg constructor.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }

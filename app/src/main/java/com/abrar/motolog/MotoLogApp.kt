@@ -23,6 +23,7 @@ class MotoLogApp : Application() {
     @Inject lateinit var backupManager: BackupManager
     @Inject lateinit var settingsRepository: com.abrar.motolog.data.settings.SettingsRepository
     @Inject lateinit var autoStartManager: com.abrar.motolog.service.autostart.AutoStartManager
+    @Inject lateinit var widgetUpdater: com.abrar.motolog.widget.WidgetUpdater
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _isStartupReady = MutableStateFlow(false)
@@ -30,6 +31,8 @@ class MotoLogApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Keeps the home-screen widget in step with the ride; idle when no widget is placed.
+        widgetUpdater.start(appScope)
         appScope.launch {
             try {
                 try {
