@@ -24,6 +24,7 @@ class MotoLogApp : Application() {
     @Inject lateinit var settingsRepository: com.abrar.motolog.data.settings.SettingsRepository
     @Inject lateinit var autoStartManager: com.abrar.motolog.service.autostart.AutoStartManager
     @Inject lateinit var widgetUpdater: com.abrar.motolog.widget.WidgetUpdater
+    @Inject lateinit var offlineMapStore: com.abrar.motolog.data.map.offline.OfflineMapStore
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _isStartupReady = MutableStateFlow(false)
@@ -31,6 +32,17 @@ class MotoLogApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Before any map exists: one shared map database that also holds downloaded areas.
+        val mapRuntimeConfigured = com.abrar.motolog.data.map.offline.OfflineMapRuntime.configure(this)
+        appScope.launch {
+            try {
+                if (mapRuntimeConfigured) com.abrar.motolog.data.map.offline.OfflineMapRuntime.removeOldCache(this@MotoLogApp)
+                // Picks up map downloads that were cut short when the app last closed.
+                if (com.abrar.motolog.data.map.offline.OfflineMapRuntime.hasAreas()) offlineMapStore.start()
+            } catch (e: Exception) {
+                Log.e("MotoLogApp", "Could not check offline maps", e)
+            }
+        }
         // Keeps the home-screen widget in step with the ride; idle when no widget is placed.
         widgetUpdater.start(appScope)
         appScope.launch {
