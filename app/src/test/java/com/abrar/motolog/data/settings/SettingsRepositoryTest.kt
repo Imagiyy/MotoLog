@@ -40,7 +40,7 @@ class SettingsRepositoryTest {
 
     @Test
     fun defaultRoutingSettings_matchExpectedDefaults() = runTest(testDispatcher) {
-        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, repository.routingMode.first())
+        assertEquals(RoutingMode.ONLINE_WITH_PHONE_BACKUP, repository.routingMode.first())
         assertTrue(repository.nearbySearchEnabled.first())
         assertEquals(50, repository.initialSearchRadiusKm.first())
         assertTrue(repository.globalSearchFallback.first())
@@ -55,15 +55,16 @@ class SettingsRepositoryTest {
         repository.setRoutingMode(RoutingMode.ON_PHONE_ONLY)
         assertEquals(RoutingMode.ON_PHONE_ONLY, repository.routingMode.first())
 
-        repository.setRoutingMode(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP)
-        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, repository.routingMode.first())
+        repository.setRoutingMode(RoutingMode.ONLINE_WITH_PHONE_BACKUP)
+        assertEquals(RoutingMode.ONLINE_WITH_PHONE_BACKUP, repository.routingMode.first())
     }
 
     @Test
     fun oldGraphHopperModesReadAsTheDefault() {
-        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, RoutingMode.fromStored("GRAPH_HOPPER_CLOUD"))
-        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, RoutingMode.fromStored("KEYLESS_GRAPH_HOPPER"))
-        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, RoutingMode.fromStored(null))
+        assertEquals(RoutingMode.ONLINE_WITH_PHONE_BACKUP, RoutingMode.fromStored("GRAPH_HOPPER_CLOUD"))
+        assertEquals(RoutingMode.ONLINE_WITH_PHONE_BACKUP, RoutingMode.fromStored("KEYLESS_GRAPH_HOPPER"))
+        assertEquals(RoutingMode.ONLINE_WITH_PHONE_BACKUP, RoutingMode.fromStored(null))
+        assertEquals(RoutingMode.ONLINE_WITH_PHONE_BACKUP, RoutingMode.fromStored("ON_PHONE_WITH_ONLINE_BACKUP"))
         assertEquals(RoutingMode.ON_PHONE_ONLY, RoutingMode.fromStored("ON_PHONE_ONLY"))
     }
 

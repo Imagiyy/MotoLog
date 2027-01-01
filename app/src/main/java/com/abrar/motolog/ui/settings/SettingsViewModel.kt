@@ -196,7 +196,7 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
     val routingMode: StateFlow<RoutingMode> = settingsRepository.routingMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.ONLINE_WITH_PHONE_BACKUP)
 
     val nearbySearchEnabled: StateFlow<Boolean> = settingsRepository.nearbySearchEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)

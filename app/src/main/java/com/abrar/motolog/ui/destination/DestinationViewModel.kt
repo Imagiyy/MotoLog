@@ -84,7 +84,7 @@ class DestinationViewModel @Inject constructor(
     private var roadDistanceJob: Job? = null
 
     val routingMode: StateFlow<RoutingMode> = settingsRepository.routingMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.ONLINE_WITH_PHONE_BACKUP)
 
     val useMetricUnits: StateFlow<Boolean> = settingsRepository.useMetricUnits
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
@@ -273,6 +273,8 @@ class DestinationViewModel @Inject constructor(
     }
 
     fun selectDestination(destination: Destination) {
+        // Search-result distances are route searches too; don't let the route wait behind them.
+        roadDistanceJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedDestination = destination,

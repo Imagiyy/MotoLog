@@ -38,13 +38,16 @@ class BRouterRoutingEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val roadData: RoadDataStore,
     private val diagnostics: NavigationDiagnostics
-) {
+) : PhoneRouter {
+
+    override fun missingRoadData(from: LocationPoint, to: LocationPoint): List<String> =
+        roadData.missingFor(from.latitude, from.longitude, to.latitude, to.longitude)
 
     /** One search at a time: each holds a large road cache, and a phone has little memory to spare. */
     private val engineLock = Mutex()
     private val running = Collections.synchronizedSet(mutableSetOf<RoutingEngine>())
 
-    suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
+    override suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
         diagnostics.recordRouteRequest()
         if (!request.origin.isValid() || !request.destination.isValid()) {
             return Result.failure(RoutingError.InvalidCoordinates())
@@ -87,7 +90,7 @@ class BRouterRoutingEngine @Inject constructor(
         }
     }
 
-    fun cancelActiveRequests() {
+    override fun cancelActiveRequests() {
         synchronized(running) { running.toList() }.forEach { it.terminate() }
     }
 
@@ -95,7 +98,7 @@ class BRouterRoutingEngine @Inject constructor(
      * Road distance to each destination (search results). Each is a full route search, so only the
      * first few get one, within a time budget; the rest stay straight-line (null).
      */
-    suspend fun calculateRoadDistances(
+    override suspend fun calculateRoadDistances(
         origin: LocationPoint,
         destinations: List<LocationPoint>
     ): Result<List<Double?>> {

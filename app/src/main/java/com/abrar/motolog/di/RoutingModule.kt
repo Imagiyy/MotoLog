@@ -32,6 +32,12 @@ abstract class RoutingModule {
 
     @Binds
     @Singleton
+    abstract fun bindPhoneRouter(
+        impl: com.abrar.motolog.data.routing.offline.BRouterRoutingEngine
+    ): com.abrar.motolog.data.routing.offline.PhoneRouter
+
+    @Binds
+    @Singleton
     abstract fun bindGeocodingRepository(
         impl: PhotonGeocodingRepository
     ): GeocodingRepository

@@ -916,7 +916,7 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Routes are worked out on your phone from downloaded road data",
+                                        text = "Online by default; your phone plans routes when there is no internet",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

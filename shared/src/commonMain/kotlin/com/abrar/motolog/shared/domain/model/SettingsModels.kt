@@ -42,13 +42,13 @@ enum class MapThemePreference(val displayName: String, val description: String) 
 }
 
 /**
- * Where routes are planned: always on the phone, optionally with the public OSRM server as backup.
+ * Where routes are planned: the public OSRM server with the phone as backup, or the phone only.
  */
 enum class RoutingMode(val displayName: String, val description: String) {
-    /** Plan on the phone; if the area's road data is missing, ask the free public OSRM server. */
-    ON_PHONE_WITH_ONLINE_BACKUP(
-        displayName = "Phone, online backup",
-        description = "Routes are planned on your phone. Where road data isn't downloaded, the free OSRM server is used."
+    /** Ask the free public OSRM server (fast); with no internet, plan on the phone. */
+    ONLINE_WITH_PHONE_BACKUP(
+        displayName = "Online, phone backup",
+        description = "Routes come from the free OSRM server, in about a second. With no internet, your phone plans them from downloaded road data."
     ),
     /** Plan on the phone only; nothing is sent anywhere. */
     ON_PHONE_ONLY(
@@ -57,9 +57,9 @@ enum class RoutingMode(val displayName: String, val description: String) {
     );
 
     companion object {
-        /** Stored values from older versions (GraphHopper modes) map to the default. */
+        /** Stored values from older versions (GraphHopper, phone-first) map to the default. */
         fun fromStored(raw: String?): RoutingMode =
-            entries.firstOrNull { it.name == raw } ?: ON_PHONE_WITH_ONLINE_BACKUP
+            entries.firstOrNull { it.name == raw } ?: ONLINE_WITH_PHONE_BACKUP
     }
 }
 

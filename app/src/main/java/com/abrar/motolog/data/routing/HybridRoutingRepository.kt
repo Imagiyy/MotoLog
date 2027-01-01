@@ -1,8 +1,8 @@
 package com.abrar.motolog.data.routing
 
-import com.abrar.motolog.data.routing.offline.BRouterRoutingEngine
-import com.abrar.motolog.data.routing.offline.RoadDataStore
+import com.abrar.motolog.data.routing.offline.PhoneRouter
 import com.abrar.motolog.data.settings.SettingsRepository
+import com.abrar.motolog.shared.domain.engine.RideCalculator
 import com.abrar.motolog.shared.domain.engine.RouteHeading
 import com.abrar.motolog.shared.domain.model.LocationPoint
 import com.abrar.motolog.shared.domain.model.PlannedRoute
@@ -15,37 +15,33 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The app's router. Routes are planned on the phone (BRouter over downloaded road data). If that
- * is not possible, usually because the area's road data is not on the phone, and the rider allows
- * it, the free public OSRM server is asked instead.
+ * The app's router.
+ *
+ * Default ([RoutingMode.ONLINE_WITH_PHONE_BACKUP]): the free public OSRM server answers in about
+ * a second, even for 400 km. When it cannot be reached (no internet, server down or busy), the
+ * phone plans the route itself with BRouter over downloaded road data.
+ *
+ * [RoutingMode.ON_PHONE_ONLY]: always the phone; nothing about the trip leaves it.
+ *
+ * Planning on the phone is slow for long trips (a 400 km search visits millions of road
+ * nodes), so the phone computes just the main route there: each alternative would be a full
+ * second and third search.
  */
 @Singleton
 class HybridRoutingRepository @Inject constructor(
-    private val onPhone: BRouterRoutingEngine,
+    private val onPhone: PhoneRouter,
     private val osrm: OsrmRoutingRepository,
-    private val roadData: RoadDataStore,
     private val settingsRepository: SettingsRepository
 ) : RoutingRepository {
 
     @Volatile private var lastSuccessfulRequest: RouteRequest? = null
 
     override suspend fun calculateRoute(request: RouteRequest): Result<List<PlannedRoute>> {
-        val local = onPhone.calculateRoute(request)
-        val result = if (local.isSuccess || !onlineBackupAllowed()) {
-            local
+        val result = if (onlineAllowed()) {
+            val online = osrm.calculateRoute(request).map { orderByHeading(it, request) }
+            if (online.isSuccess) online else phoneRoute(request).takeIf { it.isSuccess } ?: preferUseful(online, request)
         } else {
-            val heading = request.originHeadingDegrees?.takeIf { it.isFinite() }
-            val online = osrm.calculateRoute(request).map { routes ->
-                // Put the candidate that continues in the riding direction first (no U-turn).
-                val best = heading?.let { RouteHeading.pickRouteForHeading(routes, it) }
-                if (best == null) routes else listOf(best) + routes.filter { it !== best }
-            }
-            when {
-                online.isSuccess -> online
-                // Offline and no road data: telling the rider what to download helps more.
-                local.exceptionOrNull() is RoutingError.RoadDataMissing -> local
-                else -> online
-            }
+            phoneRoute(request)
         }
         if (result.isSuccess) lastSuccessfulRequest = request
         return result
@@ -70,18 +66,54 @@ class HybridRoutingRepository @Inject constructor(
         osrm.cancelActiveRequests()
     }
 
+    /**
+     * Road distances for search results. Online: one OSRM table request for all of them. On the
+     * phone each distance is a full route search, so only places within [PHONE_DISTANCE_RADIUS_M]
+     * get one; farther ones keep their straight-line distance.
+     */
     override suspend fun calculateRoadDistances(
         origin: LocationPoint,
         destinations: List<LocationPoint>
     ): Result<List<Double?>> {
-        val allLocal = destinations.all {
-            roadData.missingFor(origin.latitude, origin.longitude, it.latitude, it.longitude).isEmpty()
+        if (onlineAllowed()) {
+            val online = osrm.calculateRoadDistances(origin, destinations)
+            if (online.isSuccess) return online
         }
-        if (allLocal || !onlineBackupAllowed()) return onPhone.calculateRoadDistances(origin, destinations)
-        return osrm.calculateRoadDistances(origin, destinations)
-            .recoverCatching { onPhone.calculateRoadDistances(origin, destinations).getOrThrow() }
+        val near = destinations.map { dest ->
+            RideCalculator.haversineDistanceMeters(origin.latitude, origin.longitude, dest.latitude, dest.longitude) <=
+                PHONE_DISTANCE_RADIUS_M
+        }
+        val nearDestinations = destinations.filterIndexed { i, _ -> near[i] }
+        if (nearDestinations.isEmpty()) return Result.success(List(destinations.size) { null })
+        return onPhone.calculateRoadDistances(origin, nearDestinations).map { distances ->
+            var k = 0
+            destinations.indices.map { i -> if (near[i]) distances.getOrNull(k++) else null }
+        }
     }
 
-    private suspend fun onlineBackupAllowed(): Boolean =
-        settingsRepository.routingMode.first() == RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP
+    private suspend fun phoneRoute(request: RouteRequest): Result<List<PlannedRoute>> =
+        onPhone.calculateRoute(request.copy(alternatives = false))
+
+    /**
+     * Both failed. If the phone lacks the area's road data, say so (that is what the rider can
+     * fix); otherwise report the online error.
+     */
+    private fun preferUseful(online: Result<List<PlannedRoute>>, request: RouteRequest): Result<List<PlannedRoute>> {
+        val missing = onPhone.missingRoadData(request.origin, request.destination)
+        return if (missing.isNotEmpty()) Result.failure(RoutingError.RoadDataMissing(missing)) else online
+    }
+
+    /** Puts the candidate that continues in the riding direction first (no U-turn). */
+    private fun orderByHeading(routes: List<PlannedRoute>, request: RouteRequest): List<PlannedRoute> {
+        val heading = request.originHeadingDegrees?.takeIf { it.isFinite() } ?: return routes
+        val best = RouteHeading.pickRouteForHeading(routes, heading) ?: return routes
+        return listOf(best) + routes.filter { it !== best }
+    }
+
+    private suspend fun onlineAllowed(): Boolean =
+        settingsRepository.routingMode.first() == RoutingMode.ONLINE_WITH_PHONE_BACKUP
+
+    private companion object {
+        const val PHONE_DISTANCE_RADIUS_M = 50_000.0
+    }
 }

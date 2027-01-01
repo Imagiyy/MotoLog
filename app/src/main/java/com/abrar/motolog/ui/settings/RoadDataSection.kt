@@ -60,7 +60,7 @@ fun RoadDataSection(viewModel: SettingsViewModel) {
         )
         if (installed.isEmpty()) {
             Text(
-                text = "Nothing downloaded yet. Get your area once; after that routes work without internet.",
+                text = "Nothing downloaded yet. Get your area once so routes still work without internet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
