@@ -109,7 +109,6 @@ fun RideDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val useMetricUnits by viewModel.useMetricUnits.collectAsStateWithLifecycle()
-    val defaultMapTheme by viewModel.defaultMapTheme.collectAsStateWithLifecycle()
     val ride = uiState.ride
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -247,7 +246,6 @@ fun RideDetailScreen(
                         isSplitsLoading = uiState.isSplitsLoading,
                         showOverallStats = uiState.showOverallStats,
                         useMetricUnits = useMetricUnits,
-                        defaultMapTheme = defaultMapTheme,
                         onToggleStatsMode = viewModel::toggleStatsMode,
                         onChangeBike = viewModel::openChangeBikeDialog
                     )
@@ -290,13 +288,11 @@ private fun RideDetailContent(
     isSplitsLoading: Boolean,
     showOverallStats: Boolean,
     useMetricUnits: Boolean = true,
-    defaultMapTheme: com.abrar.motolog.shared.domain.model.MapThemePreference = com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT,
     onToggleStatsMode: () -> Unit,
     onChangeBike: () -> Unit
 ) {
     val stoppedTimeMs = (ride.elapsedTimeMs - ride.movingTimeMs).coerceAtLeast(0L)
     val themeColors = MaterialTheme.motoColors
-    val isMapDark = !themeColors.isLight
     var isMapPanUnlocked by remember { mutableStateOf(false) }
     var isFullscreenMap by remember { mutableStateOf(false) }
 
@@ -309,7 +305,6 @@ private fun RideDetailContent(
                 RouteMap(
                     route = routeMap,
                     mapStyleProvider = mapStyleProvider,
-                    isDarkTheme = isMapDark,
                     useMetricUnits = useMetricUnits,
                     isInteractive = true,
                     isFullscreen = true,
@@ -343,7 +338,6 @@ private fun RideDetailContent(
                     RouteMap(
                         route = routeMap,
                         mapStyleProvider = mapStyleProvider,
-                        isDarkTheme = isMapDark,
                         useMetricUnits = useMetricUnits,
                         isInteractive = isMapPanUnlocked,
                         isFullscreen = false,

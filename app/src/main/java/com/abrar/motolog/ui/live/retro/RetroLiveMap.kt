@@ -95,7 +95,6 @@ import androidx.compose.ui.unit.TextUnit
 import com.abrar.motolog.data.map.MapSupport
 import com.abrar.motolog.shared.domain.map.MapStyleProvider
 import com.abrar.motolog.shared.domain.model.ManeuverType
-import com.abrar.motolog.shared.domain.model.MapThemePreference
 import com.abrar.motolog.shared.domain.model.PauseState
 import com.abrar.motolog.shared.domain.model.RideStats
 import com.abrar.motolog.ui.navigation.CameraFollowMode
@@ -164,7 +163,6 @@ fun RetroLiveMap(
     onManualReroute: () -> Unit = {},
     onDismissRerouteError: () -> Unit = {},
     onToggleMute: () -> Unit = {},
-    defaultMapTheme: MapThemePreference = MapThemePreference.LIGHT,
     bikeName: String? = null,
     onSelectBikeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -203,7 +201,8 @@ fun RetroLiveMap(
     var followRider by rememberSaveable { mutableStateOf(true) }
     // Last camera position, saved across rotation so the map doesn't jump back to the default.
     var savedCamera by rememberSaveable { mutableStateOf<List<Double>?>(null) }
-    val isDarkMap = defaultMapTheme == MapThemePreference.DARK
+    // The map is always the light style, whatever the app theme.
+    val isDarkMap = false
     val coroutineScope = rememberCoroutineScope()
 
     val navState = navigationUiState as? NavigationUiState.Navigating

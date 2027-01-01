@@ -74,7 +74,6 @@ import kotlin.time.Duration.Companion.milliseconds
 fun RouteMap(
     route: RouteMapData,
     mapStyleProvider: MapStyleProvider,
-    isDarkTheme: Boolean = true,
     useMetricUnits: Boolean = true,
     isInteractive: Boolean = true,
     isFullscreen: Boolean = false,
@@ -114,10 +113,9 @@ fun RouteMap(
                 bucketColors = bucketColors,
                 attribution = mapStyleProvider.getAttribution(),
                 mapUnavailable = true,
-                isDarkMap = isDarkTheme,
+                isDarkMap = false,
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = onToggleFullscreen,
-                onToggleMapTheme = {},
                 onZoomIn = {},
                 onZoomOut = {},
                 onFitRoute = {}
@@ -126,7 +124,8 @@ fun RouteMap(
         return
     }
 
-    var isDarkMap by rememberSaveable(isDarkTheme) { mutableStateOf(isDarkTheme) }
+    // The map is always the light style.
+    val isDarkMap = false
     var mapUnavailable by remember { mutableStateOf(false) }
     val styleUrl = mapStyleProvider.getStyleUrl(isDarkMap)
     val coroutineScope = rememberCoroutineScope()
@@ -249,7 +248,6 @@ fun RouteMap(
             isDarkMap = isDarkMap,
             isFullscreen = isFullscreen,
             onToggleFullscreen = onToggleFullscreen,
-            onToggleMapTheme = { isDarkMap = !isDarkMap },
             onZoomIn = {
                 coroutineScope.launch {
                     try {
@@ -329,7 +327,6 @@ private fun RouteMapOverlay(
     isDarkMap: Boolean,
     isFullscreen: Boolean,
     onToggleFullscreen: (() -> Unit)?,
-    onToggleMapTheme: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onFitRoute: () -> Unit
@@ -424,24 +421,6 @@ private fun RouteMapOverlay(
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                }
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                tonalElevation = 3.dp
-            ) {
-                IconButton(
-                    onClick = onToggleMapTheme,
-                    modifier = Modifier.size(controlSize)
-                ) {
-                    Icon(
-                        imageVector = if (isDarkMap) Icons.Default.LightMode else Icons.Default.DarkMode,
-                        contentDescription = if (isDarkMap) "Switch to Light Map" else "Switch to Dark Map",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
 

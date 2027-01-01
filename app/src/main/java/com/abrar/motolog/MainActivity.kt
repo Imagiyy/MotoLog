@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -22,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.abrar.motolog.data.settings.DashboardThemeConfig
 import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.domain.repository.TrackingRepository
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
@@ -31,6 +31,7 @@ import com.abrar.motolog.ui.navigation.NavIntentEvent
 import com.abrar.motolog.ui.startup.StartupLoadingPolicy
 import com.abrar.motolog.ui.startup.StartupLoadingScreen
 import com.abrar.motolog.ui.theme.MotoLogTheme
+import com.abrar.motolog.ui.theme.ThemeMode
 import com.abrar.motolog.ui.theme.motoColors
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
@@ -102,7 +103,6 @@ class MainActivity : ComponentActivity() {
             }
 
             val isStartupReady = appStartupReady && themeConfigOrNull != null
-            val resolvedTheme = themeConfigOrNull ?: DashboardThemeConfig()
             val showLoadingOverlay = StartupLoadingPolicy.shouldShowLoadingOverlay(
                 isMinDurationElapsed = minSplashElapsed,
                 isStartupReady = isStartupReady
@@ -112,8 +112,9 @@ class MainActivity : ComponentActivity() {
             val isRideActive = sessionState is TrackingSessionState.WaitingForGps ||
                 sessionState is TrackingSessionState.Tracking
 
+            // The app follows the phone's dark/light setting; there is no theme option.
             MotoLogTheme(
-                themeMode = resolvedTheme.themeMode
+                themeMode = if (isSystemInDarkTheme()) ThemeMode.SUMI_SHU else ThemeMode.WASHI
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (isStartupReady) {

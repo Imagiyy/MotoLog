@@ -58,7 +58,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import com.abrar.motolog.shared.domain.model.MapThemePreference
 import com.abrar.motolog.shared.domain.model.RoutingMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -125,7 +124,6 @@ const val PRIVACY_POLICY_URL = "https://github.com/Imagiyy/MotoLog-Android#permi
 private enum class SettingsCategory(val title: String) {
     UNITS("Units"),
     TRACKING("Tracking and alerts"),
-    DISPLAY("Appearance"),
     NAVIGATION("Navigation"),
     DATA("Backup and export"),
     ABOUT("About")
@@ -146,7 +144,6 @@ fun SettingsScreen(
     val speedAlertStyle by viewModel.speedAlertStyle.collectAsStateWithLifecycle()
     val autoPauseEnabled by viewModel.autoPauseEnabled.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
-    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val voiceAnnouncementsEnabled by viewModel.voiceAnnouncementsEnabled.collectAsStateWithLifecycle()
     val thermalEcoMode by viewModel.thermalEcoMode.collectAsStateWithLifecycle()
     val activeBikes by viewModel.activeBikes.collectAsStateWithLifecycle()
@@ -282,14 +279,8 @@ fun SettingsScreen(
                     SettingsCategoryCard(
                         icon = Icons.Default.GpsFixed,
                         title = SettingsCategory.TRACKING.title,
-                        summary = listOfNotNull(trackingMode.displayName, if (autoPauseEnabled) "Auto-pause" else null, if (speedAlertEnabled) "Speed alert" else null).joinToString(" · "),
+                        summary = listOfNotNull(trackingMode.displayName, if (autoPauseEnabled) "Auto-pause" else null, if (speedAlertEnabled) "Speed alert" else null, if (keepScreenOn) "Screen stays on" else null).joinToString(" · "),
                         onClick = { activeCategory = SettingsCategory.TRACKING }
-                    )
-                    SettingsCategoryCard(
-                        icon = Icons.Default.Palette,
-                        title = SettingsCategory.DISPLAY.title,
-                        summary = listOfNotNull(themeMode.displayName + " theme", if (keepScreenOn) "Screen stays on" else null, if (thermalEcoMode) "Battery saver" else null).joinToString(" · "),
-                        onClick = { activeCategory = SettingsCategory.DISPLAY }
                     )
                     SettingsCategoryCard(
                         icon = Icons.Default.Navigation,
@@ -778,10 +769,6 @@ fun SettingsScreen(
                 }
             }
 
-                }
-
-                SettingsCategory.DISPLAY -> {
-                    SettingsSectionHeader(title = "Appearance")
 
             // Keep Screen On Card
             Card(
@@ -872,13 +859,6 @@ fun SettingsScreen(
                     )
                 }
             }
-
-            // Dashboard Theme Selector Card (Sanzo Wada palettes)
-            ColorCustomizerCard(
-                selectedThemeMode = themeMode,
-                onApplyPreset = { viewModel.applyDashboardColorPreset(it) },
-                onResetDefaults = { viewModel.resetDashboardColors() }
-            )
 
                 }
 

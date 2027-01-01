@@ -89,8 +89,6 @@ class DestinationViewModel @Inject constructor(
     val useMetricUnits: StateFlow<Boolean> = settingsRepository.useMetricUnits
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
-    val defaultMapTheme: StateFlow<com.abrar.motolog.shared.domain.model.MapThemePreference> = settingsRepository.defaultMapTheme
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT)
 
     init {
         // Observe saved destinations

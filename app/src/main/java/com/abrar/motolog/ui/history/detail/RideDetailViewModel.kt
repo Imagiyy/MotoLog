@@ -104,9 +104,6 @@ class RideDetailViewModel internal constructor(
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
         ?: MutableStateFlow(true).asStateFlow()
 
-    val defaultMapTheme: StateFlow<com.abrar.motolog.shared.domain.model.MapThemePreference> = settingsRepository?.defaultMapTheme
-        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT)
-        ?: MutableStateFlow(com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT).asStateFlow()
 
     private val rideId: Long = runCatching {
         savedStateHandle.toRoute<RideDetailRoute>().rideId

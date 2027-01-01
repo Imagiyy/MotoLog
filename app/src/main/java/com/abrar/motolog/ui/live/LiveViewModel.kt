@@ -184,40 +184,6 @@ class LiveViewModel @Inject constructor(
             initialValue = true
         )
 
-    val defaultMapTheme: StateFlow<com.abrar.motolog.shared.domain.model.MapThemePreference> = settingsRepository.defaultMapTheme
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT
-        )
-
-    val dashboardTextColor: StateFlow<Long> = settingsRepository.dashboardTextColor
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR
-        )
-
-    val dashboardBgColor: StateFlow<Long> = settingsRepository.dashboardBgColor
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR
-        )
-
-    val dashboardAccentColor: StateFlow<Long> = settingsRepository.dashboardAccentColor
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR
-        )
-
-    val dashboardComponentColor: StateFlow<Long> = settingsRepository.dashboardComponentColor
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR
-        )
 
     val speedAlertEnabled: StateFlow<Boolean> = settingsRepository.speedAlertEnabled
         .stateIn(

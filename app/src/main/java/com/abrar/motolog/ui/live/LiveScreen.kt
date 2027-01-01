@@ -303,7 +303,6 @@ fun LiveScreen(
     }
 
     val useMetricUnits by viewModel.useMetricUnits.collectAsStateWithLifecycle()
-    val defaultMapTheme by viewModel.defaultMapTheme.collectAsStateWithLifecycle()
     var currentViewMode by rememberSaveable { mutableStateOf(LiveViewMode.COCKPIT) }
 
     // The live polyline is only simplified and published while the map is on screen.
@@ -372,7 +371,6 @@ fun LiveScreen(
                     onManualReroute = navigationViewModel::requestManualReroute,
                     onDismissRerouteError = navigationViewModel::dismissRerouteError,
                     onToggleMute = navigationViewModel::toggleMute,
-                    defaultMapTheme = defaultMapTheme,
                     bikeName = state.bikeName,
                     themeColors = themeColors,
                     statusBanner = statusBanner,
@@ -453,7 +451,6 @@ fun LiveScreen(
                     onManualReroute = navigationViewModel::requestManualReroute,
                     onDismissRerouteError = navigationViewModel::dismissRerouteError,
                     onToggleMute = navigationViewModel::toggleMute,
-                    defaultMapTheme = defaultMapTheme,
                     bikeName = activeBikeName,
                     onSelectBikeClick = { showBikePickerDialog = true },
                     themeColors = themeColors,

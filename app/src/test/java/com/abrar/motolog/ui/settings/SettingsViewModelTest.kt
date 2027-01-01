@@ -109,9 +109,6 @@ class SettingsViewModelTest {
         viewModel.useMetricUnits.test {
             assertTrue(awaitItem())
         }
-        viewModel.themeMode.test {
-            assertEquals(ThemeMode.SUMI_SHU, awaitItem())
-        }
         viewModel.trackingMode.test {
             assertEquals(TrackingMode.HIGH_ACCURACY, awaitItem())
         }
@@ -124,27 +121,11 @@ class SettingsViewModelTest {
         viewModel.speedAlertEnabled.test {
             assertFalse(awaitItem())
         }
-        viewModel.defaultMapTheme.test {
-            assertEquals(com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT, awaitItem())
-        }
-        viewModel.dashboardTextColor.test {
-            assertEquals(SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR, awaitItem())
-        }
-        viewModel.dashboardBgColor.test {
-            assertEquals(SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR, awaitItem())
-        }
-        viewModel.dashboardAccentColor.test {
-            assertEquals(SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR, awaitItem())
-        }
-        viewModel.dashboardComponentColor.test {
-            assertEquals(SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR, awaitItem())
-        }
     }
 
     @Test
     fun togglingSettings_updatesStateFlowsImmediately() = runTest(testDispatcher) {
         viewModel.useMetricUnits.launchIn(backgroundScope)
-        viewModel.themeMode.launchIn(backgroundScope)
         viewModel.trackingMode.launchIn(backgroundScope)
         viewModel.speedAlertEnabled.launchIn(backgroundScope)
         viewModel.speedAlertThresholdKmh.launchIn(backgroundScope)
@@ -153,17 +134,11 @@ class SettingsViewModelTest {
         viewModel.currencySymbol.launchIn(backgroundScope)
         viewModel.autoPauseEnabled.launchIn(backgroundScope)
         viewModel.keepScreenOn.launchIn(backgroundScope)
-        viewModel.defaultMapTheme.launchIn(backgroundScope)
 
         // Toggle units to Imperial
         viewModel.setUseMetricUnits(false)
         advanceUntilIdle()
         assertFalse(viewModel.useMetricUnits.value)
-
-        // Change Theme to AI_KINCHA
-        viewModel.setThemeMode(ThemeMode.AI_KINCHA)
-        advanceUntilIdle()
-        assertEquals(ThemeMode.AI_KINCHA, viewModel.themeMode.value)
 
         // Change Tracking Mode to Battery Saver
         viewModel.setTrackingMode(TrackingMode.BATTERY_SAVER)
@@ -189,11 +164,9 @@ class SettingsViewModelTest {
         // Auto pause and keep screen on
         viewModel.setAutoPauseEnabled(false)
         viewModel.setKeepScreenOn(false)
-        viewModel.setDefaultMapTheme(com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT)
         advanceUntilIdle()
         assertFalse(viewModel.autoPauseEnabled.value)
         assertFalse(viewModel.keepScreenOn.value)
-        assertEquals(com.abrar.motolog.shared.domain.model.MapThemePreference.LIGHT, viewModel.defaultMapTheme.value)
     }
 
     @Test
@@ -228,54 +201,6 @@ class SettingsViewModelTest {
 
         assertTrue(viewModel.gpxPrivacyZoneEnabled.value)
         assertEquals(1000, viewModel.gpxPrivacyRadiusMeters.value)
-    }
-
-    @Test
-    fun dashboardColors_canBeUpdatedAndReset() = runTest(testDispatcher) {
-        viewModel.dashboardTextColor.launchIn(backgroundScope)
-        viewModel.dashboardBgColor.launchIn(backgroundScope)
-        viewModel.dashboardAccentColor.launchIn(backgroundScope)
-        viewModel.dashboardComponentColor.launchIn(backgroundScope)
-        advanceUntilIdle()
-
-        viewModel.setDashboardTextColor(0xFFFFEE00L)
-        viewModel.setDashboardBgColor(0xFF001122L)
-        viewModel.setDashboardAccentColor(0xFFFF3366L)
-        viewModel.setDashboardComponentColor(0xFF223344L)
-        advanceUntilIdle()
-
-        assertEquals(0xFFFFEE00L, viewModel.dashboardTextColor.value)
-        assertEquals(0xFF001122L, viewModel.dashboardBgColor.value)
-        assertEquals(0xFFFF3366L, viewModel.dashboardAccentColor.value)
-        assertEquals(0xFF223344L, viewModel.dashboardComponentColor.value)
-
-        viewModel.resetDashboardColors()
-        advanceUntilIdle()
-
-        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_TEXT_COLOR, viewModel.dashboardTextColor.value)
-        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_BG_COLOR, viewModel.dashboardBgColor.value)
-        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_ACCENT_COLOR, viewModel.dashboardAccentColor.value)
-        assertEquals(SettingsRepository.DEFAULT_DASHBOARD_COMPONENT_COLOR, viewModel.dashboardComponentColor.value)
-    }
-
-    @Test
-    fun applyDashboardColorPreset_updatesAllThemeColorsAtomically() = runTest(testDispatcher) {
-        viewModel.themeMode.launchIn(backgroundScope)
-        viewModel.dashboardTextColor.launchIn(backgroundScope)
-        viewModel.dashboardBgColor.launchIn(backgroundScope)
-        viewModel.dashboardAccentColor.launchIn(backgroundScope)
-        viewModel.dashboardComponentColor.launchIn(backgroundScope)
-        advanceUntilIdle()
-
-        val preset = DashboardThemePresets.all.first { it.mode == ThemeMode.WASHI }
-        viewModel.applyDashboardColorPreset(preset)
-        advanceUntilIdle()
-
-        assertEquals(ThemeMode.WASHI, viewModel.themeMode.value)
-        assertEquals(preset.textColor, viewModel.dashboardTextColor.value)
-        assertEquals(preset.backgroundColor, viewModel.dashboardBgColor.value)
-        assertEquals(preset.accentColor, viewModel.dashboardAccentColor.value)
-        assertEquals(preset.componentColor, viewModel.dashboardComponentColor.value)
     }
 
     @Test

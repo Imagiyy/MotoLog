@@ -131,7 +131,8 @@ fun DestinationScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val palette = MaterialTheme.motoColors
-    val isDarkMap = !palette.isLight
+    // The map is always the light style, whatever the app theme.
+    val isDarkMap = false
 
     LaunchedEffect(uiState.navigationStarted) {
         if (uiState.navigationStarted) {
