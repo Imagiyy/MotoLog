@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -64,6 +65,12 @@ import com.abrar.motolog.ui.theme.ThemeColors
  * Everything else stays off the map.
  */
 
+/**
+ * "Skip the next stop" from the banner's turn list and the ETA bar. Provided once by the live
+ * screen, so the several map layouts between it and the HUD need no extra parameter.
+ */
+internal val LocalSkipNextStop = staticCompositionLocalOf<() -> Unit> { {} }
+
 /** Turn banner background (Google-Maps-like dark green, white text passes AAA). */
 internal val NavBannerColor = Color(0xFF0B6A44)
 
@@ -84,9 +91,12 @@ internal fun NavManeuverBanner(
     onManualReroute: () -> Unit,
     onDismissRerouteError: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onSkipStop: () -> Unit = LocalSkipNextStop.current
 ) {
     var showSteps by rememberSaveable { mutableStateOf(false) }
+    // The turn list also holds "Skip stop", so it opens whenever a stop is ahead.
+    val hasStepList = navState.upcomingSteps.size > 1 || navState.nextStop != null
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -97,7 +107,7 @@ internal fun NavManeuverBanner(
         Column {
             Row(
                 modifier = Modifier
-                    .clickable(enabled = navState.upcomingSteps.size > 1) { showSteps = !showSteps }
+                    .clickable(enabled = hasStepList) { showSteps = !showSteps }
                     .padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -175,7 +185,7 @@ internal fun NavManeuverBanner(
                     null
                 }
                 if (next != null && next.maneuverType != ManeuverType.DEPART) {
-                    BannerStrip(onClick = if (steps.size > 1) ({ showSteps = !showSteps }) else null) {
+                    BannerStrip(onClick = if (hasStepList) ({ showSteps = !showSteps }) else null) {
                         Text(
                             text = "Then",
                             color = Color.White,
@@ -203,7 +213,7 @@ internal fun NavManeuverBanner(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (steps.size > 1) {
+                        if (hasStepList) {
                             Icon(
                                 imageVector = if (showSteps) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                 contentDescription = if (showSteps) "Hide turn list" else "Show all turns",
@@ -216,11 +226,29 @@ internal fun NavManeuverBanner(
             }
 
             AnimatedVisibility(
-                visible = showSteps && navState.upcomingSteps.size > 1,
+                visible = showSteps && hasStepList,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                NavStepList(steps = navState.upcomingSteps, isMetric = isMetric, compact = compact)
+                Column {
+                    navState.nextStop?.let { stop ->
+                        BannerStrip {
+                            Icon(Icons.Default.Place, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            Text(
+                                text = "Next: ${stop.label} · ${stop.name}",
+                                color = Color.White,
+                                style = MotoLogTelemetryTypography.midRideLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StripButton(label = "Skip stop", onClick = onSkipStop)
+                        }
+                    }
+                    if (navState.upcomingSteps.size > 1) {
+                        NavStepList(steps = navState.upcomingSteps, isMetric = isMetric, compact = compact)
+                    }
+                }
             }
         }
     }
@@ -233,6 +261,7 @@ private fun navStatusLine(navState: NavigationUiState.Navigating): NavStatusLine
     navState.isRerouting -> NavStatusLine("Rerouting…", showSpinner = true)
     navState.isOffRouteWarning -> NavStatusLine("Off route", action = "Reroute")
     navState.isGpsLost -> NavStatusLine("GPS signal lost")
+    navState.stopReachedMessage != null -> NavStatusLine(navState.stopReachedMessage)
     else -> null
 }
 
@@ -322,6 +351,7 @@ internal fun NavEtaBar(
     onEndNavigation: () -> Unit,
     onToggleCameraMode: () -> Unit,
     modifier: Modifier = Modifier,
+    onSkipStop: () -> Unit = LocalSkipNextStop.current,
     expandedContent: @Composable () -> Unit = {}
 ) {
     Surface(
@@ -385,6 +415,15 @@ internal fun NavEtaBar(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            nextStopLine(navState, isMetric)?.let { line ->
+                                Text(
+                                    text = line,
+                                    color = themeColors.onSurface,
+                                    style = MotoLogTelemetryTypography.midRideLabel.copy(fontFeatureSettings = TABULAR_NUMERIC_FEATURE),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -447,11 +486,48 @@ internal fun NavEtaBar(
                             }
                         }
                     }
+                    navState.nextStop?.let { stop ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .clickable { onSkipStop() },
+                            color = themeColors.surfaceVariant
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Place, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "Skip ${stop.label} · ${stop.name}",
+                                    color = themeColors.onSurface,
+                                    style = MotoLogTelemetryTypography.midRideAction,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                     expandedContent()
                 }
             }
         }
     }
+}
+
+/** "Stop 1 of 3 · 12 km · 18 min" for the ETA bar, or null without a stop ahead. */
+internal fun nextStopLine(navState: NavigationUiState.Navigating, isMetric: Boolean): String? {
+    val stop = navState.nextStop ?: return null
+    return listOfNotNull(
+        "${stop.label} of ${navState.totalStops}",
+        navState.distanceToNextStopMeters?.let { CockpitUtils.formatDistance(it, isMetric) },
+        navState.durationToNextStopSeconds?.let { formatMinutesLeft(it) }
+    ).joinToString(" · ")
 }
 
 internal fun formatMinutesLeft(seconds: Long): String {

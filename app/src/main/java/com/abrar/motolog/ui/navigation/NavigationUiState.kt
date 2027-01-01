@@ -5,6 +5,7 @@ import com.abrar.motolog.shared.domain.model.NavigationStatus
 import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteInstruction
 import com.abrar.motolog.shared.domain.model.RouteProgress
+import com.abrar.motolog.shared.domain.model.RouteStop
 
 /**
  * Camera follow and orientation mode for the live navigation map.
@@ -68,7 +69,15 @@ sealed interface NavigationUiState {
         val rerouteErrorMessage: String? = null,
         val isMuted: Boolean = false,
         /** Next maneuvers in order (the upcoming one first), each with its distance from the rider. */
-        val upcomingSteps: List<UpcomingStep> = emptyList()
+        val upcomingSteps: List<UpcomingStep> = emptyList(),
+        /** The next stop on a multi-stop route, or null when every stop is behind the rider (or there are none). */
+        val nextStop: RouteStop? = null,
+        /** Highest stop number of the trip, for "Stop 1 of 3". 0 without stops. */
+        val totalStops: Int = 0,
+        val distanceToNextStopMeters: Double? = null,
+        val durationToNextStopSeconds: Long? = null,
+        /** "You've reached Stop 1", shown in the banner for a short while after a stop. */
+        val stopReachedMessage: String? = null
     ) : NavigationUiState
 }
 

@@ -14,6 +14,8 @@ import com.abrar.motolog.shared.domain.model.RouteInstruction
 import com.abrar.motolog.shared.domain.model.RouteProgress
 import com.abrar.motolog.shared.domain.model.RouteProfile
 import com.abrar.motolog.shared.domain.model.RouteRequest
+import com.abrar.motolog.shared.domain.model.RouteStop
+import com.abrar.motolog.shared.domain.model.withStops
 import com.abrar.motolog.shared.domain.model.RoutingError
 import com.abrar.motolog.shared.domain.repository.RoutingRepository
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
@@ -68,6 +70,9 @@ class NavigationViewModel @Inject constructor(
     /** Last GPS course taken while moving fast enough for it to be trustworthy, and when. */
     private var lastReliableHeadingDegrees: Double? = null
     private var lastReliableHeadingAtMs: Long = 0L
+
+    /** When the last stop was reached, to hide "You've reached Stop n" after a while. */
+    private var stopReachedAtMs: Long = 0L
 
     /** Exponentially smoothed riding speed (km/h) used to temper the route time model for ETA. */
     private var smoothedSpeedKmh: Double? = null
@@ -195,7 +200,8 @@ class NavigationViewModel @Inject constructor(
         }
 
         if (routeProgressEngine.currentRoute?.id != route.id) {
-            routeProgressEngine.setRoute(route)
+            // A session restored after the app was killed keeps the stops already reached behind it.
+            routeProgressEngine.setRoute(route, passedStops = session.lastKnownProgress?.passedStopCount ?: 0)
         }
         smoothedSpeedKmh = null
 
@@ -250,8 +256,23 @@ class NavigationViewModel @Inject constructor(
             isRerouting = initialProgress.status == NavigationStatus.OFF_ROUTE_REROUTE_NEEDED,
             isGpsLost = false,
             isMuted = voiceAnnouncer?.isMuted() ?: false
+        ).withStopInfo()
+    }
+
+    /** Next stop, "of N", and distance / time to it, from the progress engine. */
+    private fun NavigationUiState.Navigating.withStopInfo(): NavigationUiState.Navigating {
+        val next = routeProgressEngine.nextStopIndex?.let { route.stops.getOrNull(it) }
+        return copy(
+            nextStop = next,
+            totalStops = route.stops.maxOfOrNull { it.number } ?: 0,
+            distanceToNextStopMeters = next?.let { routeProgressEngine.getDistanceToNextStop() },
+            durationToNextStopSeconds = next?.let { routeProgressEngine.getModelDurationToNextStopSeconds() }
         )
     }
+
+    /** Stops still ahead of the rider on the active route, in order. */
+    private fun remainingStops(route: PlannedRoute): List<RouteStop> =
+        route.stops.drop(routeProgressEngine.passedStopCount)
 
     /** Banner/voice guidance derived from the engine's snapped progress. */
     private data class Guidance(
@@ -380,6 +401,19 @@ class NavigationViewModel @Inject constructor(
             diagnostics.recordArrival()
         }
 
+        // Stops reached on this fix ("You've reached Stop 1"); guidance has already moved on to the next leg.
+        val reachedStops = current.route.stops.subList(
+            current.progress.passedStopCount.coerceIn(0, current.route.stops.size),
+            updatedProgress.passedStopCount.coerceIn(0, current.route.stops.size)
+        ).takeIf { updatedProgress.passedStopCount > current.progress.passedStopCount }.orEmpty()
+        val reachedStop = reachedStops.lastOrNull()
+        if (reachedStop != null) stopReachedAtMs = nowMs
+        val stopMessage = when {
+            reachedStop != null -> "You've reached ${reachedStop.label}"
+            current.stopReachedMessage != null && nowMs - stopReachedAtMs < STOP_MESSAGE_MS -> current.stopReachedMessage
+            else -> null
+        }
+
         val autoReroute = autoRerouteEnabled.value
         val wasAlreadyArrived = current.session.status == NavigationStatus.ARRIVED
         val updatedSession = if (isArrived && !wasAlreadyArrived) {
@@ -406,8 +440,9 @@ class NavigationViewModel @Inject constructor(
             isArrived = isArrived,
             isOffRouteWarning = isOffRoute,
             isRerouting = (isRerouteNeeded && autoReroute) || current.isRerouting,
-            isGpsLost = false
-        )
+            isGpsLost = false,
+            stopReachedMessage = stopMessage
+        ).withStopInfo()
 
         if (isRerouteNeeded && autoReroute) {
             val backoffElapsed = lastRerouteFailureTimestampMs == 0L || (nowMs - lastRerouteFailureTimestampMs >= 15_000L)
@@ -416,7 +451,13 @@ class NavigationViewModel @Inject constructor(
             }
         }
 
-        val announcement = voiceEngine.evaluateAnnouncement(
+        if (reachedStop != null) {
+            val spoken = voiceEngine.onStopReached(reachedStop.label, reachedStop.name)
+            diagnostics.recordVoiceAnnouncement()
+            voiceAnnouncer?.speak(spoken.text, isUrgent = spoken.isUrgent)
+        }
+
+        val announcement = if (reachedStop != null) null else voiceEngine.evaluateAnnouncement(
             instruction = guidance.upcoming,
             instructionIndex = currIdx,
             distanceToManeuverMeters = distToManeuver,
@@ -436,7 +477,7 @@ class NavigationViewModel @Inject constructor(
         val statusChanged = updatedProgress.status != current.progress.status
         val justArrived = isArrived && !wasAlreadyArrived
 
-        if (timeDelta >= 5_000L || distanceDelta >= 25.0 || statusChanged || justArrived) {
+        if (timeDelta >= 5_000L || distanceDelta >= 25.0 || statusChanged || justArrived || reachedStop != null) {
             lastCheckpointTimestampMs = nowMs
             lastCheckpointDistanceMeters = updatedProgress.distanceAlongRouteMeters
             viewModelScope.launch {
@@ -470,6 +511,8 @@ class NavigationViewModel @Inject constructor(
             } else state
         }
 
+        // Only the stops still ahead: stops already reached (or skipped) are not ridden again.
+        val stopsAhead = remainingStops(routeProgressEngine.currentRoute ?: current.route)
         rerouteJob = viewModelScope.launch {
             val destination = LocationPoint(
                 latitude = current.destinationLatitude,
@@ -481,7 +524,8 @@ class NavigationViewModel @Inject constructor(
                 travelProfile = RouteProfile.MOTORCYCLE,
                 alternatives = false,
                 requestTimestamp = nowMs,
-                originHeadingDegrees = rerouteHeadingDegrees(nowMs)
+                originHeadingDegrees = rerouteHeadingDegrees(nowMs),
+                waypoints = stopsAhead.map { it.toLocationPoint() }
             )
 
             val result = routingRepository.calculateRoute(request)
@@ -489,7 +533,7 @@ class NavigationViewModel @Inject constructor(
                 onSuccess = { routes ->
                     val newRoute = routes.firstOrNull()
                     if (newRoute != null) {
-                        applyRerouteSuccess(current, newRoute)
+                        applyRerouteSuccess(current, newRoute.withStops(stopsAhead))
                     } else {
                         applyRerouteFailure("No route returned for recalculation. Retaining current route.")
                     }
@@ -557,9 +601,11 @@ class NavigationViewModel @Inject constructor(
         val guidance = buildGuidance(newRoute, newProgress)
         val remainingDuration = computeRemainingDurationSeconds(newProgress.remainingDistanceMeters)
 
+        // The saved progress must describe the new route (its stop count starts again at 0).
         val updatedSession = live.session.copy(
             rerouteCount = live.session.rerouteCount + 1,
-            plannedRouteId = newRoute.id
+            plannedRouteId = newRoute.id,
+            lastKnownProgress = newProgress
         )
 
         _uiState.update { state ->
@@ -583,7 +629,7 @@ class NavigationViewModel @Inject constructor(
                     isOffRouteWarning = false,
                     isRerouting = false,
                     rerouteErrorMessage = null
-                )
+                ).withStopInfo()
             } else state
         }
 
@@ -621,6 +667,36 @@ class NavigationViewModel @Inject constructor(
         )
         lastRerouteFailureTimestampMs = 0L
         triggerReroute(current, fix)
+    }
+
+    /**
+     * Skip the next stop: guidance goes on to the stop after it (or the destination) and the route
+     * is planned again without it. If that fails the current line stays, with the stop counted as done.
+     */
+    fun skipNextStop() {
+        val current = _uiState.value as? NavigationUiState.Navigating ?: return
+        if (routeProgressEngine.nextStopIndex == null) return
+        val progress = routeProgressEngine.skipNextStop() ?: current.progress
+        val guidance = buildGuidance(current.route, progress)
+        val updated = current.copy(
+            progress = progress,
+            currentInstruction = guidance.displayInstruction,
+            nextInstruction = guidance.thenInstruction,
+            upcomingManeuver = guidance.upcoming,
+            primaryInstructionText = guidance.primaryText,
+            isContinueStretch = guidance.isContinueStretch,
+            distanceToNextManeuverMeters = guidance.distanceToManeuverMeters,
+            upcomingSteps = guidance.upcomingSteps,
+            stopReachedMessage = null
+        ).withStopInfo()
+        _uiState.value = updated
+        viewModelScope.launch { navigationSessionRepository.checkpointProgress(current.session.sessionId, progress) }
+        val fix = latestFix ?: LocationPoint(
+            latitude = current.originLatitude ?: current.route.geometry.firstOrNull()?.latitude ?: 0.0,
+            longitude = current.originLongitude ?: current.route.geometry.firstOrNull()?.longitude ?: 0.0
+        )
+        lastRerouteFailureTimestampMs = 0L
+        triggerReroute(updated, fix)
     }
 
     /**
@@ -761,6 +837,9 @@ class NavigationViewModel @Inject constructor(
 
         /** Steps listed in the expandable turn list. */
         private const val MAX_UPCOMING_STEPS = 12
+
+        /** How long "You've reached Stop n" stays in the banner. */
+        private const val STOP_MESSAGE_MS = 20_000L
 
         /** A heading older than this (stopped, or GPS course lost) is not sent with a reroute. */
         private const val HEADING_MAX_AGE_MS = 20_000L

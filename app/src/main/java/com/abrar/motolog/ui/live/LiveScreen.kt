@@ -135,7 +135,8 @@ fun LiveScreen(
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(
-        com.abrar.motolog.ui.live.retro.LocalLeanDegrees provides leanDegrees
+        com.abrar.motolog.ui.live.retro.LocalLeanDegrees provides leanDegrees,
+        com.abrar.motolog.ui.live.retro.LocalSkipNextStop provides navigationViewModel::skipNextStop
     ) {
         LiveScreenBody(
             modifier, onNavigateToSettings, onNavigateToGarage, onNavigateToDestination,
