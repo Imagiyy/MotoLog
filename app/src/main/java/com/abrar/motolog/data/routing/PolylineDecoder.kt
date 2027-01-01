@@ -3,7 +3,7 @@ package com.abrar.motolog.data.routing
 import com.abrar.motolog.shared.domain.model.LocationPoint
 
 /**
- * Decodes Google / GraphHopper encoded polyline format strings into [LocationPoint] coordinates.
+ * Decodes Google / OSRM encoded polyline format strings into [LocationPoint] coordinates.
  *
  * Supports standard 5-decimal precision (factor 1e5) and 6-decimal precision (factor 1e6).
  * Pure Kotlin, zero external dependencies.
@@ -14,7 +14,7 @@ object PolylineDecoder {
      * Decode an encoded polyline string.
      *
      * @param encoded The polyline string to decode.
-     * @param precision Decimal precision factor, default is 1e5 (GraphHopper / Google default).
+     * @param precision Decimal precision factor, default is 1e5 (OSRM / Google default).
      * @return List of decoded [LocationPoint] objects.
      */
     fun decode(encoded: String, precision: Double = 1e5): List<LocationPoint> {

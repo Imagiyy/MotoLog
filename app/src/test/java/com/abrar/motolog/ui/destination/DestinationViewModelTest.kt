@@ -145,15 +145,17 @@ class DestinationViewModelTest {
     }
 
     @Test
-    fun searchQuery_missingApiKey_setsApiKeyMissingState() = runTest(testDispatcher) {
-        geocodingRepo.searchResultsToReturn = Result.failure(RoutingError.ApiKeyMissing())
+    fun searchQuery_offline_explainsThatSearchNeedsInternet() = runTest(testDispatcher) {
+        geocodingRepo.searchResultsToReturn = Result.failure(RoutingError.NetworkError())
 
         viewModel.onSearchQueryChanged("Airport")
         advanceTimeBy(400L)
         advanceUntilIdle()
 
-        assertTrue(viewModel.uiState.value.isApiKeyMissing)
-        assertNotNull(viewModel.uiState.value.errorMessage)
+        assertEquals(
+            "Place search needs internet. You can still drop a pin on the map.",
+            viewModel.uiState.value.errorMessage
+        )
     }
 
     @Test
@@ -301,27 +303,27 @@ class DestinationViewModelTest {
     }
 
     @Test
-    fun saveRoutingApiKey_updatesSettingsAndRetriesRouteCalculation() = runTest(testDispatcher) {
+    fun missingRoadData_isShownAndClearedByTheNextRoute() = runTest(testDispatcher) {
         trackingRepo.updateState(
             TrackingSessionState.Tracking(rideId = 1L, isPaused = false, latitude = 12.9, longitude = 77.5)
         )
         advanceUntilIdle()
 
-        routingRepo.routeToReturn = Result.failure(RoutingError.ApiKeyMissing())
+        routingRepo.routeToReturn = Result.failure(RoutingError.RoadDataMissing(listOf("E75_N10")))
         val dest = Destination(id = "d1", latitude = 13.0, longitude = 77.6, displayName = "Place")
         viewModel.selectDestination(dest)
         advanceUntilIdle()
 
-        assertTrue(viewModel.uiState.value.isApiKeyMissing)
+        assertEquals(listOf("E75_N10"), viewModel.uiState.value.missingRoadData)
+        assertNotNull(viewModel.uiState.value.errorMessage)
 
-        // User saves key
         routingRepo.routeToReturn = Result.success(
             listOf(PlannedRoute(id = "recovered_route", geometry = emptyList(), totalDistanceMeters = 1000.0, expectedDurationSeconds = 120L))
         )
-        viewModel.saveRoutingApiKey("my_valid_api_key_123")
+        viewModel.selectDestination(dest)
         advanceUntilIdle()
 
-        assertFalse(viewModel.uiState.value.isApiKeyMissing)
+        assertTrue(viewModel.uiState.value.missingRoadData.isEmpty())
         assertEquals("recovered_route", viewModel.uiState.value.selectedRoute?.id)
     }
 
@@ -346,32 +348,5 @@ class DestinationViewModelTest {
 
         viewModel.onNavigationHandled()
         assertFalse(viewModel.uiState.value.navigationStarted)
-    }
-
-    @Test
-    fun switchToKeylessMode_updatesRoutingModeAndClearsApiKeyMissing() = runTest(testDispatcher) {
-        settingsRepo.setRoutingApiKey("temp_key")
-        settingsRepo.setRoutingMode(com.abrar.motolog.shared.domain.model.RoutingMode.GRAPH_HOPPER_CLOUD)
-        advanceUntilIdle()
-
-        viewModel.onSearchQueryChanged("Koramangala")
-        geocodingRepo.searchResultsToReturn = Result.failure(RoutingError.ApiKeyMissing())
-        advanceTimeBy(300L)
-        advanceUntilIdle()
-
-        assertTrue(viewModel.uiState.value.isApiKeyMissing)
-
-        geocodingRepo.searchResultsToReturn = Result.success(
-            listOf(Destination(id = "k1", latitude = 12.9, longitude = 77.6, displayName = "Koramangala"))
-        )
-        viewModel.switchToKeylessMode()
-        advanceUntilIdle()
-
-        assertEquals(
-            com.abrar.motolog.shared.domain.model.RoutingMode.KEYLESS_GRAPH_HOPPER,
-            viewModel.uiState.value.routingMode
-        )
-        assertFalse(viewModel.uiState.value.isApiKeyMissing)
-        assertNull(viewModel.uiState.value.errorMessage)
     }
 }

@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
  * @property latitude Target latitude.
  * @property longitude Target longitude.
  * @property displayName Human-readable label (e.g., place name, street, or city).
- * @property providerPlaceId Optional place identifier from geocoding provider (e.g. GraphHopper OSM ID).
+ * @property providerPlaceId Optional place identifier from geocoding provider (e.g. an OpenStreetMap ID).
  * @property sourceType Method used to specify the destination.
  * @property createdAtTimestamp UTC timestamp (ms) when this destination was created or selected.
  */

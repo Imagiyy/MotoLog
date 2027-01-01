@@ -145,6 +145,8 @@ dependencies {
 
     // Location
     implementation(libs.play.services.location)
+    // BRouter 1.7.11 router core (MIT, see libs/BROUTER-LICENSE.txt): offline routing on the phone.
+    implementation(files("libs/brouter-1.7.11-ro.jar"))
 
     // WorkManager
     implementation(libs.androidx.work.runtime)

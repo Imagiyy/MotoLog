@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
  * @property latitude Validated latitude in degrees [-90.0, 90.0].
  * @property longitude Validated longitude in degrees [-180.0, 180.0].
  * @property distanceFromUserMeters Straight-line distance from user's current coordinate if available.
- * @property provider Originating geocoder provider name (e.g., "GraphHopper", "Photon", "Nominatim").
+ * @property provider Originating geocoder provider name (e.g., "OpenStreetMap").
  * @property isFartherMatch True if this place was returned via global fallback outside initial search radius.
  */
 @Serializable
@@ -23,7 +23,7 @@ data class PlaceResult(
     val longitude: Double,
     val distanceFromUserMeters: Double? = null,
     val roadDistanceMeters: Double? = null,
-    val provider: String = "GraphHopper",
+    val provider: String = "OpenStreetMap",
     val isFartherMatch: Boolean = false
 ) {
     /**

@@ -4,7 +4,7 @@ import com.abrar.motolog.shared.domain.model.Coordinates
 import com.abrar.motolog.shared.domain.model.PlaceResult
 
 /**
- * Domain interface for geocoding search adapters (Cloud or self-hosted keyless).
+ * Domain interface for geocoding search adapters.
  */
 interface GeocodingProvider {
     /**

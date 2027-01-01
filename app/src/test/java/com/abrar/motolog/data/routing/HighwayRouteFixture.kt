@@ -17,8 +17,7 @@ import kotlin.math.sin
  *  - step 4  arrive
  *
  * Provides the raw vertices, an OSRM `route/v1` response (with per-step geometries and maneuver
- * locations, as returned with `steps=true&overview=full&geometries=polyline`) and a GraphHopper
- * `/route` response (with instruction intervals). No network involved.
+ * locations, as returned with `steps=true&overview=full&geometries=polyline`). No network involved.
  */
 object HighwayRouteFixture {
 
@@ -119,27 +118,6 @@ object HighwayRouteFixture {
               "legs": [{"distance": $lengthMeters, "duration": $expectedDurationSeconds, "steps": [
               $steps
               ]}]
-            }]}
-        """.trimIndent()
-    }
-
-    fun graphHopperJson(): String {
-        val signs = listOf(0, -2, 7, 2, 4)
-        val streetNames = listOf("Old Airport Road", "NH44", "NH44", "Kothur Village Road", "")
-        val instructions = (0..4).joinToString(",\n") { k ->
-            val from = maneuverIndices[k]
-            val to = if (k < 4) maneuverIndices[k + 1] else maneuverIndices[k]
-            """{"text": ${jsonString(instructionTexts[k])}, "street_name": ${jsonString(streetNames[k])},
-               "distance": ${stepDistance(k)}, "time": ${(stepDuration(k) * 1000).roundToLong()},
-               "interval": [$from, $to], "sign": ${signs[k]}}"""
-        }
-        return """
-            {"paths": [{
-              "distance": $lengthMeters, "time": ${(expectedDurationSeconds * 1000).roundToLong()},
-              "points": ${jsonString(encode(points))},
-              "instructions": [
-              $instructions
-              ]
             }]}
         """.trimIndent()
     }

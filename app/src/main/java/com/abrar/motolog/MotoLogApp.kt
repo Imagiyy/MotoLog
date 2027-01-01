@@ -21,6 +21,7 @@ import javax.inject.Inject
 @HiltAndroidApp
 class MotoLogApp : Application() {
     @Inject lateinit var backupManager: BackupManager
+    @Inject lateinit var settingsRepository: com.abrar.motolog.data.settings.SettingsRepository
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _isStartupReady = MutableStateFlow(false)
@@ -34,6 +35,11 @@ class MotoLogApp : Application() {
                     com.abrar.motolog.service.MaintenanceCheckWorker.schedule(this@MotoLogApp)
                 } catch (e: Exception) {
                     Log.e("MotoLogApp", "Could not schedule maintenance worker", e)
+                }
+                try {
+                    settingsRepository.removeRetiredRoutingSettings()
+                } catch (e: Exception) {
+                    Log.e("MotoLogApp", "Could not clear old routing settings", e)
                 }
                 try {
                     backupManager.recoverPendingRestore()

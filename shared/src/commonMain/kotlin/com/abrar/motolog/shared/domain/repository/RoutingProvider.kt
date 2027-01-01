@@ -4,7 +4,7 @@ import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteRequest
 
 /**
- * Domain interface for route planning adapters (Cloud or self-hosted keyless).
+ * Domain interface for route planning adapters (on-phone or online).
  */
 interface RoutingProvider {
     /**

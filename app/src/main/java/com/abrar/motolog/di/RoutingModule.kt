@@ -1,8 +1,8 @@
 package com.abrar.motolog.di
 
 import com.abrar.motolog.data.routing.DefaultHttpTransport
-import com.abrar.motolog.data.routing.GraphHopperGeocodingRepository
-import com.abrar.motolog.data.routing.GraphHopperRoutingRepository
+import com.abrar.motolog.data.routing.PhotonGeocodingRepository
+import com.abrar.motolog.data.routing.HybridRoutingRepository
 import com.abrar.motolog.data.routing.HttpTransport
 import com.abrar.motolog.shared.domain.repository.GeocodingRepository
 import com.abrar.motolog.shared.domain.repository.RoutingRepository
@@ -27,13 +27,13 @@ abstract class RoutingModule {
     @Binds
     @Singleton
     abstract fun bindRoutingRepository(
-        impl: GraphHopperRoutingRepository
+        impl: HybridRoutingRepository
     ): RoutingRepository
 
     @Binds
     @Singleton
     abstract fun bindGeocodingRepository(
-        impl: GraphHopperGeocodingRepository
+        impl: PhotonGeocodingRepository
     ): GeocodingRepository
 
     @Binds

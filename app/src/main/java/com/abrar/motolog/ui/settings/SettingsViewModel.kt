@@ -29,6 +29,8 @@ import com.abrar.motolog.shared.domain.model.FuelUnit
 import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
 import com.abrar.motolog.shared.domain.model.TrackingMode
 import com.abrar.motolog.shared.domain.model.RoutingMode
+import com.abrar.motolog.data.routing.offline.RoadDataArea
+import com.abrar.motolog.data.routing.offline.RoadDataStore
 import androidx.room.withTransaction
 import com.abrar.motolog.ui.theme.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -62,8 +64,90 @@ class SettingsViewModel @Inject constructor(
     private val ridePointDao: RidePointDao,
     private val backupManager: BackupManager,
     @ApplicationContext private val context: Context? = null,
-    private val database: MotoLogDatabase? = null
+    private val database: MotoLogDatabase? = null,
+    private val roadDataStore: RoadDataStore? = null
 ) : ViewModel() {
+
+    // ============================================================
+    // Offline road data (for the on-phone router)
+    // ============================================================
+
+    val roadDataAreas: StateFlow<List<RoadDataArea>> =
+        (roadDataStore?.installed ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList()))
+
+    private val _roadDataDownloads = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** Area name -> download progress 0..1 while downloading. */
+    val roadDataDownloads: StateFlow<Map<String, Float>> = _roadDataDownloads
+
+    private val _roadDataErrors = kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Area name -> why its last download stopped; stays on screen until the next try. */
+    val roadDataErrors: StateFlow<Map<String, String>> = _roadDataErrors
+
+    /** The area the phone last was in, and its neighbours, as download suggestions. */
+    fun suggestedRoadDataAreas(): List<String> {
+        val store = roadDataStore ?: return emptyList()
+        val loc = lastKnownLocation() ?: return emptyList()
+        val here = store.areaOf(loc.first, loc.second)
+        val around = buildList {
+            for (dLat in listOf(0.0, 5.0, -5.0)) for (dLon in listOf(0.0, 5.0, -5.0)) {
+                add(store.areaOf(loc.first + dLat, loc.second + dLon))
+            }
+        }
+        return (listOf(here) + around).distinct()
+    }
+
+    fun downloadRoadData(area: String) {
+        val store = roadDataStore ?: return
+        if (area in _roadDataDownloads.value) return
+        _roadDataDownloads.value = _roadDataDownloads.value + (area to 0f)
+        _roadDataErrors.value = _roadDataErrors.value - area
+        viewModelScope.launch {
+            try {
+                store.download(area) { p -> _roadDataDownloads.value = _roadDataDownloads.value + (area to p) }
+                _messageChannel.send("Road data for $area downloaded")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val kept = store.partialBytes(area)
+                val reason = e.message ?: "Check your internet"
+                _roadDataErrors.value = _roadDataErrors.value + (area to
+                    if (kept > 0) "$reason. ${kept / 1_000_000} MB kept; tap download to continue." else "$reason.")
+            } finally {
+                _roadDataDownloads.value = _roadDataDownloads.value - area
+            }
+        }
+    }
+
+    fun importRoadData(uri: android.net.Uri, fileName: String) {
+        val store = roadDataStore ?: return
+        viewModelScope.launch {
+            try {
+                val area = store.import(uri, fileName)
+                _messageChannel.send("Road data for $area added")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _messageChannel.send(e.message ?: "Could not add that file")
+            }
+        }
+    }
+
+    fun deleteRoadData(area: String) {
+        roadDataStore?.delete(area)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun lastKnownLocation(): Pair<Double, Double>? {
+        val lm = context?.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return null
+        return try {
+            lm.getProviders(true)
+                .mapNotNull { lm.getLastKnownLocation(it) }
+                .maxByOrNull { it.time }
+                ?.let { it.latitude to it.longitude }
+        } catch (_: SecurityException) {
+            null
+        }
+    }
 
     // ============================================================
     // Settings StateFlows
@@ -123,12 +207,6 @@ class SettingsViewModel @Inject constructor(
     val activeBikes: StateFlow<List<BikeEntity>> = bikeDao.getActiveBikes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
-    val routingApiKey: StateFlow<String> = settingsRepository.routingApiKey
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), "")
-
-    val routingProviderUrl: StateFlow<String> = settingsRepository.routingProviderUrl
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsRepository.DEFAULT_ROUTING_PROVIDER_URL)
-
     val routingAutoRerouteEnabled: StateFlow<Boolean> = settingsRepository.routingAutoRerouteEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
@@ -136,10 +214,7 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
     val routingMode: StateFlow<RoutingMode> = settingsRepository.routingMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.GRAPH_HOPPER_CLOUD)
-
-    val routingSelfHostedUrl: StateFlow<String> = settingsRepository.routingSelfHostedUrl
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsRepository.DEFAULT_SELF_HOSTED_URL)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP)
 
     val nearbySearchEnabled: StateFlow<Boolean> = settingsRepository.nearbySearchEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
@@ -228,14 +303,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setKeepScreenOn(enabled) }
     }
 
-    fun setRoutingApiKey(apiKey: String) {
-        viewModelScope.launch { settingsRepository.setRoutingApiKey(apiKey) }
-    }
-
-    fun setRoutingProviderUrl(url: String) {
-        viewModelScope.launch { settingsRepository.setRoutingProviderUrl(url) }
-    }
-
     fun setRoutingAutoRerouteEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setRoutingAutoRerouteEnabled(enabled) }
     }
@@ -247,18 +314,7 @@ class SettingsViewModel @Inject constructor(
     fun setRoutingMode(mode: RoutingMode) {
         viewModelScope.launch {
             settingsRepository.setRoutingMode(mode)
-            _messageChannel.send("Routing mode set to ${mode.displayName}")
-        }
-    }
-
-    fun setRoutingSelfHostedUrl(url: String) {
-        viewModelScope.launch {
-            val saved = settingsRepository.setRoutingSelfHostedUrl(url)
-            if (saved) {
-                _messageChannel.send("Self-hosted server URL updated")
-            } else {
-                _messageChannel.send("Invalid server URL. Must start with http:// or https:// and include a valid host.")
-            }
+            _messageChannel.send("Routing: ${mode.displayName}")
         }
     }
 

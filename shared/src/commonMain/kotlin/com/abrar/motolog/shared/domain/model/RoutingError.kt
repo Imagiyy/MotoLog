@@ -21,9 +21,12 @@ sealed class RoutingError(message: String, cause: Throwable? = null) : Exception
     class ProviderError(val statusCode: Int, message: String) :
         RoutingError("Provider error ($statusCode): $message")
 
-    /** Routing or geocoding API key is missing or invalid. */
-    class ApiKeyMissing(message: String = "GraphHopper API key is missing or invalid") :
-        RoutingError(message)
+    /**
+     * Offline routing needs road data for every 5x5 degree area the trip touches; [missingAreas]
+     * names the ones not downloaded yet (e.g. "E75_N10").
+     */
+    class RoadDataMissing(val missingAreas: List<String>) :
+        RoutingError("Road data not downloaded for ${missingAreas.joinToString()}")
 
     /** Provided coordinates are out of bounds or invalid. */
     class InvalidCoordinates(message: String = "Invalid coordinates supplied") :

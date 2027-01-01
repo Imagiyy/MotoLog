@@ -1,57 +1,36 @@
 package com.abrar.motolog.data.routing
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import com.abrar.motolog.data.settings.SettingsRepository
 import com.abrar.motolog.shared.domain.engine.RouteProgressEngine
 import com.abrar.motolog.shared.domain.model.LocationPoint
 import com.abrar.motolog.shared.domain.model.ManeuverType
 import com.abrar.motolog.shared.domain.model.NavigationStatus
 import com.abrar.motolog.shared.domain.model.PlannedRoute
 import com.abrar.motolog.shared.domain.model.RouteRequest
-import com.abrar.motolog.shared.domain.model.RoutingMode
 import com.abrar.motolog.shared.domain.model.withSimplifiedGeometry
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Parses hand-built OSRM and GraphHopper responses for a ~42 km highway route through the real
- * repository mappers, then replays a 74 km/h ride through [RouteProgressEngine] and checks the
+ * Parses hand-built OSRM responses for a ~42 km highway route through the real repository mapper, then replays a 74 km/h ride through [RouteProgressEngine] and checks the
  * upcoming instruction, distance-to-maneuver and remaining distance at every fix.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class RouteFixtureReplayTest {
 
-    @get:Rule
-    val tempFolder = TemporaryFolder()
-
-    private val testScope = TestScope(UnconfinedTestDispatcher())
-    private lateinit var settingsRepository: SettingsRepository
     private val transport = object : HttpTransport {
         var body: String = "{}"
         override suspend fun get(url: String, headers: Map<String, String>): HttpResponse = HttpResponse(200, body)
     }
-    private lateinit var repository: GraphHopperRoutingRepository
+    private lateinit var repository: OsrmRoutingRepository
     private val fx = HighwayRouteFixture
 
     @Before
     fun setUp() {
-        val store = PreferenceDataStoreFactory.create(
-            scope = testScope,
-            produceFile = { tempFolder.newFile("replay_settings.preferences_pb") }
-        )
-        settingsRepository = SettingsRepository(store)
-        repository = GraphHopperRoutingRepository(transport, settingsRepository)
+        repository = OsrmRoutingRepository(transport)
     }
 
     private val request = RouteRequest(
@@ -60,16 +39,7 @@ class RouteFixtureReplayTest {
     )
 
     private suspend fun parseOsrm(json: String): PlannedRoute {
-        settingsRepository.setRoutingMode(RoutingMode.KEYLESS_GRAPH_HOPPER)
-        settingsRepository.setRoutingSelfHostedUrl("http://localhost:8989")
         transport.body = json
-        return repository.calculateRoute(request).getOrThrow().single()
-    }
-
-    private suspend fun parseGraphHopper(): PlannedRoute {
-        settingsRepository.setRoutingMode(RoutingMode.GRAPH_HOPPER_CLOUD)
-        settingsRepository.setRoutingApiKey("test_key")
-        transport.body = fx.graphHopperJson()
         return repository.calculateRoute(request).getOrThrow().single()
     }
 
@@ -136,21 +106,8 @@ class RouteFixtureReplayTest {
     }
 
     @Test
-    fun graphHopperIntervalsMapOntoPolylineAndBlankStreetBecomesNull() = runTest {
-        val route = parseGraphHopper()
-        assertEquals(fx.points.size, route.geometry.size)
-        assertEquals(fx.maneuverIndices, route.instructions.map { it.pointIndex })
-        assertNull("GraphHopper sends \"\" for the finish street", route.instructions[4].streetName)
-    }
-
-    @Test
     fun osrmRouteReplayAt74Kmh() = runTest {
         replay(parseOsrm(fx.osrmJson()))
-    }
-
-    @Test
-    fun graphHopperRouteReplayAt74Kmh() = runTest {
-        replay(parseGraphHopper())
     }
 
     @Test

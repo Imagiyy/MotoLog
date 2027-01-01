@@ -55,6 +55,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -164,8 +165,7 @@ fun DestinationScreen(
                 onSelectRouteAlternative = viewModel::selectRouteAlternative,
                 onToggleMapPinMode = viewModel::setMapPinMode,
                 onConfirmMapPin = viewModel::confirmMapPinDestination,
-                onSaveApiKey = viewModel::saveRoutingApiKey,
-                onSwitchToKeylessMode = viewModel::switchToKeylessMode,
+                onDownloadRoadData = viewModel::downloadMissingRoadData,
                 onStartNavigation = viewModel::startNavigation,
                 modifier = Modifier.fillMaxSize()
             )
@@ -185,8 +185,7 @@ fun DestinationScreen(
                 onSelectRouteAlternative = viewModel::selectRouteAlternative,
                 onToggleMapPinMode = viewModel::setMapPinMode,
                 onConfirmMapPin = viewModel::confirmMapPinDestination,
-                onSaveApiKey = viewModel::saveRoutingApiKey,
-                onSwitchToKeylessMode = viewModel::switchToKeylessMode,
+                onDownloadRoadData = viewModel::downloadMissingRoadData,
                 onStartNavigation = viewModel::startNavigation,
                 modifier = Modifier.fillMaxSize()
             )
@@ -210,13 +209,10 @@ private fun DestinationPortraitLayout(
     onSelectRouteAlternative: (Int) -> Unit,
     onToggleMapPinMode: (Boolean) -> Unit,
     onConfirmMapPin: (Double, Double) -> Unit,
-    onSaveApiKey: (String) -> Unit,
-    onSwitchToKeylessMode: () -> Unit,
+    onDownloadRoadData: () -> Unit,
     onStartNavigation: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showApiKeyInput by remember { mutableStateOf(false) }
-
     Column(modifier = modifier.fillMaxSize()) {
         // Cockpit Header Bar
         DestinationTopBar(
@@ -237,20 +233,11 @@ private fun DestinationPortraitLayout(
 
         // Compact Routing Setup / Error Banner (keeps search viewport clear)
         DestinationSetupAndErrorBanner(
-            isApiKeyMissing = uiState.isApiKeyMissing,
-            showApiKeyInput = showApiKeyInput,
+            missingRoadData = uiState.missingRoadData,
+            downloadProgress = uiState.roadDataDownloadProgress,
             errorMessage = uiState.errorMessage,
             palette = palette,
-            onExpandApiKeyInput = { showApiKeyInput = true },
-            onSaveApiKey = { key ->
-                onSaveApiKey(key)
-                showApiKeyInput = false
-            },
-            onSwitchToKeylessMode = {
-                onSwitchToKeylessMode()
-                showApiKeyInput = false
-            },
-            onDismissApiKeyInput = { showApiKeyInput = false },
+            onDownloadRoadData = onDownloadRoadData,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
@@ -483,13 +470,10 @@ private fun DestinationLandscapeLayout(
     onSelectRouteAlternative: (Int) -> Unit,
     onToggleMapPinMode: (Boolean) -> Unit,
     onConfirmMapPin: (Double, Double) -> Unit,
-    onSaveApiKey: (String) -> Unit,
-    onSwitchToKeylessMode: () -> Unit,
+    onDownloadRoadData: () -> Unit,
     onStartNavigation: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showApiKeyInput by remember { mutableStateOf(false) }
-
     Row(modifier = modifier.fillMaxSize()) {
         // Left Half: Map View (either pin picker or route preview)
         Box(
@@ -548,20 +532,11 @@ private fun DestinationLandscapeLayout(
 
             // Compact Routing Setup / Error Banner (keeps search viewport clear)
             DestinationSetupAndErrorBanner(
-                isApiKeyMissing = uiState.isApiKeyMissing,
-                showApiKeyInput = showApiKeyInput,
+                missingRoadData = uiState.missingRoadData,
+                downloadProgress = uiState.roadDataDownloadProgress,
                 errorMessage = uiState.errorMessage,
                 palette = palette,
-                onExpandApiKeyInput = { showApiKeyInput = true },
-                onSaveApiKey = { key ->
-                    onSaveApiKey(key)
-                    showApiKeyInput = false
-                },
-                onSwitchToKeylessMode = {
-                    onSwitchToKeylessMode()
-                    showApiKeyInput = false
-                },
-                onDismissApiKeyInput = { showApiKeyInput = false },
+                onDownloadRoadData = onDownloadRoadData,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
@@ -1507,64 +1482,34 @@ private fun FloatingMapControlButton(
 
 @Composable
 private fun DestinationSetupAndErrorBanner(
-    isApiKeyMissing: Boolean,
-    showApiKeyInput: Boolean,
+    missingRoadData: List<String>,
+    downloadProgress: Float?,
     errorMessage: String?,
     palette: ThemeColors,
-    onExpandApiKeyInput: () -> Unit,
-    onSaveApiKey: (String) -> Unit,
-    onSwitchToKeylessMode: () -> Unit,
-    onDismissApiKeyInput: () -> Unit,
+    onDownloadRoadData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     when {
-        showApiKeyInput -> {
-            ApiKeyPromptCard(
-                palette = palette,
-                onSaveKey = onSaveApiKey,
-                onSwitchToKeylessMode = onSwitchToKeylessMode,
-                onDismiss = onDismissApiKeyInput,
-                modifier = modifier
-            )
-        }
-        isApiKeyMissing -> {
+        downloadProgress != null -> {
             Surface(
-                modifier = modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onExpandApiKeyInput),
+                modifier = modifier.clip(RoundedCornerShape(10.dp)),
                 shape = RoundedCornerShape(10.dp),
                 color = palette.surfaceVariant
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Key,
-                            contentDescription = null,
-                            tint = palette.gpsWarning,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Routing API key not set",
-                            color = palette.onSurface,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
                     Text(
-                        text = "Configure",
+                        text = "Downloading road data… ${(downloadProgress * 100).toInt()}%",
+                        color = palette.onSurface,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    LinearProgressIndicator(
+                        progress = { downloadProgress },
+                        modifier = Modifier.fillMaxWidth(),
                         color = palette.accent,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        trackColor = palette.surface
                     )
                 }
             }
@@ -1573,130 +1518,10 @@ private fun DestinationSetupAndErrorBanner(
             ErrorMessageCard(
                 message = errorMessage,
                 palette = palette,
-                onConfigureApiKey = onExpandApiKeyInput,
-                onSwitchToKeylessMode = onSwitchToKeylessMode,
+                actionLabel = if (missingRoadData.isNotEmpty()) "Download road data" else null,
+                onAction = onDownloadRoadData,
                 modifier = modifier
             )
-        }
-    }
-}
-
-@Composable
-private fun ApiKeyPromptCard(
-    palette: ThemeColors,
-    onSaveKey: (String) -> Unit,
-    onSwitchToKeylessMode: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var apiKeyText by remember { mutableStateOf("") }
-
-    Surface(
-        modifier = modifier.clip(RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
-        color = palette.surface,
-        shadowElevation = 2.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Key,
-                    contentDescription = null,
-                    tint = palette.gpsWarning,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "GraphHopper API key required",
-                    color = palette.onSurface,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss",
-                        tint = palette.mutedText,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = "GraphHopper Cloud requires an API key from graphhopper.com. Alternatively, switch to Keyless Mode to use free OpenStreetMap search & routing with zero configuration:",
-                color = palette.mutedText,
-                style = MaterialTheme.typography.bodySmall
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = apiKeyText,
-                    onValueChange = { apiKeyText = it },
-                    placeholder = { Text("Paste API key here...", style = MaterialTheme.typography.bodyMedium) },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.surfaceVariant,
-                        focusedTextColor = palette.onSurface,
-                        unfocusedTextColor = palette.onSurface
-                    )
-                )
-
-                Button(
-                    onClick = { if (apiKeyText.isNotBlank()) onSaveKey(apiKeyText.trim()) },
-                    enabled = apiKeyText.isNotBlank(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent
-                    )
-                ) {
-                    Text("Save", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Button(
-                onClick = onSwitchToKeylessMode,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.gpsGood.copy(alpha = 0.16f),
-                    contentColor = palette.gpsGood
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = palette.gpsGood,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Switch to Keyless Mode (OpenStreetMap)",
-                    color = palette.gpsGood,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            }
         }
     }
 }
@@ -1705,8 +1530,8 @@ private fun ApiKeyPromptCard(
 private fun ErrorMessageCard(
     message: String,
     palette: ThemeColors,
-    onConfigureApiKey: () -> Unit,
-    onSwitchToKeylessMode: (() -> Unit)? = null,
+    actionLabel: String?,
+    onAction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1735,19 +1560,13 @@ private fun ErrorMessageCard(
                     modifier = Modifier.weight(1f)
                 )
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onConfigureApiKey) {
-                    Text("Enter API key", color = palette.accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
-                if (onSwitchToKeylessMode != null) {
-                    Spacer(Modifier.width(6.dp))
-                    TextButton(onClick = onSwitchToKeylessMode) {
-                        Text("Use Keyless OSM", color = palette.gpsGood, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            if (actionLabel != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onAction) {
+                        Text(actionLabel, color = palette.accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
                 }
             }

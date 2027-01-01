@@ -57,3 +57,7 @@
     public static int e(...);
 }
 
+
+# BRouter (offline routing): keep the engine intact; it is small and loads parts reflectively.
+-keep class btools.** { *; }
+-dontwarn btools.**

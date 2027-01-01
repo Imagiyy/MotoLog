@@ -14,7 +14,6 @@ import com.abrar.motolog.shared.domain.model.FuelUnit
 import com.abrar.motolog.shared.domain.model.RoutingMode
 import com.abrar.motolog.shared.domain.model.SpeedAlertStyle
 import com.abrar.motolog.shared.domain.model.TrackingMode
-import java.net.URI
 import com.abrar.motolog.ui.theme.MotoLogThemes
 import com.abrar.motolog.ui.theme.ThemeMode
 import androidx.compose.ui.graphics.toArgb
@@ -92,12 +91,13 @@ class SettingsRepository @Inject constructor(
         val DASHBOARD_BG_COLOR = longPreferencesKey("dashboard_bg_color")
         val DASHBOARD_ACCENT_COLOR = longPreferencesKey("dashboard_accent_color")
         val DASHBOARD_COMPONENT_COLOR = longPreferencesKey("dashboard_component_color")
-        val ROUTING_API_KEY = stringPreferencesKey("routing_api_key")
-        val ROUTING_PROVIDER_URL = stringPreferencesKey("routing_provider_url")
+        // Retired with GraphHopper; kept only so [removeRetiredRoutingSettings] can delete them.
+        val RETIRED_ROUTING_API_KEY = stringPreferencesKey("routing_api_key")
+        val RETIRED_ROUTING_PROVIDER_URL = stringPreferencesKey("routing_provider_url")
         val ROUTING_AUTO_REROUTE_ENABLED = booleanPreferencesKey("routing_auto_reroute_enabled")
         val NAVIGATION_FEATURE_ENABLED = booleanPreferencesKey("navigation_feature_enabled")
         val ROUTING_MODE = stringPreferencesKey("routing_mode")
-        val ROUTING_SELF_HOSTED_URL = stringPreferencesKey("routing_self_hosted_url")
+        val RETIRED_ROUTING_SELF_HOSTED_URL = stringPreferencesKey("routing_self_hosted_url")
         val NEARBY_SEARCH_ENABLED = booleanPreferencesKey("nearby_search_enabled")
         val INITIAL_SEARCH_RADIUS_KM = intPreferencesKey("initial_search_radius_km")
         val GLOBAL_SEARCH_FALLBACK = booleanPreferencesKey("global_search_fallback")
@@ -123,8 +123,6 @@ class SettingsRepository @Inject constructor(
         const val DEFAULT_DASHBOARD_BG_COLOR = 0xFF16161AL
         const val DEFAULT_DASHBOARD_ACCENT_COLOR = 0xFFEB674BL
         const val DEFAULT_DASHBOARD_COMPONENT_COLOR = 0xFF202026L
-        const val DEFAULT_ROUTING_PROVIDER_URL = "https://graphhopper.com/api/1"
-        const val DEFAULT_SELF_HOSTED_URL = "http://localhost:8989"
         const val DEFAULT_SEARCH_RADIUS_KM = 50
     }
 
@@ -473,34 +471,6 @@ class SettingsRepository @Inject constructor(
     // Routing & Navigation Preferences
     // ============================================================
 
-    val routingApiKey: Flow<String> = settingsData.map { prefs ->
-        prefs[Keys.ROUTING_API_KEY] ?: ""
-    }
-
-    suspend fun setRoutingApiKey(apiKey: String) {
-        dataStore.edit { prefs ->
-            prefs[Keys.ROUTING_API_KEY] = apiKey.trim()
-        }
-    }
-
-    val routingProviderUrl: Flow<String> = settingsData.map { prefs ->
-        prefs[Keys.ROUTING_PROVIDER_URL] ?: DEFAULT_ROUTING_PROVIDER_URL
-    }
-
-    suspend fun setRoutingProviderUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (!isValidServerUrl(trimmed)) return false
-        val uri = try { URI(trimmed) } catch (_: Exception) { return false }
-        val isLocal = uri.host.equals("localhost", ignoreCase = true) || uri.host == "127.0.0.1"
-        if (!trimmed.startsWith("https://", ignoreCase = true) && !isLocal) {
-            return false
-        }
-        dataStore.edit { prefs ->
-            prefs[Keys.ROUTING_PROVIDER_URL] = trimmed
-        }
-        return true
-    }
-
     val routingAutoRerouteEnabled: Flow<Boolean> = settingsData.map { prefs ->
         prefs[Keys.ROUTING_AUTO_REROUTE_ENABLED] ?: true
     }
@@ -522,15 +492,19 @@ class SettingsRepository @Inject constructor(
     }
 
     // ============================================================
-    // Routing Mode & Keyless Self-Hosted Configuration
+    // Routing mode (phone only, or phone with the OSRM server as backup)
     // ============================================================
 
     val routingMode: Flow<RoutingMode> = settingsData.map { prefs ->
-        val raw = prefs[Keys.ROUTING_MODE]
-        try {
-            if (raw != null) RoutingMode.valueOf(raw) else RoutingMode.GRAPH_HOPPER_CLOUD
-        } catch (_: Exception) {
-            RoutingMode.GRAPH_HOPPER_CLOUD
+        RoutingMode.fromStored(prefs[Keys.ROUTING_MODE])
+    }
+
+    /** Deletes the old GraphHopper API key and server addresses left by earlier versions. */
+    suspend fun removeRetiredRoutingSettings() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.RETIRED_ROUTING_API_KEY)
+            prefs.remove(Keys.RETIRED_ROUTING_PROVIDER_URL)
+            prefs.remove(Keys.RETIRED_ROUTING_SELF_HOSTED_URL)
         }
     }
 
@@ -538,23 +512,6 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { prefs ->
             prefs[Keys.ROUTING_MODE] = mode.name
         }
-    }
-
-    val routingSelfHostedUrl: Flow<String> = settingsData.map { prefs ->
-        prefs[Keys.ROUTING_SELF_HOSTED_URL] ?: DEFAULT_SELF_HOSTED_URL
-    }
-
-    /**
-     * Validates and saves the self-hosted server URL. Returns true if valid and saved, false otherwise.
-     */
-    suspend fun setRoutingSelfHostedUrl(url: String): Boolean {
-        if (!isValidServerUrl(url)) {
-            return false
-        }
-        dataStore.edit { prefs ->
-            prefs[Keys.ROUTING_SELF_HOSTED_URL] = url.trim()
-        }
-        return true
     }
 
     val nearbySearchEnabled: Flow<Boolean> = settingsData.map { prefs ->
@@ -711,22 +668,6 @@ class SettingsRepository @Inject constructor(
             gpxPrivacyRadiusMeters.first().toDouble()
         } else {
             0.0
-        }
-    }
-
-    /**
-     * Verifies that the given server URL has a valid scheme and host.
-     */
-    fun isValidServerUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-            return false
-        }
-        return try {
-            val uri = URI(trimmed)
-            !uri.host.isNullOrBlank()
-        } catch (_: Exception) {
-            false
         }
     }
 }

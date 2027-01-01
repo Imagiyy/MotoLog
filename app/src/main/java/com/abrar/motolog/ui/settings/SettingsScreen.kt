@@ -152,8 +152,6 @@ fun SettingsScreen(
     val activeBikes by viewModel.activeBikes.collectAsStateWithLifecycle()
     val gpxImportAddToOdoDefault by viewModel.gpxImportAddToOdoDefault.collectAsStateWithLifecycle()
     val routingMode by viewModel.routingMode.collectAsStateWithLifecycle()
-    val routingApiKey by viewModel.routingApiKey.collectAsStateWithLifecycle()
-    val routingSelfHostedUrl by viewModel.routingSelfHostedUrl.collectAsStateWithLifecycle()
     val nearbySearchEnabled by viewModel.nearbySearchEnabled.collectAsStateWithLifecycle()
     val initialSearchRadiusKm by viewModel.initialSearchRadiusKm.collectAsStateWithLifecycle()
     val globalSearchFallback by viewModel.globalSearchFallback.collectAsStateWithLifecycle()
@@ -933,12 +931,12 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "Route service",
+                                        text = "Route planning",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Choose hosted GraphHopper Cloud or keyless self-hosted instance",
+                                        text = "Routes are worked out on your phone from downloaded road data",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -949,77 +947,22 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FilterChip(
-                                    selected = routingMode == RoutingMode.GRAPH_HOPPER_CLOUD,
-                                    onClick = { viewModel.setRoutingMode(RoutingMode.GRAPH_HOPPER_CLOUD) },
-                                    label = { Text("GraphHopper (API key)") },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FilterChip(
-                                    selected = routingMode == RoutingMode.KEYLESS_GRAPH_HOPPER,
-                                    onClick = { viewModel.setRoutingMode(RoutingMode.KEYLESS_GRAPH_HOPPER) },
-                                    label = { Text("Free") },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            if (routingMode == RoutingMode.GRAPH_HOPPER_CLOUD) {
-                                Text(
-                                    text = "Hosted routing service using your personal GraphHopper API key.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                var tempApiKey by remember(routingApiKey) { mutableStateOf(routingApiKey) }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = tempApiKey,
-                                        onValueChange = { tempApiKey = it },
-                                        label = { Text("GraphHopper Cloud API Key") },
-                                        placeholder = { Text("Enter your GraphHopper key") },
-                                        singleLine = true,
+                                RoutingMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = routingMode == mode,
+                                        onClick = { viewModel.setRoutingMode(mode) },
+                                        label = { Text(mode.displayName) },
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Button(
-                                        onClick = { viewModel.setRoutingApiKey(tempApiKey.trim()) },
-                                        modifier = Modifier.padding(top = 8.dp)
-                                    ) {
-                                        Text("Save")
-                                    }
-                                }
-                            } else {
-                                Text(
-                                    text = "Keyless Mode active: Zero API keys transmitted. Connects to your private GraphHopper instance with OpenStreetMap fallback.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-
-                                var tempServerUrl by remember(routingSelfHostedUrl) { mutableStateOf(routingSelfHostedUrl) }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = tempServerUrl,
-                                        onValueChange = { tempServerUrl = it },
-                                        label = { Text("Server URL") },
-                                        placeholder = { Text("http://localhost:8989") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Button(
-                                        onClick = { viewModel.setRoutingSelfHostedUrl(tempServerUrl.trim()) },
-                                        modifier = Modifier.padding(top = 8.dp)
-                                    ) {
-                                        Text("Save")
-                                    }
                                 }
                             }
+                            Text(
+                                text = routingMode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            RoadDataSection(viewModel = viewModel)
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

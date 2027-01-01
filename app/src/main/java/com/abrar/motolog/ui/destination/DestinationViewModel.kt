@@ -24,6 +24,7 @@ import com.abrar.motolog.shared.domain.repository.GeocodingRepository
 import com.abrar.motolog.shared.domain.repository.RoutingRepository
 import com.abrar.motolog.shared.domain.repository.TrackingSessionState
 import com.abrar.motolog.shared.domain.model.RoutingMode
+import com.abrar.motolog.data.routing.offline.RoadDataStore
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.Priority
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,7 +35,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,7 +55,8 @@ class DestinationViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val fusedLocationClient: FusedLocationProviderClient? = null,
     @ApplicationContext private val context: Context? = null,
-    val mapStyleProvider: MapStyleProvider? = null
+    val mapStyleProvider: MapStyleProvider? = null,
+    private val roadDataStore: RoadDataStore? = null
 ) : ViewModel() {
 
     constructor(
@@ -72,7 +73,8 @@ class DestinationViewModel @Inject constructor(
         settingsRepository = settingsRepository,
         fusedLocationClient = null,
         context = null,
-        mapStyleProvider = null
+        mapStyleProvider = null,
+        roadDataStore = null
     )
 
     private val _uiState = MutableStateFlow(DestinationUiState())
@@ -82,10 +84,7 @@ class DestinationViewModel @Inject constructor(
     private var roadDistanceJob: Job? = null
 
     val routingMode: StateFlow<RoutingMode> = settingsRepository.routingMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.GRAPH_HOPPER_CLOUD)
-
-    val routingApiKey: StateFlow<String> = settingsRepository.routingApiKey
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), "")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP)
 
     val useMetricUnits: StateFlow<Boolean> = settingsRepository.useMetricUnits
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
@@ -101,14 +100,9 @@ class DestinationViewModel @Inject constructor(
             }
         }
 
-        // Observe routing mode & API key state
+        // Observe routing mode
         viewModelScope.launch {
-            combine(routingMode, routingApiKey) { mode, key ->
-                Pair(mode, key)
-            }.collect { (mode, key) ->
-                val missing = (mode == RoutingMode.GRAPH_HOPPER_CLOUD && key.isBlank())
-                _uiState.update { it.copy(routingMode = mode, isApiKeyMissing = missing) }
-            }
+            routingMode.collect { mode -> _uiState.update { it.copy(routingMode = mode) } }
         }
 
         // Observe unit preference
@@ -235,17 +229,14 @@ class DestinationViewModel @Inject constructor(
                     }
                 },
                 onFailure = { error ->
-                    val apiKeyMissing = error is RoutingError.ApiKeyMissing ||
-                            (_uiState.value.routingMode == RoutingMode.GRAPH_HOPPER_CLOUD && routingApiKey.value.isBlank())
-                    val msg = if (apiKeyMissing) {
-                        "GraphHopper API key missing. Please enter your API key or switch to Keyless mode."
-                    } else {
-                        error.message ?: "Search failed. Check your network connection."
+                    val msg = when (error) {
+                        is RoutingError.NetworkError, is RoutingError.Timeout ->
+                            "Place search needs internet. You can still drop a pin on the map."
+                        else -> error.message ?: "Search failed. Check your internet connection."
                     }
                     _uiState.update {
                         it.copy(
                             isSearching = false,
-                            isApiKeyMissing = apiKeyMissing,
                             errorMessage = msg
                         )
                     }
@@ -343,32 +334,29 @@ class DestinationViewModel @Inject constructor(
                             isCalculatingRoute = false,
                             routeCandidates = routes,
                             selectedRouteIndex = 0,
+                            missingRoadData = emptyList(),
                             errorMessage = if (routes.isEmpty()) "No route found to destination" else null
                         )
                     }
                 },
                 onFailure = { error ->
-                    val isSelfHostedIssue = _uiState.value.routingMode == RoutingMode.KEYLESS_GRAPH_HOPPER &&
-                            (error.message?.contains("self-hosted", ignoreCase = true) == true ||
-                             error.message?.contains("localhost", ignoreCase = true) == true ||
-                             error is RoutingError.NetworkError)
-                    val apiKeyMissing = error is RoutingError.ApiKeyMissing ||
-                            (_uiState.value.routingMode == RoutingMode.GRAPH_HOPPER_CLOUD && routingApiKey.value.isBlank()) ||
-                            isSelfHostedIssue
+                    val missingAreas = (error as? RoutingError.RoadDataMissing)?.missingAreas.orEmpty()
                     val msg = when {
-                        isSelfHostedIssue ->
-                            "Cannot connect to local server (localhost:8989). Please enter your GraphHopper Cloud API key below to calculate the route."
-                        apiKeyMissing -> "GraphHopper API key is missing. Please enter your API key or switch to Keyless mode."
+                        missingAreas.isNotEmpty() -> if (_uiState.value.routingMode == RoutingMode.ON_PHONE_ONLY) {
+                            "Road data for this area isn't on your phone yet."
+                        } else {
+                            "Road data for this area isn't on your phone, and the online route service couldn't be reached."
+                        }
                         error is RoutingError.NoRouteFound -> "No route found between your location and the destination."
-                        error is RoutingError.RateLimitExceeded -> "Routing rate limit exceeded. Please wait a moment and try again."
-                        error is RoutingError.NetworkError -> error.message ?: "Network connection error while calculating route."
-                        else -> error.message ?: "Failed to calculate route."
+                        error is RoutingError.RateLimitExceeded -> "The online route service is busy. Please try again in a moment."
+                        error is RoutingError.NetworkError -> "Couldn't reach the online route service. Check your internet."
+                        else -> error.message ?: "Couldn't plan a route."
                     }
                     _uiState.update {
                         it.copy(
                             isCalculatingRoute = false,
                             routeCandidates = emptyList(),
-                            isApiKeyMissing = apiKeyMissing,
+                            missingRoadData = missingAreas,
                             errorMessage = msg
                         )
                     }
@@ -438,32 +426,27 @@ class DestinationViewModel @Inject constructor(
         }
     }
 
-    fun saveRoutingApiKey(apiKey: String) {
+    /** Downloads the road data the last route was missing, then plans the route again. */
+    fun downloadMissingRoadData() {
+        val store = roadDataStore ?: return
+        val areas = _uiState.value.missingRoadData
+        if (areas.isEmpty() || _uiState.value.roadDataDownloadProgress != null) return
         viewModelScope.launch {
-            settingsRepository.setRoutingApiKey(apiKey)
-            settingsRepository.setRoutingMode(RoutingMode.GRAPH_HOPPER_CLOUD)
-            _uiState.update { it.copy(routingMode = RoutingMode.GRAPH_HOPPER_CLOUD, isApiKeyMissing = false, errorMessage = null) }
-            if (_uiState.value.selectedDestination != null) {
-                calculateRouteForSelectedDestination()
-            }
-        }
-    }
-
-    fun switchToKeylessMode() {
-        viewModelScope.launch {
-            settingsRepository.setRoutingMode(RoutingMode.KEYLESS_GRAPH_HOPPER)
-            _uiState.update {
-                it.copy(
-                    routingMode = RoutingMode.KEYLESS_GRAPH_HOPPER,
-                    isApiKeyMissing = false,
-                    errorMessage = null
-                )
-            }
-            val query = _uiState.value.searchQuery
-            if (query.isNotBlank()) {
-                onSearchQueryChanged(query)
-            } else if (_uiState.value.selectedDestination != null) {
-                calculateRouteForSelectedDestination()
+            _uiState.update { it.copy(roadDataDownloadProgress = 0f, errorMessage = null) }
+            try {
+                areas.forEachIndexed { i, area ->
+                    store.download(area) { p ->
+                        _uiState.update { it.copy(roadDataDownloadProgress = (i + p) / areas.size) }
+                    }
+                }
+                _uiState.update { it.copy(roadDataDownloadProgress = null, missingRoadData = emptyList()) }
+                if (_uiState.value.selectedDestination != null) calculateRouteForSelectedDestination()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(roadDataDownloadProgress = null, errorMessage = "Download failed. Check your internet and try again.")
+                }
             }
         }
     }

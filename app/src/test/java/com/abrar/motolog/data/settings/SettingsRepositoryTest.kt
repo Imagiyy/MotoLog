@@ -1,6 +1,7 @@
 package com.abrar.motolog.data.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
 import com.abrar.motolog.shared.domain.model.RoutingMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -26,9 +27,11 @@ class SettingsRepositoryTest {
 
     private lateinit var repository: SettingsRepository
 
+    private lateinit var testDataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+
     @Before
     fun setUp() {
-        val testDataStore = PreferenceDataStoreFactory.create(
+        testDataStore = PreferenceDataStoreFactory.create(
             scope = testScope,
             produceFile = { tempFolder.newFile("test_settings.preferences_pb") }
         )
@@ -37,8 +40,7 @@ class SettingsRepositoryTest {
 
     @Test
     fun defaultRoutingSettings_matchExpectedDefaults() = runTest(testDispatcher) {
-        assertEquals(RoutingMode.GRAPH_HOPPER_CLOUD, repository.routingMode.first())
-        assertEquals("http://localhost:8989", repository.routingSelfHostedUrl.first())
+        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, repository.routingMode.first())
         assertTrue(repository.nearbySearchEnabled.first())
         assertEquals(50, repository.initialSearchRadiusKm.first())
         assertTrue(repository.globalSearchFallback.first())
@@ -50,47 +52,32 @@ class SettingsRepositoryTest {
 
     @Test
     fun setRoutingMode_persistsCorrectly() = runTest(testDispatcher) {
-        repository.setRoutingMode(RoutingMode.KEYLESS_GRAPH_HOPPER)
-        assertEquals(RoutingMode.KEYLESS_GRAPH_HOPPER, repository.routingMode.first())
+        repository.setRoutingMode(RoutingMode.ON_PHONE_ONLY)
+        assertEquals(RoutingMode.ON_PHONE_ONLY, repository.routingMode.first())
 
-        repository.setRoutingMode(RoutingMode.GRAPH_HOPPER_CLOUD)
-        assertEquals(RoutingMode.GRAPH_HOPPER_CLOUD, repository.routingMode.first())
+        repository.setRoutingMode(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP)
+        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, repository.routingMode.first())
     }
 
     @Test
-    fun setRoutingMode_allowsGraphHopperCloudWithoutKeyYet() = runTest(testDispatcher) {
-        repository.setRoutingApiKey("")
-        repository.setRoutingMode(RoutingMode.GRAPH_HOPPER_CLOUD)
-        assertEquals(RoutingMode.GRAPH_HOPPER_CLOUD, repository.routingMode.first())
+    fun oldGraphHopperModesReadAsTheDefault() {
+        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, RoutingMode.fromStored("GRAPH_HOPPER_CLOUD"))
+        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, RoutingMode.fromStored("KEYLESS_GRAPH_HOPPER"))
+        assertEquals(RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP, RoutingMode.fromStored(null))
+        assertEquals(RoutingMode.ON_PHONE_ONLY, RoutingMode.fromStored("ON_PHONE_ONLY"))
     }
 
     @Test
-    fun isValidServerUrl_validatesProtocolsAndHosts() {
-        assertTrue(repository.isValidServerUrl("http://localhost:8989"))
-        assertTrue(repository.isValidServerUrl("https://graphhopper.example.com"))
-        assertTrue(repository.isValidServerUrl("http://192.168.1.100:8080/api"))
-        assertTrue(repository.isValidServerUrl("https://my-routing-proxy.org/"))
+    fun removeRetiredRoutingSettings_deletesTheOldApiKey() = runTest(testDispatcher) {
+        val key = androidx.datastore.preferences.core.stringPreferencesKey("routing_api_key")
+        val url = androidx.datastore.preferences.core.stringPreferencesKey("routing_self_hosted_url")
+        testDataStore.edit { it[key] = "secret"; it[url] = "http://localhost:8989" }
 
-        // Invalid cases
-        assertFalse(repository.isValidServerUrl(""))
-        assertFalse(repository.isValidServerUrl("   "))
-        assertFalse(repository.isValidServerUrl("ftp://graphhopper.org"))
-        assertFalse(repository.isValidServerUrl("localhost:8989")) // Missing scheme
-        assertFalse(repository.isValidServerUrl("http://")) // Missing host
-        assertFalse(repository.isValidServerUrl("random text"))
-    }
+        repository.removeRetiredRoutingSettings()
 
-    @Test
-    fun setRoutingSelfHostedUrl_validatesBeforeSaving() = runTest(testDispatcher) {
-        val validUrl = "https://routing.mydomain.com/api"
-        val success = repository.setRoutingSelfHostedUrl(validUrl)
-        assertTrue(success)
-        assertEquals(validUrl, repository.routingSelfHostedUrl.first())
-
-        // Attempting to set an invalid URL must return false and preserve the previous valid URL
-        val failure = repository.setRoutingSelfHostedUrl("invalid-url-string")
-        assertFalse(failure)
-        assertEquals(validUrl, repository.routingSelfHostedUrl.first())
+        val prefs = testDataStore.data.first()
+        assertEquals(null, prefs[key])
+        assertEquals(null, prefs[url])
     }
 
     @Test

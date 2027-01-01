@@ -22,8 +22,11 @@ data class DestinationUiState(
     val avoidances: Set<RouteAvoidance> = emptySet(),
     val requestAlternatives: Boolean = true,
     val errorMessage: String? = null,
-    val isApiKeyMissing: Boolean = false,
-    val routingMode: com.abrar.motolog.shared.domain.model.RoutingMode = com.abrar.motolog.shared.domain.model.RoutingMode.GRAPH_HOPPER_CLOUD,
+    /** Road-data areas (e.g. "E75_N10") the last route needed but the phone does not have. */
+    val missingRoadData: List<String> = emptyList(),
+    /** Download progress 0..1 of [missingRoadData], or null when not downloading. */
+    val roadDataDownloadProgress: Float? = null,
+    val routingMode: com.abrar.motolog.shared.domain.model.RoutingMode = com.abrar.motolog.shared.domain.model.RoutingMode.ON_PHONE_WITH_ONLINE_BACKUP,
     val isMapPinMode: Boolean = false,
     val mapCenterLatitude: Double = 0.0,
     val mapCenterLongitude: Double = 0.0,

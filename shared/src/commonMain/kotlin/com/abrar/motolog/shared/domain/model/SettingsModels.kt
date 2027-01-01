@@ -42,16 +42,24 @@ enum class MapThemePreference(val displayName: String, val description: String) 
 }
 
 /**
- * Routing provider mode: hosted Cloud vs self-hosted keyless GraphHopper instance.
+ * Where routes are planned: always on the phone, optionally with the public OSRM server as backup.
  */
 enum class RoutingMode(val displayName: String, val description: String) {
-    GRAPH_HOPPER_CLOUD(
-        displayName = "GraphHopper Cloud",
-        description = "Hosted GraphHopper routing service using an API key."
+    /** Plan on the phone; if the area's road data is missing, ask the free public OSRM server. */
+    ON_PHONE_WITH_ONLINE_BACKUP(
+        displayName = "Phone, online backup",
+        description = "Routes are planned on your phone. Where road data isn't downloaded, the free OSRM server is used."
     ),
-    KEYLESS_GRAPH_HOPPER(
-        displayName = "Free route service",
-        description = "Self-hosted GraphHopper server or local proxy without requiring a cloud API key."
-    )
+    /** Plan on the phone only; nothing is sent anywhere. */
+    ON_PHONE_ONLY(
+        displayName = "Phone only",
+        description = "Routes are planned on your phone only; your trip is never sent anywhere. Download road data for the areas you ride. Place search still uses the internet."
+    );
+
+    companion object {
+        /** Stored values from older versions (GraphHopper modes) map to the default. */
+        fun fromStored(raw: String?): RoutingMode =
+            entries.firstOrNull { it.name == raw } ?: ON_PHONE_WITH_ONLINE_BACKUP
+    }
 }
 

@@ -48,7 +48,7 @@ private val PRIVACY_POLICY_SECTIONS = listOf(
     ),
     PrivacySection(
         title = "3. Network Connections & Maps",
-        body = "Network calls are made only for public OpenFreeMap / OpenMapTiles vector tiles and user-initiated route or place lookups (OpenStreetMap / GraphHopper). Tile and route servers see standard HTTPS requests needed to serve your selected area, never user accounts or ride histories."
+        body = "Routes are planned on your phone from road data you download once (BRouter, OpenStreetMap). Network calls are made only for OpenFreeMap map tiles, road-data downloads from brouter.de, place searches (Photon), and, if you allow the online backup, route requests to the public OSRM server when an area's road data is not on your phone. These servers see the map area or the start and end points of that request, never your account or ride history."
     ),
     PrivacySection(
         title = "4. Exports, Backups & Auto-Backup Exclusion",
