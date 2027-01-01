@@ -23,9 +23,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Distinct speedometer dial and tick geometry per theme so each combination has its own character.
+ * Speedometer dial drawing. Every theme now uses [CLEAN]; the older decorative styles remain only
+ * so nothing that referenced them breaks.
  */
 enum class SpeedGaugeStyle(val label: String) {
+    CLEAN("Thin rounded arc"),
     SUMI_SEGMENTED("Segmented blocks with outer rule"),
     AI_COMPASS_SPOKES("Continuous ribbon with cardinal spokes"),
     MATCHA_CHRONOGRAPH("Chronograph dash-and-dot scale"),
@@ -33,7 +35,8 @@ enum class SpeedGaugeStyle(val label: String) {
 }
 
 /**
- * Sanzo Wada inspired MotoLog themes.
+ * App themes. The enum names are what settings and backups store, so they keep their original
+ * names; what the rider sees is [displayName].
  */
 enum class ThemeMode(
     val displayName: String,
@@ -42,27 +45,27 @@ enum class ThemeMode(
     val isLight: Boolean
 ) {
     SUMI_SHU(
-        displayName = "Sumi & Shu",
-        subtitle = "Ink & Vermilion",
-        description = "Charcoal pine-soot background with warm cinnabar accents",
+        displayName = "Dark",
+        subtitle = "Default",
+        description = "Dark grey, easy on the eyes day and night",
         isLight = false
     ),
     AI_KINCHA(
-        displayName = "Ai & Kincha",
-        subtitle = "Indigo & Gold",
-        description = "Deep indigo dye ground with burnished gold dial markings",
+        displayName = "Black",
+        subtitle = "OLED",
+        description = "True black background, saves battery on OLED screens",
         isLight = false
     ),
     MATCHA(
-        displayName = "Matcha",
-        subtitle = "Ceremonial Green",
-        description = "Deep roasted tea shadow with crisp spring-leaf accents",
-        isLight = false
+        displayName = "Sunlight",
+        subtitle = "High contrast",
+        description = "Black on white for reading in bright sun",
+        isLight = true
     ),
     WASHI(
-        displayName = "Washi",
-        subtitle = "Warm Daylight Paper",
-        description = "Warm unbleached paper surface tuned for direct sunlight",
+        displayName = "Light",
+        subtitle = "Daytime",
+        description = "White background with soft grey cards",
         isLight = true
     );
 
@@ -78,6 +81,8 @@ enum class ThemeMode(
             entries.firstOrNull { it.name == upper }?.let { return it }
             return when (upper) {
                 "LIGHT", "DAYLIGHT", "DAYLIGHT_MONO", "DAYLIGHT_CLEAN" -> WASHI
+                "BLACK", "OLED" -> AI_KINCHA
+                "SUNLIGHT" -> MATCHA
                 in LEGACY_DARK_MODES -> SUMI_SHU
                 else -> SUMI_SHU
             }
@@ -111,7 +116,7 @@ data class ThemeColors(
     val gpsError: Color = SemanticGpsColors.Error
 ) {
     /**
-     * Derives Material 3 ColorScheme directly from these Sanzo Wada tokens without pure black/white.
+     * Material 3 colour scheme derived from these tokens.
      */
     fun toMaterialColorScheme(): ColorScheme {
         val subtleOutline = mutedText.copy(alpha = 0.22f)
@@ -182,7 +187,7 @@ object MotoLogThemes {
         arcLow = SanzoWadaPalette.AotakeArcLow,
         arcMid = SanzoWadaPalette.YamabukiArcMid,
         arcHigh = SanzoWadaPalette.ShuArcHigh,
-        arcStyle = SpeedGaugeStyle.SUMI_SEGMENTED,
+        arcStyle = SpeedGaugeStyle.CLEAN,
         isLight = false
     )
 
@@ -201,7 +206,7 @@ object MotoLogThemes {
         arcLow = SanzoWadaPalette.AsagiArcLow,
         arcMid = SanzoWadaPalette.KinchaArcMid,
         arcHigh = SanzoWadaPalette.AkaneArcHigh,
-        arcStyle = SpeedGaugeStyle.AI_COMPASS_SPOKES,
+        arcStyle = SpeedGaugeStyle.CLEAN,
         isLight = false
     )
 
@@ -220,8 +225,8 @@ object MotoLogThemes {
         arcLow = SanzoWadaPalette.SeijiArcLow,
         arcMid = SanzoWadaPalette.MoegiArcMid,
         arcHigh = SanzoWadaPalette.KakiArcHigh,
-        arcStyle = SpeedGaugeStyle.MATCHA_CHRONOGRAPH,
-        isLight = false
+        arcStyle = SpeedGaugeStyle.CLEAN,
+        isLight = true
     )
 
     val Washi = ThemeColors(
@@ -239,11 +244,11 @@ object MotoLogThemes {
         arcLow = SanzoWadaPalette.HanadaArcLow,
         arcMid = SanzoWadaPalette.KitsuneArcMid,
         arcHigh = SanzoWadaPalette.UrushiArcHigh,
-        arcStyle = SpeedGaugeStyle.WASHI_WOODBLOCK,
+        arcStyle = SpeedGaugeStyle.CLEAN,
         isLight = true
     )
 
-    val all: List<ThemeColors> = listOf(SumiShu, AiKincha, Matcha, Washi)
+    val all: List<ThemeColors> = listOf(SumiShu, AiKincha, Washi, Matcha)
 
     fun forMode(mode: ThemeMode): ThemeColors = when (mode) {
         ThemeMode.SUMI_SHU -> SumiShu
@@ -278,7 +283,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * MotoLog root Material 3 + Sanzo Wada ThemeColors provider.
+ * MotoLog root theme: Material 3 colour scheme plus [ThemeColors] for custom drawing.
  */
 @Composable
 fun MotoLogTheme(

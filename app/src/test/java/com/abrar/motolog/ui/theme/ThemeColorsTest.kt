@@ -10,44 +10,26 @@ import org.junit.Test
 class ThemeColorsTest {
 
     @Test
-    fun fourDistinctSanzoWadaThemesExistWithUniqueArcStyles() {
+    fun fourThemesShareTheCleanDial() {
         assertEquals(4, MotoLogThemes.all.size)
         assertEquals(4, ThemeMode.entries.size)
-        assertEquals(
-            4,
-            MotoLogThemes.all.map { it.arcStyle }.toSet().size
-        )
+        MotoLogThemes.all.forEach { assertEquals(SpeedGaugeStyle.CLEAN, it.arcStyle) }
     }
 
     @Test
-    fun noPureBlackOrPureWhiteTokensAnywhereInThemes() {
-        val pureBlack = Color(0xFF000000)
-        val pureWhite = Color(0xFFFFFFFF)
-
+    fun lightFlagMatchesTheActualBackground() {
         MotoLogThemes.all.forEach { theme ->
-            val tokens = listOf(
-                theme.background,
-                theme.surface,
-                theme.surfaceVariant,
-                theme.onSurface,
-                theme.mutedText,
-                theme.accent,
-                theme.onAccent,
-                theme.accentContainer,
-                theme.onAccentContainer,
-                theme.arcTrack,
-                theme.arcLow,
-                theme.arcMid,
-                theme.arcHigh,
-                theme.gpsGood,
-                theme.gpsWarning,
-                theme.gpsError
-            )
-            tokens.forEach { token ->
-                assertNotEquals("${theme.mode} must not use pure black", pureBlack, token)
-                assertNotEquals("${theme.mode} must not use pure white", pureWhite, token)
-            }
+            val bright = theme.background.luminance() > 0.5f
+            assertEquals("${theme.mode} isLight must match its background", theme.isLight, bright)
+            assertEquals(theme.mode.isLight, theme.isLight)
         }
+    }
+
+    @Test
+    fun darkThemesKeepOneBlueAccent() {
+        val dark = MotoLogThemes.all.filterNot { it.isLight }
+        assertTrue(dark.size >= 2)
+        assertEquals(1, dark.map { it.accent }.toSet().size)
     }
 
     @Test

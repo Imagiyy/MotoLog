@@ -318,7 +318,7 @@ private fun BikeCard(
             ) {
                 Column {
                     Text(
-                        text = "ODOMETER",
+                        text = "Odometer",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -329,16 +329,6 @@ private fun BikeCard(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    val unloggedKm = item.bike.odometerOffsetKm
-                    val userUnlogged = UnitConverter.kmToUserDistance(unloggedKm, useMetricUnits)
-                    if (userUnlogged > 0.05) {
-                        Text(
-                            text = "+${String.format(Locale.US, "%,.1f", userUnlogged)} $unitStr unlogged",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
                 }
 
                 if (item.isCurrentBike) {
@@ -361,7 +351,7 @@ private fun BikeCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "ACTIVE BIKE",
+                                text = "Riding this",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimary,
                                 fontWeight = FontWeight.Bold
@@ -395,7 +385,7 @@ private fun BikeCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "SET ACTIVE",
+                                text = "Ride this bike",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -462,7 +452,7 @@ private fun BikeMileageSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "MILEAGE",
+                            text = "Mileage",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
@@ -479,25 +469,23 @@ private fun BikeMileageSection(
                 if (avgKmPerCost != null) {
                     val symbol = currencySymbol.trim().ifEmpty { "$" }
                     Column(horizontalAlignment = Alignment.End) {
+                        // Fuel cost per km reads more naturally than km per rupee.
                         Text(
-                            text = "DISTANCE / $symbol",
+                            text = "Fuel cost",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = UnitConverter.formatDistancePerCost(avgKmPerCost, useMetricUnits, symbol),
+                            text = if (avgCostPerKm != null) {
+                                UnitConverter.formatCostPerDistance(avgCostPerKm, useMetricUnits, symbol)
+                            } else {
+                                UnitConverter.formatDistancePerCost(avgKmPerCost, useMetricUnits, symbol)
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        if (avgCostPerKm != null) {
-                            Text(
-                                text = UnitConverter.formatCostPerDistance(avgCostPerKm, useMetricUnits, symbol),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                 }
             }
@@ -613,7 +601,7 @@ private fun EmptyGarageView(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "Your Garage is Empty",
+            text = "No bikes yet",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
@@ -667,7 +655,7 @@ private fun AddBikeDialog(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "BIKE CONFIGURATION",
+                    text = "Bike details",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold

@@ -144,7 +144,7 @@ fun MotorcycleCatalogSelector(
 
         // Brand quick chips
         Text(
-            text = "OR BROWSE BY BRAND",
+            text = "Or pick a brand",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Bold

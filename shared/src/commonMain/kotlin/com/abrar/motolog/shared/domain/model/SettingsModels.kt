@@ -50,7 +50,7 @@ enum class RoutingMode(val displayName: String, val description: String) {
         description = "Hosted GraphHopper routing service using an API key."
     ),
     KEYLESS_GRAPH_HOPPER(
-        displayName = "Keyless (Self-Hosted)",
+        displayName = "Free route service",
         description = "Self-hosted GraphHopper server or local proxy without requiring a cloud API key."
     )
 }

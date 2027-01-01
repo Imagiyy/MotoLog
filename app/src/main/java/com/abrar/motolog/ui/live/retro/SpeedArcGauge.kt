@@ -44,6 +44,15 @@ fun resolveSpeedArcColor(
         speedAlertThresholdKmh = speedAlertThresholdKmh,
         isSpeedAlert = isSpeedAlert
     )
+    if (themeColors.arcStyle == SpeedGaugeStyle.CLEAN) {
+        // One colour while riding normally; amber as the alert speed nears, red once past it.
+        val shift = weights.alertShiftFraction
+        return when {
+            shift <= 0f -> themeColors.accent
+            shift <= 0.5f -> lerp(themeColors.accent, themeColors.arcMid, shift * 2f)
+            else -> lerp(themeColors.arcMid, themeColors.gpsError, (shift - 0.5f) * 2f)
+        }
+    }
     val baseMid = lerp(themeColors.arcLow, themeColors.arcMid, weights.midWeight)
     val baseColor = lerp(baseMid, themeColors.arcHigh, weights.highWeight)
     if (weights.alertShiftFraction <= 0f) return baseColor
@@ -98,10 +107,45 @@ private fun DrawScope.drawSpeedArcStyle(
     activeColor: Color
 ) {
     when (themeColors.arcStyle) {
+        SpeedGaugeStyle.CLEAN -> drawCleanDial(themeColors, activeSweep, activeColor)
         SpeedGaugeStyle.SUMI_SEGMENTED -> drawSumiSegmentedDial(themeColors, activeSweep, activeColor)
         SpeedGaugeStyle.AI_COMPASS_SPOKES -> drawAiCompassSpokesDial(themeColors, activeSweep, activeColor)
         SpeedGaugeStyle.MATCHA_CHRONOGRAPH -> drawMatchaChronographDial(themeColors, activeSweep, activeColor)
         SpeedGaugeStyle.WASHI_WOODBLOCK -> drawWashiWoodblockDial(themeColors, activeSweep, activeColor)
+    }
+}
+
+/** Thin rounded track with a rounded progress arc and no tick clutter. */
+private fun DrawScope.drawCleanDial(
+    themeColors: ThemeColors,
+    activeSweep: Float,
+    activeColor: Color
+) {
+    val minDim = size.minDimension
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val stroke = minDim * 0.055f
+    val radius = minDim * 0.43f - stroke / 2f
+    val topLeft = Offset(center.x - radius, center.y - radius)
+    val arcSize = Size(radius * 2, radius * 2)
+    drawArc(
+        color = themeColors.arcTrack,
+        startAngle = GAUGE_START_ANGLE,
+        sweepAngle = GAUGE_SWEEP_ANGLE,
+        useCenter = false,
+        topLeft = topLeft,
+        size = arcSize,
+        style = Stroke(width = stroke, cap = StrokeCap.Round)
+    )
+    if (activeSweep > 0.5f) {
+        drawArc(
+            color = activeColor,
+            startAngle = GAUGE_START_ANGLE,
+            sweepAngle = activeSweep,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
     }
 }
 

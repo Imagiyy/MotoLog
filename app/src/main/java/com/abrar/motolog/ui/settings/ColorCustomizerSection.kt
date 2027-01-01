@@ -61,46 +61,18 @@ data class DashboardThemePreset(
     val themeColors: ThemeColors
 )
 
-/**
- * Traditional Japanese color combinations derived from Sanzo Wada's
- * "A Dictionary of Color Combinations", each pairing AAA-contrast digits
- * with a distinct speedometer dial geometry.
- */
+/** The four app themes as shown in Settings > Appearance. */
 object DashboardThemePresets {
-    val all: List<DashboardThemePreset> = listOf(
+    val all: List<DashboardThemePreset> = ThemeMode.entries.map { mode ->
         presetOf(
-            id = "sumi_shu",
-            mode = ThemeMode.SUMI_SHU,
-            name = "Sumi & Shu",
-            subtitle = "Warm sumi ink & cinnabar vermilion",
-            gaugeStyleLabel = "Segmented arc dial",
-            colors = MotoLogThemes.SumiShu
-        ),
-        presetOf(
-            id = "ai_kincha",
-            mode = ThemeMode.AI_KINCHA,
-            name = "Ai & Kincha",
-            subtitle = "Deep aizome indigo & hammered gold",
-            gaugeStyleLabel = "Compass spoke dial",
-            colors = MotoLogThemes.AiKincha
-        ),
-        presetOf(
-            id = "matcha",
-            mode = ThemeMode.MATCHA,
-            name = "Matcha",
-            subtitle = "Kyoto moss green & warm ochre",
-            gaugeStyleLabel = "Chronograph dial",
-            colors = MotoLogThemes.Matcha
-        ),
-        presetOf(
-            id = "washi",
-            mode = ThemeMode.WASHI,
-            name = "Washi",
-            subtitle = "Warm daylight paper & persimmon ink",
-            gaugeStyleLabel = "Woodblock step dial",
-            colors = MotoLogThemes.Washi
+            id = mode.name.lowercase(),
+            mode = mode,
+            name = mode.displayName,
+            subtitle = mode.description,
+            gaugeStyleLabel = mode.subtitle,
+            colors = MotoLogThemes.forMode(mode)
         )
-    )
+    }
 
     private fun presetOf(
         id: String,

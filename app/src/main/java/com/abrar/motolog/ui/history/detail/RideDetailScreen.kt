@@ -374,7 +374,7 @@ private fun RideDetailContent(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (isMapPanUnlocked) "Map Unlocked (Tap to Lock)" else "Pan / Zoom Locked",
+                                text = if (isMapPanUnlocked) "Tap to lock map" else "Tap to move map",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -514,7 +514,7 @@ private fun RideDetailContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Ride metrics",
+                        text = "Stats",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -532,17 +532,17 @@ private fun RideDetailContent(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     MetricStatCard(
-                        title = if (showOverallStats) "Overall time" else "Moving time",
+                        title = if (showOverallStats) "Total time" else "Moving time",
                         value = FormatUtils.formatDuration(if (showOverallStats) ride.elapsedTimeMs else ride.movingTimeMs),
-                        subtitle = if (showOverallStats) "Start to stop" else "Active riding",
+                        subtitle = "",
                         icon = Icons.Default.Timer,
                         modifier = Modifier.weight(1f)
                     )
 
                     MetricStatCard(
-                        title = if (showOverallStats) "Overall avg" else "Moving avg",
+                        title = if (showOverallStats) "Average speed" else "Moving average",
                         value = UnitConverter.formatSpeedFromMsWithUnit(if (showOverallStats) ride.overallAvgSpeedMs else ride.avgMovingSpeedMs, useMetricUnits),
-                        subtitle = if (showOverallStats) "Distance / Elapsed" else "Distance / Moving",
+                        subtitle = "",
                         icon = Icons.Default.Speed,
                         modifier = Modifier.weight(1f)
                     )
@@ -559,7 +559,7 @@ private fun RideDetailContent(
                 MetricStatCard(
                     title = "Max speed",
                     value = UnitConverter.formatSpeedFromMsWithUnit(ride.maxSpeedMs, useMetricUnits),
-                    subtitle = "Peak recorded",
+                    subtitle = "",
                     icon = Icons.AutoMirrored.Filled.TrendingUp,
                     modifier = Modifier.weight(1f)
                 )
@@ -567,7 +567,7 @@ private fun RideDetailContent(
                 MetricStatCard(
                     title = "Stopped time",
                     value = FormatUtils.formatDuration(stoppedTimeMs),
-                    subtitle = "Traffic & pauses",
+                    subtitle = "",
                     icon = Icons.Default.Timer,
                     modifier = Modifier.weight(1f)
                 )
@@ -615,14 +615,14 @@ private fun RideDetailContent(
                         MetricStatCard(
                             title = "Gain",
                             value = "+${UnitConverter.formatElevationWithUnit(ride.elevationGainMeters, useMetricUnits)}",
-                            subtitle = "Cumulative climb",
+                            subtitle = "",
                             icon = Icons.AutoMirrored.Filled.TrendingUp,
                             modifier = Modifier.weight(1f)
                         )
                         MetricStatCard(
                             title = "Loss",
                             value = "-${UnitConverter.formatElevationWithUnit(ride.elevationLossMeters, useMetricUnits)}",
-                            subtitle = "Cumulative descent",
+                            subtitle = "",
                             icon = Icons.AutoMirrored.Filled.TrendingUp,
                             modifier = Modifier.weight(1f)
                         )
@@ -956,7 +956,7 @@ private fun RideTelemetryChartCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Drag graph to inspect",
+                    text = "Drag to see values",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
@@ -1059,13 +1059,14 @@ private fun MetricStatCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

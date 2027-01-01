@@ -1,5 +1,15 @@
 package com.abrar.motolog.ui.navigation
 
+import androidx.compose.foundation.layout.WindowInsetsSides
+
+import androidx.compose.foundation.layout.only
+
+import androidx.compose.foundation.layout.safeDrawing
+
+import androidx.compose.foundation.layout.windowInsetsPadding
+
+import androidx.compose.foundation.layout.fillMaxHeight
+
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -83,7 +93,7 @@ enum class TopLevelDestination(
 ) {
     LIVE("Live", Icons.Default.Speed, LiveRoute),
     GARAGE("Garage", Icons.Default.TwoWheeler, GarageRoute),
-    HISTORY("History", Icons.Default.History, HistoryRoute),
+    HISTORY("Rides", Icons.Default.History, HistoryRoute),
     SETTINGS("Settings", Icons.Default.Settings, SettingsRoute)
 }
 
@@ -127,8 +137,34 @@ fun MotoLogNavGraph(
     val isTopLevel = currentDestination?.let { dest ->
         TopLevelDestination.entries.any { dest.hasRoute(it.route::class) }
     } == true
-    val showBottomBar = isTopLevel && (!isLiveScreen || (!isLandscape && !isRideActive))
+    // Tabs stay reachable in both orientations, except on the live screen mid-ride (the ride
+    // screen needs the room). Landscape gets a side rail so the tabs don't eat screen height.
+    val showTabs = isTopLevel && !(isLiveScreen && isRideActive)
+    val showBottomBar = showTabs && !isLandscape
+    val showRail = showTabs && isLandscape
     val hapticFeedback = LocalHapticFeedback.current
+
+    val onTabClick: (TopLevelDestination) -> Unit = { destination ->
+        if (currentDestination?.hasRoute(destination.route::class) != true) {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (destination.route == LiveRoute) {
+                val popped = navController.popBackStack(LiveRoute, inclusive = false, saveState = true)
+                if (!popped) {
+                    navController.navigate(LiveRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            } else {
+                navController.navigate(destination.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -141,16 +177,10 @@ fun MotoLogNavGraph(
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
                     TopLevelDestination.entries.forEach { destination ->
-                        val isSelected = currentDestination.hasRoute(destination.route::class)
                         NavigationBarItem(
-                            icon = {
-                                Icon(
-                                    imageVector = destination.icon,
-                                    contentDescription = destination.label
-                                )
-                            },
+                            icon = { Icon(imageVector = destination.icon, contentDescription = destination.label) },
                             label = { Text(destination.label) },
-                            selected = isSelected,
+                            selected = currentDestination.hasRoute(destination.route::class),
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -158,41 +188,45 @@ fun MotoLogNavGraph(
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
-                            onClick = {
-                                if (isSelected) return@NavigationBarItem
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-
-                                if (destination.route == LiveRoute) {
-                                    val popped = navController.popBackStack(LiveRoute, inclusive = false, saveState = true)
-                                    if (!popped) {
-                                        navController.navigate(LiveRoute) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                } else {
-                                    navController.navigate(destination.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            }
+                            onClick = { onTabClick(destination) }
                         )
                     }
                 }
             }
         }
     ) { innerPadding ->
+      androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxSize()) {
+        if (showRail) {
+            androidx.compose.material3.NavigationRail(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+            ) {
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                TopLevelDestination.entries.forEach { destination ->
+                    androidx.compose.material3.NavigationRailItem(
+                        icon = { Icon(imageVector = destination.icon, contentDescription = destination.label) },
+                        label = { Text(destination.label) },
+                        selected = currentDestination.hasRoute(destination.route::class),
+                        colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        onClick = { onTabClick(destination) }
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+        }
         val navHostModifier = if (showBottomBar) {
-            Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+            Modifier.weight(1f).padding(bottom = innerPadding.calculateBottomPadding())
         } else {
-            Modifier.navigationBarsPadding()
+            Modifier.weight(1f).navigationBarsPadding()
         }
         NavHost(
             navController = navController,
@@ -363,5 +397,6 @@ fun MotoLogNavGraph(
                 )
             }
         }
+      }
     }
 }

@@ -476,14 +476,12 @@ private fun TftLandscapeView(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Main upper cockpit panel on calm tonal surface (zero borders)
+        // Main upper cockpit: gauge and stats straight on the background, no wrapping card.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(themeColors.surface)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -599,17 +597,6 @@ private fun TftLandscapeView(
             }
             }
 
-            // Right: Live status pills (semantic colors, >= 16sp)
-            TftRealStatusColumn(
-                isIdle = isIdle,
-                isGpsLost = isGpsLost,
-                pauseState = pauseState,
-                isSpeedAlert = isSpeedAlert,
-                themeColors = themeColors,
-                modifier = Modifier
-                    .width(84.dp)
-                    .fillMaxHeight()
-            )
         }
 
         // Bottom control & status bar
@@ -839,9 +826,7 @@ private fun TftPortraitView(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (isShortScreen) Modifier.height(fixedGaugeHeight) else Modifier.weight(1.25f))
-                .clip(RoundedCornerShape(20.dp))
-                .background(themeColors.surface),
+                .then(if (isShortScreen) Modifier.height(fixedGaugeHeight) else Modifier.weight(1.25f)),
             contentAlignment = Alignment.Center
         ) {
             val gaugeSize = minOf(maxWidth, maxHeight) * 0.90f
@@ -1038,14 +1023,12 @@ private fun SwipeableStatsSection(
             val timeValue = if (isOverallPage) overallTimeDisplay else movingTimeDisplay
             val timeLabel = if (isOverallPage) "Total time" else "Moving time"
             val avgValue = if (isOverallPage) avgOverallSpeedDisplay else avgMovingSpeedDisplay
-            val avgLabel = if (isOverallPage) "Overall avg" else "Moving avg"
+            val avgLabel = if (isOverallPage) "Average" else "Moving avg"
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(themeColors.surfaceVariant.copy(alpha = 0.55f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TelemetryStatItem(
@@ -1198,50 +1181,6 @@ private fun StatusAlertRow(
             style = MotoLogTelemetryTypography.midRideStatus,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun TftRealStatusColumn(
-    isIdle: Boolean,
-    isGpsLost: Boolean,
-    pauseState: PauseState,
-    isSpeedAlert: Boolean,
-    themeColors: ThemeColors,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(themeColors.surfaceVariant.copy(alpha = 0.55f))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.SpaceEvenly,
-        horizontalAlignment = Alignment.Start
-    ) {
-        RetroJewelLamp(
-            label = "Live",
-            isActive = !isIdle && !pauseState.isPaused && !isGpsLost,
-            color = JewelColor.GREEN,
-            themeColors = themeColors
-        )
-        RetroJewelLamp(
-            label = if (pauseState == PauseState.AUTO_PAUSED) "Auto" else "Pause",
-            isActive = !isIdle && pauseState.isPaused,
-            color = JewelColor.AMBER,
-            themeColors = themeColors
-        )
-        RetroJewelLamp(
-            label = "GPS",
-            isActive = !isIdle,
-            color = if (isGpsLost) JewelColor.RED else JewelColor.GREEN,
-            themeColors = themeColors
-        )
-        RetroJewelLamp(
-            label = "Alert",
-            isActive = isSpeedAlert,
-            color = JewelColor.RED,
-            themeColors = themeColors
         )
     }
 }

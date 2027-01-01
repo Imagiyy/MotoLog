@@ -433,7 +433,7 @@ private fun OdometerHeaderCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "CURRENT ODOMETER",
+                        text = "Odometer",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -450,7 +450,7 @@ private fun OdometerHeaderCard(
                     OutlinedButton(onClick = onAdjustOdometer) {
                         Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Calibrate")
+                        Text("Set odometer")
                     }
                     IconButton(onClick = onToggleExpanded) {
                         Icon(
@@ -472,7 +472,7 @@ private fun OdometerHeaderCard(
                     ) {
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = if (makeModel.isNotBlank()) makeModel else "MotoLog Registered",
+                                text = if (makeModel.isNotBlank()) makeModel else "Motorcycle",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -486,9 +486,9 @@ private fun OdometerHeaderCard(
                         val userUnloggedDist = UnitConverter.kmToUserDistance(unloggedDistanceKm, useMetricUnits)
                         val unitStr = UnitConverter.distanceUnit(useMetricUnits)
                         val ridesSummary = if (userUnloggedDist > 0.05) {
-                            "$ridesCount rides (${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr logged • +${String.format(Locale.US, "%.1f", userUnloggedDist)} $unitStr unlogged)"
+                            "$ridesCount rides · ${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr recorded"
                         } else {
-                            "$ridesCount rides (${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr in app)"
+                            "$ridesCount rides · ${String.format(Locale.US, "%.1f", userRidesDist)} $unitStr recorded"
                         }
                         Text(
                             text = ridesSummary,
@@ -516,7 +516,7 @@ private fun OdometerHeaderCard(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "ACTIVE BIKE",
+                                    text = "Riding this",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     fontWeight = FontWeight.Bold
@@ -563,7 +563,7 @@ private fun MaintenanceTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Scheduled Services",
+                    text = "Services",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -750,7 +750,7 @@ private fun FuelTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Fill-Up History",
+                    text = "Fill-ups",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -787,7 +787,7 @@ private fun FuelTabContent(
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Previous Mileage Cycles",
+                    text = "Earlier mileage",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -829,7 +829,7 @@ private fun FuelSummaryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "FUEL MILEAGE & EFFICIENCY",
+                    text = "Mileage",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -894,7 +894,7 @@ private fun FuelSummaryCard(
             ) {
                 Column {
                     Text(
-                        text = "AVG MILEAGE",
+                        text = "Mileage",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -923,7 +923,7 @@ private fun FuelSummaryCard(
                 }
                 Column {
                     Text(
-                        text = "TOTAL FUEL",
+                        text = "Fuel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -935,7 +935,7 @@ private fun FuelSummaryCard(
                 }
                 Column {
                     Text(
-                        text = "TOTAL SPENT",
+                        text = "Spent",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1231,7 +1231,7 @@ private fun MileageCycleCard(
             ) {
                 Column {
                     Text(
-                        text = "AVG MILEAGE",
+                        text = "Mileage",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1247,7 +1247,7 @@ private fun MileageCycleCard(
                 }
                 Column {
                     Text(
-                        text = "TOTAL FUEL",
+                        text = "Fuel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1259,7 +1259,7 @@ private fun MileageCycleCard(
                 }
                 Column {
                     Text(
-                        text = "TOTAL SPENT",
+                        text = "Spent",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1399,7 +1399,7 @@ private fun EditBikeDialog(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "BIKE CONFIGURATION",
+                    text = "Bike details",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold
@@ -1726,7 +1726,7 @@ private fun AddEditFuelLogDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Trip Meter",
+                                text = "Trip",
                                 modifier = Modifier.padding(vertical = 8.dp),
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelMedium,
@@ -1752,7 +1752,7 @@ private fun AddEditFuelLogDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Total Dash",
+                                text = "Total",
                                 modifier = Modifier.padding(vertical = 8.dp),
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelMedium,
@@ -1851,7 +1851,7 @@ private fun AddEditFuelLogDialog(
                         Spacer(modifier = Modifier.width(4.dp))
                         Column {
                             Text(
-                                text = "Sync motorcycle odometer",
+                                text = "Update odometer",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )

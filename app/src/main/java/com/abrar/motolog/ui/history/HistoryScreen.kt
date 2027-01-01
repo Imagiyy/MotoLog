@@ -92,7 +92,7 @@ fun HistoryScreen(
         val deleted = uiState.recentlyDeletedRide
         if (deleted != null) {
             val message = if (deleted.bikeId != null && deleted.distanceMeters > 0) {
-                "Ride deleted • Odometer preserved in unlogged rides"
+                "Ride deleted. The bike's odometer is unchanged."
             } else {
                 "Ride deleted"
             }
@@ -123,7 +123,7 @@ fun HistoryScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Ride History",
+                        text = "Rides",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -230,7 +230,7 @@ fun HistoryScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Sort:",
+                                        text = "Sort",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -580,7 +580,7 @@ private fun RiderStatsOverviewCard(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Rider overview",
+                        text = "All rides",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -632,7 +632,7 @@ private fun RiderStatsOverviewCard(
             ) {
                 Column {
                     Text(
-                        text = "Saddle time",
+                        text = "Riding time",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
@@ -690,7 +690,7 @@ private fun EmptyHistoryView() {
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "No Rides Yet",
+            text = "No rides yet",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground

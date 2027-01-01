@@ -123,12 +123,12 @@ import java.util.Locale
 const val PRIVACY_POLICY_URL = "https://github.com/Imagiyy/MotoLog-Android#permissions--privacy"
 
 private enum class SettingsCategory(val title: String) {
-    UNITS("Units & Regional"),
-    TRACKING("Tracking, GPS & Alerts"),
-    DISPLAY("Display & Theme"),
-    NAVIGATION("Navigation & Routing"),
-    DATA("Data Ownership & Backup"),
-    ABOUT("About & Compliance")
+    UNITS("Units"),
+    TRACKING("Tracking and alerts"),
+    DISPLAY("Appearance"),
+    NAVIGATION("Navigation"),
+    DATA("Backup and export"),
+    ABOUT("About")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -248,19 +248,14 @@ fun SettingsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (activeCategory != null) {
-                                activeCategory = null
-                            } else {
-                                onNavigateBack()
-                            }
+                    // Settings is a main tab: only a section page gets a back arrow.
+                    if (activeCategory != null) {
+                        IconButton(onClick = { activeCategory = null }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to settings"
+                            )
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Navigate back"
-                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -283,47 +278,47 @@ fun SettingsScreen(
                     SettingsCategoryCard(
                         icon = Icons.Default.Straighten,
                         title = SettingsCategory.UNITS.title,
-                        summary = "${if (useMetricUnits) "Metric (km, km/h)" else "Imperial (mi, mph)"} • ${fuelUnit.displayName} • $currencySymbol",
+                        summary = "${if (useMetricUnits) "Kilometres" else "Miles"} · ${fuelUnit.displayName} · $currencySymbol",
                         onClick = { activeCategory = SettingsCategory.UNITS }
                     )
                     SettingsCategoryCard(
                         icon = Icons.Default.GpsFixed,
                         title = SettingsCategory.TRACKING.title,
-                        summary = "${trackingMode.displayName} • Auto-Pause ${if (autoPauseEnabled) "ON" else "OFF"} • Speed Alert ${if (speedAlertEnabled) "ON" else "OFF"}",
+                        summary = listOfNotNull(trackingMode.displayName, if (autoPauseEnabled) "Auto-pause" else null, if (speedAlertEnabled) "Speed alert" else null).joinToString(" · "),
                         onClick = { activeCategory = SettingsCategory.TRACKING }
                     )
                     SettingsCategoryCard(
                         icon = Icons.Default.Palette,
                         title = SettingsCategory.DISPLAY.title,
-                        summary = "Keep Screen ${if (keepScreenOn) "Awake" else "Auto"} • Thermal Saver ${if (thermalEcoMode) "ON" else "OFF"} • ${DashboardThemePresets.all.firstOrNull { it.mode == themeMode }?.name ?: "Sumi & Shu"}",
+                        summary = listOfNotNull(themeMode.displayName + " theme", if (keepScreenOn) "Screen stays on" else null, if (thermalEcoMode) "Battery saver" else null).joinToString(" · "),
                         onClick = { activeCategory = SettingsCategory.DISPLAY }
                     )
                     SettingsCategoryCard(
                         icon = Icons.Default.Navigation,
                         title = SettingsCategory.NAVIGATION.title,
                         summary = if (navigationFeatureEnabled) {
-                            "${routingMode.displayName} • Auto-Reroute ${if (routingAutoRerouteEnabled) "ON" else "OFF"}"
+                            listOfNotNull(routingMode.displayName, if (routingAutoRerouteEnabled) "Reroutes automatically" else null).joinToString(" · ")
                         } else {
-                            "Navigation subsystem disabled"
+                            "Off"
                         },
                         onClick = { activeCategory = SettingsCategory.NAVIGATION }
                     )
                     SettingsCategoryCard(
                         icon = Icons.Default.Save,
                         title = SettingsCategory.DATA.title,
-                        summary = "Export GPX/CSV • Import GPX • Local Backup & Restore",
+                        summary = "Export rides, import GPX, back up your data",
                         onClick = { activeCategory = SettingsCategory.DATA }
                     )
                     SettingsCategoryCard(
                         icon = Icons.Default.Info,
                         title = SettingsCategory.ABOUT.title,
-                        summary = "Version, safety disclaimer, privacy policy & licenses",
+                        summary = "Version, privacy policy, licences",
                         onClick = { activeCategory = SettingsCategory.ABOUT }
                     )
                 }
 
                 SettingsCategory.UNITS -> {
-                    SettingsSectionHeader(title = "Units & Regional")
+                    SettingsSectionHeader(title = "Units")
 
             // Distance & Speed Units
             Card(
@@ -340,7 +335,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Distance & Speed Units",
+                            text = "Distance and speed",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -382,14 +377,14 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Fuel Economy Unit",
+                            text = "Mileage unit",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Separate unit for fuel consumption calculations in garage.",
+                        text = "How mileage is shown in the garage",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -430,12 +425,12 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Currency Symbol",
+                                text = "Currency",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Used for fuel cost display (no exchange/network)",
+                                text = "Shown next to fuel costs",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -459,7 +454,7 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.TRACKING -> {
-                    SettingsSectionHeader(title = "Tracking & GPS")
+                    SettingsSectionHeader(title = "Tracking")
 
             // Tracking Mode (Accuracy vs Battery)
             Card(
@@ -476,7 +471,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Tracking Mode",
+                            text = "GPS accuracy",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -538,7 +533,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Auto-Pause",
+                                text = "Auto-pause",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -561,7 +556,7 @@ fun SettingsScreen(
             // ============================================================
             // 3. SPEED ALERT
             // ============================================================
-            SettingsSectionHeader(title = "Speed Alert")
+            SettingsSectionHeader(title = "Speed alert")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -586,7 +581,7 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Speed Alert",
+                                    text = "Speed alert",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -622,7 +617,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
-                            text = "Alert Feedback Style:",
+                            text = "Alert style",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -692,7 +687,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Helmet Voice Announcements",
+                                text = "Voice updates in helmet",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -749,7 +744,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Background & Battery Optimization",
+                                text = "Keep recording in the background",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -788,7 +783,7 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.DISPLAY -> {
-                    SettingsSectionHeader(title = "Display & Theme")
+                    SettingsSectionHeader(title = "Appearance")
 
             // Keep Screen On Card
             Card(
@@ -815,7 +810,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Keep Screen On",
+                                text = "Keep screen on",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -860,7 +855,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Thermal & Battery Saver Mode",
+                                text = "Battery saver",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -890,7 +885,7 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.NAVIGATION -> {
-                    SettingsSectionHeader(title = "Navigation & Routing")
+                    SettingsSectionHeader(title = "Navigation")
 
                     Card(
                 shape = RoundedCornerShape(16.dp),
@@ -907,7 +902,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable Navigation Subsystem",
+                                text = "Turn-by-turn navigation",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -938,7 +933,7 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "Routing Provider & Mode",
+                                        text = "Route service",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -957,13 +952,13 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = routingMode == RoutingMode.GRAPH_HOPPER_CLOUD,
                                     onClick = { viewModel.setRoutingMode(RoutingMode.GRAPH_HOPPER_CLOUD) },
-                                    label = { Text("GraphHopper Cloud") },
+                                    label = { Text("GraphHopper (API key)") },
                                     modifier = Modifier.weight(1f)
                                 )
                                 FilterChip(
                                     selected = routingMode == RoutingMode.KEYLESS_GRAPH_HOPPER,
                                     onClick = { viewModel.setRoutingMode(RoutingMode.KEYLESS_GRAPH_HOPPER) },
-                                    label = { Text("Keyless (Self-Hosted)") },
+                                    label = { Text("Free") },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -1038,7 +1033,7 @@ fun SettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Nearby-First Search Bias",
+                                        text = "Prefer nearby places",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -1061,7 +1056,7 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "Search Radius:",
+                                        text = "Search radius",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1081,7 +1076,7 @@ fun SettingsScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Global Fallback",
+                                            text = "Search everywhere",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -1104,7 +1099,7 @@ fun SettingsScreen(
                         // Motorcycle Route Avoidances
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Motorcycle Route Avoidances",
+                                text = "Avoid",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1144,7 +1139,7 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Automatic Re-routing",
+                                    text = "Reroute automatically",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1166,7 +1161,7 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.DATA -> {
-                    SettingsSectionHeader(title = "Data Ownership & Backup")
+                    SettingsSectionHeader(title = "Backup and export")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -1177,7 +1172,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Export & Share Rides",
+                        text = "Export rides",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1249,7 +1244,7 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "GPX Privacy Zone",
+                                    text = "Hide home in exports",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1287,7 +1282,7 @@ fun SettingsScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
                     Text(
-                        text = "Import GPX Track",
+                        text = "Import GPX track",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1304,7 +1299,7 @@ fun SettingsScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
                     Text(
-                        text = "Full Database Backup & Restore",
+                        text = "Backup and restore",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1344,7 +1339,7 @@ fun SettingsScreen(
                 }
 
                 SettingsCategory.ABOUT -> {
-                    SettingsSectionHeader(title = "About & Compliance")
+                    SettingsSectionHeader(title = "About")
 
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -1450,11 +1445,11 @@ fun SettingsScreen(
         var tempSymbol by remember { mutableStateOf(currencySymbol) }
         AlertDialog(
             onDismissRequest = { showCurrencyDialog = false },
-            title = { Text("Currency Symbol") },
+            title = { Text("Currency") },
             text = {
                 Column {
                     Text(
-                        text = "Enter currency symbol or code to display with fuel logs:",
+                        text = "Currency symbol or code, e.g. ₹",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -1575,7 +1570,7 @@ fun SettingsScreen(
 
         AlertDialog(
             onDismissRequest = { viewModel.dismissImportDialog() },
-            title = { Text("Import GPX Track") },
+            title = { Text("Import GPX track") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(

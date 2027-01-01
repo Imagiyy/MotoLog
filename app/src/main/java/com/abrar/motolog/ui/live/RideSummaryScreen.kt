@@ -525,7 +525,7 @@ private fun SummaryHeader() {
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "RIDE SUMMARY",
+            text = "Ride summary",
             color = colorScheme.primary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Black,
@@ -770,7 +770,7 @@ private fun MapLibreRouteSummaryCard(
                     modifier = Modifier.size(13.dp)
                 )
                 Text(
-                    text = "Tap to inspect",
+                    text = "Tap for details",
                     color = colorScheme.onSurface,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium

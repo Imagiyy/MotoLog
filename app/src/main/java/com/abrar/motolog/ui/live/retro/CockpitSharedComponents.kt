@@ -121,7 +121,7 @@ fun MovingOverallModeToggle(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (selected) themeColors.accentContainer else Color.Transparent
