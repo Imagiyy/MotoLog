@@ -19,6 +19,8 @@ import com.abrar.motolog.shared.domain.model.NavigationStatus
 import com.abrar.motolog.shared.domain.model.RouteAvoidance
 import com.abrar.motolog.shared.domain.model.RouteProfile
 import com.abrar.motolog.shared.domain.model.RouteRequest
+import com.abrar.motolog.shared.domain.model.RouteStop
+import com.abrar.motolog.shared.domain.model.withStops
 import com.abrar.motolog.shared.domain.model.RoutingError
 import com.abrar.motolog.shared.domain.repository.GeocodingRepository
 import com.abrar.motolog.shared.domain.repository.RoutingRepository
@@ -275,6 +277,10 @@ class DestinationViewModel @Inject constructor(
     fun selectDestination(destination: Destination) {
         // Search-result distances are route searches too; don't let the route wait behind them.
         roadDistanceJob?.cancel()
+        if (_uiState.value.isAddingStop) {
+            addStop(destination)
+            return
+        }
         _uiState.update {
             it.copy(
                 selectedDestination = destination,
@@ -290,12 +296,74 @@ class DestinationViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 selectedDestination = null,
+                stops = emptyList(),
+                isAddingStop = false,
                 routeCandidates = emptyList(),
                 selectedRouteIndex = 0,
                 errorMessage = null
             )
         }
     }
+
+    /** Opens the place search (or map pin) to pick a stop; the picked place joins the end of the stop list. */
+    fun startAddingStop() {
+        if (!_uiState.value.canAddStop) return
+        searchJob?.cancel()
+        _uiState.update {
+            it.copy(isAddingStop = true, searchQuery = "", searchResults = emptyList(), isSearching = false, errorMessage = null)
+        }
+    }
+
+    fun cancelAddingStop() {
+        searchJob?.cancel()
+        _uiState.update {
+            it.copy(isAddingStop = false, isMapPinMode = false, searchQuery = "", searchResults = emptyList(), isSearching = false)
+        }
+    }
+
+    private fun addStop(stop: Destination) {
+        _uiState.update {
+            it.copy(
+                stops = if (it.stops.size < DestinationUiState.MAX_STOPS) it.stops + stop else it.stops,
+                isAddingStop = false,
+                isMapPinMode = false,
+                searchQuery = "",
+                searchResults = emptyList(),
+                isSearching = false,
+                errorMessage = null
+            )
+        }
+        calculateRouteForSelectedDestination()
+    }
+
+    fun removeStop(index: Int) {
+        val stops = _uiState.value.stops
+        if (index !in stops.indices) return
+        _uiState.update { it.copy(stops = stops.filterIndexed { i, _ -> i != index }) }
+        calculateRouteForSelectedDestination()
+    }
+
+    /** Moves a stop one place earlier in the ride. */
+    fun moveStopUp(index: Int) = swapStops(index, index - 1)
+
+    /** Moves a stop one place later in the ride. */
+    fun moveStopDown(index: Int) = swapStops(index, index + 1)
+
+    private fun swapStops(a: Int, b: Int) {
+        val stops = _uiState.value.stops
+        if (a !in stops.indices || b !in stops.indices) return
+        val reordered = stops.toMutableList().apply { this[a] = stops[b]; this[b] = stops[a] }
+        _uiState.update { it.copy(stops = reordered) }
+        calculateRouteForSelectedDestination()
+    }
+
+    /** Numbered stops for the planned route ("Stop 1", "Stop 2", ...). */
+    private fun routeStops(stops: List<Destination>): List<RouteStop> = stops.mapIndexed { i, d ->
+        RouteStop(number = i + 1, name = d.displayName, latitude = d.latitude, longitude = d.longitude)
+    }
+
+    /** Bumped for every route request; an answer to an older request (stops changed since) is dropped. */
+    private var routeRequestSeq = 0
 
     fun calculateRouteForSelectedDestination() {
         val dest = _uiState.value.selectedDestination ?: return
@@ -310,6 +378,8 @@ class DestinationViewModel @Inject constructor(
             return
         }
 
+        val seq = ++routeRequestSeq
+        val stops = _uiState.value.stops
         viewModelScope.launch {
             _uiState.update { it.copy(isCalculatingRoute = true, errorMessage = null) }
             val request = RouteRequest(
@@ -322,17 +392,21 @@ class DestinationViewModel @Inject constructor(
                 ),
                 travelProfile = _uiState.value.travelProfile,
                 avoidances = _uiState.value.avoidances,
-                alternatives = _uiState.value.requestAlternatives,
-                requestTimestamp = System.currentTimeMillis()
+                // Routers offer no alternatives through stops.
+                alternatives = _uiState.value.requestAlternatives && stops.isEmpty(),
+                requestTimestamp = System.currentTimeMillis(),
+                waypoints = stops.map { LocationPoint(latitude = it.latitude, longitude = it.longitude) }
             )
 
             val result = routingRepository.calculateRoute(request)
+            if (seq != routeRequestSeq) return@launch
+            val numbered = routeStops(stops)
             result.fold(
                 onSuccess = { routes ->
                     _uiState.update {
                         it.copy(
                             isCalculatingRoute = false,
-                            routeCandidates = routes,
+                            routeCandidates = routes.map { route -> route.withStops(numbered) },
                             selectedRouteIndex = 0,
                             missingRoadData = emptyList(),
                             errorMessage = if (routes.isEmpty()) "No route found to destination" else null
@@ -347,6 +421,7 @@ class DestinationViewModel @Inject constructor(
                         } else {
                             "Road data for this area isn't on your phone, and the online route service couldn't be reached."
                         }
+                        error is RoutingError.NoRouteFound && stops.isNotEmpty() -> "No route found through all the stops."
                         error is RoutingError.NoRouteFound -> "No route found between your location and the destination."
                         error is RoutingError.RateLimitExceeded -> "The online route service is busy. Please try again in a moment."
                         error is RoutingError.NetworkError -> "Couldn't reach the online route service. Check your internet."
@@ -403,6 +478,11 @@ class DestinationViewModel @Inject constructor(
                     sourceType = DestinationSourceType.MAP_PIN,
                     createdAtTimestamp = System.currentTimeMillis()
                 )
+            }
+            if (_uiState.value.isAddingStop) {
+                _uiState.update { it.copy(isReverseGeocoding = false) }
+                addStop(dest)
+                return@launch
             }
             _uiState.update {
                 it.copy(

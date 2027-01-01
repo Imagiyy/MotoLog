@@ -349,4 +349,137 @@ class DestinationViewModelTest {
         viewModel.onNavigationHandled()
         assertFalse(viewModel.uiState.value.navigationStarted)
     }
+
+    // ============================================================
+    // Stops
+    // ============================================================
+
+    private suspend fun kotlinx.coroutines.test.TestScope.destinationWithLocation() {
+        trackingRepo.updateState(
+            TrackingSessionState.Tracking(rideId = 1L, isPaused = false, latitude = 12.9, longitude = 77.5)
+        )
+        advanceUntilIdle()
+        viewModel.selectDestination(Destination(id = "dest", latitude = 13.5, longitude = 78.0, displayName = "Hill top"))
+        advanceUntilIdle()
+    }
+
+    private fun stop(id: String, lat: Double) =
+        Destination(id = id, latitude = lat, longitude = 77.7, displayName = "Place $id")
+
+    private suspend fun kotlinx.coroutines.test.TestScope.addStop(place: Destination) {
+        viewModel.startAddingStop()
+        viewModel.selectDestination(place)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun addStop_searchPicksAStopAndKeepsTheDestination() = runTest(testDispatcher) {
+        destinationWithLocation()
+
+        viewModel.startAddingStop()
+        assertTrue(viewModel.uiState.value.isAddingStop)
+        assertFalse(viewModel.uiState.value.showsRoutePreview)
+
+        viewModel.selectDestination(stop("a", 13.1))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isAddingStop)
+        assertTrue(state.showsRoutePreview)
+        assertEquals("dest", state.selectedDestination?.id)
+        assertEquals(listOf("a"), state.stops.map { it.id })
+        val request = routingRepo.lastCalculatedRequest!!
+        assertEquals(listOf(13.1), request.waypoints.map { it.latitude })
+        assertEquals(13.5, request.destination.latitude, 1e-9)
+        // No alternatives through stops.
+        assertFalse(request.alternatives)
+        // The planned route carries the numbered, named stops into navigation.
+        assertEquals(listOf(1), state.selectedRoute!!.stops.map { it.number })
+        assertEquals("Place a", state.selectedRoute!!.stops.single().name)
+    }
+
+    @Test
+    fun addStop_cancelLeavesStopsAlone() = runTest(testDispatcher) {
+        destinationWithLocation()
+        viewModel.startAddingStop()
+        viewModel.cancelAddingStop()
+        assertFalse(viewModel.uiState.value.isAddingStop)
+        assertTrue(viewModel.uiState.value.stops.isEmpty())
+        assertTrue(viewModel.uiState.value.showsRoutePreview)
+    }
+
+    @Test
+    fun addStop_atMostFive() = runTest(testDispatcher) {
+        destinationWithLocation()
+        (1..5).forEach { addStop(stop("s$it", 13.0 + it * 0.01)) }
+        assertEquals(5, viewModel.uiState.value.stops.size)
+        assertFalse(viewModel.uiState.value.canAddStop)
+
+        viewModel.startAddingStop()
+        assertFalse(viewModel.uiState.value.isAddingStop)
+    }
+
+    @Test
+    fun reorderAndRemoveStops_replanTheRouteInTheNewOrder() = runTest(testDispatcher) {
+        destinationWithLocation()
+        addStop(stop("a", 13.1))
+        addStop(stop("b", 13.2))
+        addStop(stop("c", 13.3))
+
+        viewModel.moveStopUp(2)
+        advanceUntilIdle()
+        assertEquals(listOf("a", "c", "b"), viewModel.uiState.value.stops.map { it.id })
+        assertEquals(listOf(13.1, 13.3, 13.2), routingRepo.lastCalculatedRequest!!.waypoints.map { it.latitude })
+
+        viewModel.moveStopDown(0)
+        advanceUntilIdle()
+        assertEquals(listOf("c", "a", "b"), viewModel.uiState.value.stops.map { it.id })
+
+        // Out of range: nothing happens.
+        val calls = routingRepo.calculateCallCount
+        viewModel.moveStopUp(0)
+        viewModel.moveStopDown(2)
+        advanceUntilIdle()
+        assertEquals(calls, routingRepo.calculateCallCount)
+
+        viewModel.removeStop(1)
+        advanceUntilIdle()
+        assertEquals(listOf("c", "b"), viewModel.uiState.value.stops.map { it.id })
+        assertEquals(listOf(13.3, 13.2), routingRepo.lastCalculatedRequest!!.waypoints.map { it.latitude })
+        assertEquals(listOf("Place c", "Place b"), viewModel.uiState.value.selectedRoute!!.stops.map { it.name })
+        assertEquals(listOf(1, 2), viewModel.uiState.value.selectedRoute!!.stops.map { it.number })
+    }
+
+    @Test
+    fun addStop_byMapPin() = runTest(testDispatcher) {
+        destinationWithLocation()
+        viewModel.startAddingStop()
+        viewModel.setMapPinMode(true)
+        viewModel.confirmMapPinDestination(13.2, 77.8)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("dest", state.selectedDestination?.id)
+        assertEquals(1, state.stops.size)
+        assertFalse(state.isMapPinMode)
+        assertFalse(state.isAddingStop)
+    }
+
+    @Test
+    fun clearingTheDestinationDropsTheStops() = runTest(testDispatcher) {
+        destinationWithLocation()
+        addStop(stop("a", 13.1))
+        viewModel.clearSelectedDestination()
+        assertTrue(viewModel.uiState.value.stops.isEmpty())
+    }
+
+    @Test
+    fun startNavigation_savesTheRouteWithItsStops() = runTest(testDispatcher) {
+        destinationWithLocation()
+        addStop(stop("a", 13.1))
+        addStop(stop("b", 13.2))
+        viewModel.startNavigation()
+        advanceUntilIdle()
+        assertEquals(listOf("Place a", "Place b"), navSessionRepo.activeRoute!!.stops.map { it.name })
+    }
 }

@@ -33,8 +33,23 @@ data class DestinationUiState(
     val isReverseGeocoding: Boolean = false,
     val currentLocation: LocationPoint? = null,
     val useMetricUnits: Boolean = true,
-    val navigationStarted: Boolean = false
+    val navigationStarted: Boolean = false,
+    /** Stops between the start and [selectedDestination], in riding order (at most [MAX_STOPS]). */
+    val stops: List<Destination> = emptyList(),
+    /** True while the rider is searching (or pinning) a place to add as a stop. */
+    val isAddingStop: Boolean = false
 ) {
+    val canAddStop: Boolean
+        get() = selectedDestination != null && stops.size < MAX_STOPS
+
+    /** Shows the route preview (not the search) once a destination is picked, unless a stop is being added. */
+    val showsRoutePreview: Boolean
+        get() = selectedDestination != null && !isAddingStop
+
+    companion object {
+        const val MAX_STOPS = 5
+    }
+
     val selectedRoute: PlannedRoute?
         get() = routeCandidates.getOrNull(selectedRouteIndex) ?: routeCandidates.firstOrNull()
 

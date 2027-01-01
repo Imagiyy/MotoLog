@@ -151,6 +151,15 @@ fun DestinationScreen(
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val stopActions = remember(viewModel) {
+        RouteStopActions(
+            onAddStop = viewModel::startAddingStop,
+            onCancelAddStop = viewModel::cancelAddingStop,
+            onMoveStopUp = viewModel::moveStopUp,
+            onMoveStopDown = viewModel::moveStopDown,
+            onRemoveStop = viewModel::removeStop
+        )
+    }
 
     CompositionLocalProvider(LocalRouteInfoState provides routeInfoState) {
     Box(
@@ -177,6 +186,7 @@ fun DestinationScreen(
                 onConfirmMapPin = viewModel::confirmMapPinDestination,
                 onDownloadRoadData = viewModel::downloadMissingRoadData,
                 onStartNavigation = viewModel::startNavigation,
+                stopActions = stopActions,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -197,6 +207,7 @@ fun DestinationScreen(
                 onConfirmMapPin = viewModel::confirmMapPinDestination,
                 onDownloadRoadData = viewModel::downloadMissingRoadData,
                 onStartNavigation = viewModel::startNavigation,
+                stopActions = stopActions,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -222,17 +233,24 @@ private fun DestinationPortraitLayout(
     onConfirmMapPin: (Double, Double) -> Unit,
     onDownloadRoadData: () -> Unit,
     onStartNavigation: () -> Unit,
+    stopActions: RouteStopActions,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         // Cockpit Header Bar
         DestinationTopBar(
-            title = if (uiState.isMapPinMode) "Select pin on map" else "Destination & route",
+            title = when {
+                uiState.isMapPinMode -> "Select pin on map"
+                uiState.isAddingStop -> "Add a stop"
+                else -> "Destination & route"
+            },
             isMapPinMode = uiState.isMapPinMode,
             palette = palette,
             onNavigateBack = {
                 if (uiState.isMapPinMode) {
                     onToggleMapPinMode(false)
+                } else if (uiState.isAddingStop) {
+                    stopActions.onCancelAddStop()
                 } else if (uiState.selectedDestination != null) {
                     onClearSelectedDestination()
                 } else {
@@ -270,7 +288,7 @@ private fun DestinationPortraitLayout(
             }
 
             // ROUTE PREVIEW MODE (Destination Selected)
-            uiState.selectedDestination != null -> {
+            uiState.showsRoutePreview -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Map Preview on Top (fills flexible height)
                     Box(
@@ -285,6 +303,7 @@ private fun DestinationPortraitLayout(
                             mapStyleProvider = mapStyleProvider,
                             isDarkMap = isDarkMap,
                             palette = palette,
+                            stops = uiState.stops,
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -309,18 +328,27 @@ private fun DestinationPortraitLayout(
                         }
                     }
 
-                    // Route Summary and Actions Card at Bottom
-                    RouteSummaryCockpitCard(
-                        uiState = uiState,
-                        palette = palette,
-                        onSetTravelProfile = onSetTravelProfile,
-                        onToggleAvoidance = onToggleAvoidance,
-                        onSelectAlternative = onSelectRouteAlternative,
-                        onStartNavigation = onStartNavigation,
+                    // Route Summary and Actions Card at Bottom. Scrolls when stops make it tall,
+                    // so the map keeps part of the screen.
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp)
-                    )
+                            .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.62f).dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        RouteSummaryCockpitCard(
+                            uiState = uiState,
+                            palette = palette,
+                            onSetTravelProfile = onSetTravelProfile,
+                            onToggleAvoidance = onToggleAvoidance,
+                            onSelectAlternative = onSelectRouteAlternative,
+                            onStartNavigation = onStartNavigation,
+                            stopActions = stopActions,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp)
+                        )
+                    }
                 }
             }
 
@@ -483,6 +511,7 @@ private fun DestinationLandscapeLayout(
     onConfirmMapPin: (Double, Double) -> Unit,
     onDownloadRoadData: () -> Unit,
     onStartNavigation: () -> Unit,
+    stopActions: RouteStopActions,
     modifier: Modifier = Modifier
 ) {
     Row(modifier = modifier.fillMaxSize()) {
@@ -511,6 +540,7 @@ private fun DestinationLandscapeLayout(
                     mapStyleProvider = mapStyleProvider,
                     isDarkMap = isDarkMap,
                     palette = palette,
+                    stops = uiState.stops,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -526,12 +556,18 @@ private fun DestinationLandscapeLayout(
                 .verticalScroll(rememberScrollState())
         ) {
             DestinationTopBar(
-                title = if (uiState.selectedDestination != null) "Route preview" else "Search destination",
+                title = when {
+                    uiState.isAddingStop -> "Add a stop"
+                    uiState.selectedDestination != null -> "Route preview"
+                    else -> "Search destination"
+                },
                 isMapPinMode = uiState.isMapPinMode,
                 palette = palette,
                 onNavigateBack = {
                     if (uiState.isMapPinMode) {
                         onToggleMapPinMode(false)
+                    } else if (uiState.isAddingStop) {
+                        stopActions.onCancelAddStop()
                     } else if (uiState.selectedDestination != null) {
                         onClearSelectedDestination()
                     } else {
@@ -555,7 +591,7 @@ private fun DestinationLandscapeLayout(
 
             Spacer(Modifier.height(8.dp))
 
-            if (uiState.selectedDestination != null) {
+            if (uiState.showsRoutePreview) {
                 RouteSummaryCockpitCard(
                     uiState = uiState,
                     palette = palette,
@@ -563,6 +599,7 @@ private fun DestinationLandscapeLayout(
                     onToggleAvoidance = onToggleAvoidance,
                     onSelectAlternative = onSelectRouteAlternative,
                     onStartNavigation = onStartNavigation,
+                    stopActions = stopActions,
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
@@ -871,6 +908,7 @@ private fun RouteSummaryCockpitCard(
     onToggleAvoidance: (RouteAvoidance) -> Unit,
     onSelectAlternative: (Int) -> Unit,
     onStartNavigation: () -> Unit,
+    stopActions: RouteStopActions = RouteStopActions(),
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -909,6 +947,14 @@ private fun RouteSummaryCockpitCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            RouteStopsEditor(
+                stops = uiState.stops,
+                canAddStop = uiState.canAddStop,
+                palette = palette,
+                actions = stopActions,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             HorizontalDivider(color = palette.surfaceVariant)
 
@@ -1016,6 +1062,14 @@ private fun RouteSummaryCockpitCard(
                         )
                     }
                 }
+
+                // Per-leg distance and time when the route has stops
+                RouteLegsSummary(
+                    route = selectedRoute,
+                    useMetricUnits = uiState.useMetricUnits,
+                    palette = palette,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 RouteInfoSection(state = LocalRouteInfoState.current)
 
@@ -1149,7 +1203,8 @@ private fun RoutePreviewMapView(
     mapStyleProvider: MapStyleProvider?,
     isDarkMap: Boolean,
     palette: ThemeColors,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    stops: List<Destination> = emptyList()
 ) {
     val isNativeSupported = remember { MapSupport.isNativeSupported }
     if (!isNativeSupported || mapStyleProvider == null) {
@@ -1233,6 +1288,22 @@ private fun RoutePreviewMapView(
             }
         }
         val endSource = rememberGeoJsonSource(GeoJsonData.JsonString(endGeoJson))
+
+        // Stops between start and destination
+        val stopsGeoJson = remember(stops) {
+            if (stops.isEmpty()) EMPTY_GEOJSON
+            else "{\"type\":\"FeatureCollection\",\"features\":[${stops.joinToString(",") { pointJson(it.latitude, it.longitude) }}]}"
+        }
+        val stopsSource = rememberGeoJsonSource(GeoJsonData.JsonString(stopsGeoJson))
+        CircleLayer(
+            id = "preview-stop-points",
+            source = stopsSource,
+            color = const(palette.accent),
+            radius = const(7.dp),
+            strokeColor = const(palette.surface),
+            strokeWidth = const(2.dp)
+        )
+
         CircleLayer(
             id = "preview-end-point",
             source = endSource,
