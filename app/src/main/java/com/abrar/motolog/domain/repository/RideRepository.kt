@@ -2,6 +2,7 @@ package com.abrar.motolog.domain.repository
 
 import com.abrar.motolog.data.local.entity.RideEntity
 import com.abrar.motolog.shared.domain.model.GpsPoint
+import com.abrar.motolog.shared.domain.stats.RideSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -37,6 +38,15 @@ interface RideRepository {
 
     /** Whether any finished ride exists (outside the undo window), regardless of filters. */
     fun hasFinishedRides(): Flow<Boolean> = getFinishedRides().map { it.isNotEmpty() }
+
+    /**
+     * Summary columns of every finished ride (outside the undo window), oldest first, for
+     * stats and achievements. The Room implementation reads only the needed columns.
+     */
+    fun observeRideSummaries(): Flow<List<RideSummary>> =
+        getFinishedRides().map { rides ->
+            rides.map { it.toRideSummary() }.sortedWith(compareBy<RideSummary> { it.startEpochMs }.thenBy { it.id })
+        }
 
     /**
      * Fetches a single ride by ID.

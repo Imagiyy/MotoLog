@@ -83,6 +83,7 @@ import java.util.Locale
 fun HistoryScreen(
     onNavigateToRideDetail: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToStats: () -> Unit = {},
     viewModel: HistoryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -174,7 +175,8 @@ fun HistoryScreen(
                         item {
                             RiderStatsOverviewCard(
                                 rides = visibleRides,
-                                useMetricUnits = useMetricUnits
+                                useMetricUnits = useMetricUnits,
+                                onOpenStats = onNavigateToStats
                             )
                         }
 
@@ -545,6 +547,7 @@ private fun RecoveredBadge() {
 private fun RiderStatsOverviewCard(
     rides: List<RideEntity>,
     useMetricUnits: Boolean,
+    onOpenStats: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val totalDistanceMeters = remember(rides) { rides.sumOf { it.distanceMeters } }
@@ -666,6 +669,25 @@ private fun RiderStatsOverviewCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            TextButton(
+                onClick = onOpenStats,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = "Stats and achievements",
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

@@ -129,6 +129,8 @@ dependencies {
     // Navigation
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.json)
+    // Local dates for ride stats (shared/domain/stats takes kotlinx-datetime types)
+    implementation(libs.kotlinx.datetime)
 
     // Hilt
     implementation(libs.hilt.android)

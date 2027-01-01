@@ -88,6 +88,9 @@ data class DocumentDetailRoute(val documentId: Long)
 @Serializable
 data class DocumentEditRoute(val documentId: Long = 0L, val bikeId: Long = -1L)
 
+@Serializable
+data object StatsRoute
+
 sealed interface NavIntentEvent {
     data class NavigateToBike(val bikeId: Long) : NavIntentEvent
     data object RequestStopRide : NavIntentEvent
@@ -297,6 +300,44 @@ fun MotoLogNavGraph(
             }
             composable<HistoryRoute> {
                 HistoryScreen(
+                    onNavigateToRideDetail = { rideId ->
+                        navController.navigate(RideDetailRoute(rideId))
+                    },
+                    onNavigateToStats = {
+                        navController.navigate(StatsRoute) { launchSingleTop = true }
+                    }
+                )
+            }
+            composable<StatsRoute>(
+                enterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(250)
+                    )
+                },
+                exitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = tween(250)
+                    )
+                },
+                popEnterTransition = {
+                    slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(250)
+                    )
+                },
+                popExitTransition = {
+                    slideOutOfContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = tween(250)
+                    )
+                }
+            ) {
+                com.abrar.motolog.ui.stats.StatsScreen(
+                    onNavigateBack = {
+                        navController.popBackStack()
+                    },
                     onNavigateToRideDetail = { rideId ->
                         navController.navigate(RideDetailRoute(rideId))
                     }

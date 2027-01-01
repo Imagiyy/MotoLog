@@ -61,6 +61,21 @@ interface RideQueryDao {
         offset: Int
     ): Flow<List<RideEntity>>
 
+    /**
+     * Summary columns of every finished ride, oldest first, for stats and achievements.
+     * Reads only the rides table; ride points are never loaded.
+     */
+    @Query(
+        """
+        SELECT id, bikeId, startTime, endTime, elapsedTimeMs, distanceMeters, movingTimeMs,
+               maxSpeedMs, elevationGainMeters, maxLeanLeftDeg, maxLeanRightDeg
+        FROM rides
+        WHERE status IN ('COMPLETED', 'RECOVERED')
+        ORDER BY startTime ASC, id ASC
+        """
+    )
+    fun observeFinishedRideSummaries(): Flow<List<RideSummaryRow>>
+
     /** Ids of up to [limit] finished rides; used to tell "no rides at all" from "no matches". */
     @Query("SELECT id FROM rides WHERE status IN ('COMPLETED', 'RECOVERED') LIMIT :limit")
     fun observeFinishedRideIds(limit: Int): Flow<List<Long>>
@@ -76,3 +91,18 @@ interface RideQueryDao {
     @Query("SELECT * FROM ride_points WHERE id > :afterId AND id <= :maxId ORDER BY id ASC LIMIT :limit")
     suspend fun getPointsAfterId(afterId: Long, maxId: Long, limit: Int): List<RidePointEntity>
 }
+
+/** The columns of [RideEntity] that stats need; see [RideQueryDao.observeFinishedRideSummaries]. */
+data class RideSummaryRow(
+    val id: Long,
+    val bikeId: Long?,
+    val startTime: Long,
+    val endTime: Long,
+    val elapsedTimeMs: Long,
+    val distanceMeters: Double,
+    val movingTimeMs: Long,
+    val maxSpeedMs: Double,
+    val elevationGainMeters: Double,
+    val maxLeanLeftDeg: Float,
+    val maxLeanRightDeg: Float
+)

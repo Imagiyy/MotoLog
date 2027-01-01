@@ -652,6 +652,9 @@ class BackupManagerTest {
 
         override fun observeFinishedRideIds(limit: Int): Flow<List<Long>> = flowOf(emptyList())
 
+        override fun observeFinishedRideSummaries(): Flow<List<com.abrar.motolog.data.local.dao.RideSummaryRow>> =
+            flowOf(emptyList())
+
         override suspend fun getMaxPointId(): Long? = pointDao.points.maxOfOrNull { it.id }
 
         override suspend fun getPointsAfterId(afterId: Long, maxId: Long, limit: Int): List<RidePointEntity> {

@@ -10,6 +10,8 @@ import com.abrar.motolog.data.local.entity.RideStatus
 import com.abrar.motolog.shared.domain.model.GpsPoint
 import com.abrar.motolog.domain.repository.RideHistoryQuery
 import com.abrar.motolog.domain.repository.RideRepository
+import com.abrar.motolog.domain.repository.toRideSummary
+import com.abrar.motolog.shared.domain.stats.RideSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -90,6 +92,13 @@ class RideRepositoryImpl(
         return _pendingDeletionRideIds.flatMapLatest { pendingIds ->
             queryDao.observeFinishedRideIds(pendingIds.size + 1).map { ids -> ids.any { it !in pendingIds } }
         }.distinctUntilChanged()
+    }
+
+    override fun observeRideSummaries(): Flow<List<RideSummary>> {
+        val queryDao = database?.rideQueryDao() ?: return super.observeRideSummaries()
+        return queryDao.observeFinishedRideSummaries().combine(_pendingDeletionRideIds) { rows, pendingIds ->
+            rows.mapNotNull { row -> if (row.id in pendingIds) null else row.toRideSummary() }
+        }
     }
 
     override suspend fun getRideById(rideId: Long): RideEntity? = withContext(ioDispatcher) {
